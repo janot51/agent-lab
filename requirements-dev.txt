@@ -1,0 +1,6 @@
+# Dependances de DEVELOPPEMENT de la toolbox. Jamais necessaires sur un poste
+# qui ne fait que consommer agent-lab.
+-r requirements.txt
+
+pytest>=8.0
+xlwt>=1.3        # fabrication de la fixture .xls legacy (BIFF8) uniquement

@@ -1,0 +1,13 @@
+# agent-lab :: toolbox documentaire globale
+# Un seul venv pour toutes les affaires. Aucune dependance systeme.
+# Profil unique : PyMuPDF autorise (AGPL-3, usage interne non distribue).
+# Python >= 3.11, wheels disponibles pour 3.11 / 3.12 / 3.13 win_amd64.
+
+pymupdf>=1.25,<2            # AGPL-3 : pages, sondage texte, tableaux, rasterisation, Story->PDF
+pymupdf4llm>=0.0.17         # AGPL-3 : PDF -> Markdown par page
+python-calamine>=0.3        # MIT   : lecture xlsx/xlsm/xlsb/xls/ods, rapide, pas de LibreOffice
+openpyxl>=3.1               # MIT   : ECRITURE xlsx uniquement
+python-docx>=1.1            # MIT   : lecture + ecriture docx
+python-pptx>=1.0            # MIT   : lecture pptx
+charset-normalizer>=3.3     # MIT   : detection d'encodage des fichiers texte
+mcp>=1.9                    # MIT   : serveur FastMCP (facade des scripts)

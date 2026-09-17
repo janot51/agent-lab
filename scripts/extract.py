@@ -1,0 +1,1092 @@
+#!/usr/bin/env python3
+"""
+agent-lab :: extract.py  v2.0.0
+
+Extraction documentaire globale, idempotente, tracable. Un seul moteur PDF :
+PyMuPDF. Tout format binaire d'une affaire passe par ici, et par ici seulement.
+
+Principes
+---------
+1. MIROIR DE CHEMIN : sources/a/b.pdf -> extracts/a/b.pdf.md (+ .meta.json).
+   L'extension reste visible, l'ancre de citation est le chemin relatif, donc
+   deux fichiers de meme nom dans deux sous-repertoires ne se marchent pas dessus.
+2. METHODE TRACEE PAR PAGE : <!-- page:13 method:native -->. La methode est un
+   NIVEAU DE CONFIANCE, pas une note technique :
+     native  texte issu des coordonnees du PDF. Echec = texte absent ou charabia.
+     layout  texte + tableaux reconstruits par le moteur de mise en page ONNX.
+             Echec = ordre de lecture perturbe sur une page multi-colonnes.
+     vlm     transcription par un modele de vision. Echec = NOMBRE PLAUSIBLE ET
+             FAUX. Jamais dans un livrable sans seconde lecture.
+     ocr     couche texte deja presente dans le PDF, produite par un OCR tiers.
+3. IDEMPOTENCE : empreinte SHA-256 de la source + version d'extracteur + options.
+   Une reextraction ne refait rien, et ne repaie jamais un appel VLM.
+
+Strategie PDF, verifiee sur fixtures
+------------------------------------
+Les deux moteurs de pymupdf4llm n'echouent pas au meme endroit :
+  - moteur geometrique : respecte l'ordre de lecture multi-colonnes, mais perd
+    la structure des tableaux SANS filets.
+  - moteur ONNX (pymupdf.layout) : reconstruit les tableaux sans filets en vrai
+    tableau Markdown, mais desordonne les sections d'une page a deux colonnes.
+Donc : passe geometrique sur toutes les pages, puis moteur ONNX sur les SEULES
+pages suspectees de contenir un tableau (tableau detecte ou densite numerique
+elevee). C'est le sens de --layout auto, le defaut.
+
+Usage
+-----
+  extract.py --in sources --out extracts
+  extract.py --in sources --out extracts --layout on
+  extract.py --file sources/lot2/spec.pdf --in sources --out extracts --force
+  extract.py --inventory-only --in sources --json-report -
+  extract.py --in sources --out extracts --vlm auto --vlm-max-pages 20 --vlm-verify
+
+Environnement, uniquement pour le tier VLM (desactive par defaut)
+-----------------------------------------------------------------
+  LAB_GATEWAY_URL   base OpenAI-compatible, ex. https://llm.intra.corp/v1
+  LAB_LLM_API_KEY   cle d'API
+  LAB_MODEL_VISION  Model ID multimodal
+
+Codes de sortie
+---------------
+  0 succes | 1 succes partiel | 2 usage | 3 aucune source | 4 dependance manquante
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import csv
+import datetime as _dt
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import sys
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+EXTRACTOR = "agent-lab/extract.py"
+VERSION = "2.0.0"
+
+# Sous ce nombre de caracteres extraits, une page est consideree sans texte natif.
+MIN_CHARS_PER_PAGE = 24
+# Au-dela de ce ratio de chiffres sur les caracteres non blancs, la page est
+# suspectee de contenir un tableau dense et merite le moteur ONNX.
+DEFAULT_DIGIT_RATIO = 0.15
+# Garde-fous de volume : un extrait doit rester lisible par un agent.
+MAX_CSV_ROWS = 400
+MAX_SHEET_ROWS = 800
+MAX_CELL_CHARS = 300
+
+PDF_EXT = {".pdf"}
+DOCX_EXT = {".docx"}
+SHEET_EXT = {".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"}
+PPTX_EXT = {".pptx"}
+CSV_EXT = {".csv", ".tsv"}
+TEXT_EXT = {".md", ".markdown", ".txt", ".log", ".json", ".yaml", ".yml", ".ini", ".rst"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
+LEGACY_EXT = {".doc", ".ppt"}
+
+log = logging.getLogger("extract")
+
+
+def setup_logging(verbose: bool) -> None:
+    """Tout le journal part sur stderr : stdout est reserve au rapport machine."""
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(levelname)-7s %(message)s",
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Utilitaires
+# --------------------------------------------------------------------------- #
+def now_iso() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(chunk), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def digit_ratio(text: str) -> float:
+    dense = [c for c in text if not c.isspace()]
+    if not dense:
+        return 0.0
+    return sum(c.isdigit() for c in dense) / len(dense)
+
+
+NUM_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
+
+
+def numeric_tokens(text: str) -> list[str]:
+    """Normalise les nombres pour comparer deux transcriptions VLM."""
+    out = []
+    for tok in NUM_RE.findall(text):
+        tok = tok.replace(",", ".").lstrip("+")
+        try:
+            out.append(f"{float(tok):.6g}")
+        except ValueError:
+            continue
+    return sorted(out)
+
+
+def clean_cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    s = str(value).replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip()
+    s = "".join(ch for ch in s if unicodedata.category(ch)[0] != "C")
+    return s[:MAX_CELL_CHARS]
+
+
+def md_table(rows: Sequence[Sequence[Any]]) -> str:
+    """Tableau Markdown a partir de lignes brutes. La premiere ligne est l'entete."""
+    rows = [r for r in rows if any(clean_cell(c) for c in r)]
+    if not rows:
+        return ""
+    width = max(len(r) for r in rows)
+    body = [[clean_cell(c) for c in list(r) + [""] * (width - len(r))] for r in rows]
+    head = body[0]
+    if not any(head):
+        head = [f"col{i + 1}" for i in range(width)]
+        body = body[1:]
+    else:
+        body = body[1:]
+    lines = ["| " + " | ".join(head) + " |", "|" + "|".join(["---"] * width) + "|"]
+    lines += ["| " + " | ".join(r) + " |" for r in body]
+    return "\n".join(lines)
+
+
+def yaml_scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return '""'
+    if isinstance(value, (int, float)):
+        return str(value)
+    s = str(value)
+    if s == "" or re.search(r"[:#\[\]{}&*!|>'\"%@`]|^\s|\s$", s):
+        return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+    return s
+
+
+def frontmatter(data: dict[str, Any]) -> str:
+    lines = ["---"]
+    for key, value in data.items():
+        if isinstance(value, list):
+            if not value:
+                lines.append(f"{key}: []")
+            else:
+                lines.append(f"{key}:")
+                lines.extend(f"  - {yaml_scalar(v)}" for v in value)
+        elif isinstance(value, dict):
+            lines.append(f"{key}:")
+            lines.extend(f"  {k}: {yaml_scalar(v)}" for k, v in value.items())
+        else:
+            lines.append(f"{key}: {yaml_scalar(value)}")
+    lines.append("---")
+    return "\n".join(lines)
+
+
+def anchor(page: int, method: str, disputed: Sequence[str] = ()) -> str:
+    extra = f" vlm_disputed:{','.join(disputed)}" if disputed else ""
+    return f"<!-- page:{page} method:{method}{extra} -->"
+
+
+# --------------------------------------------------------------------------- #
+# Resultat par fichier
+# --------------------------------------------------------------------------- #
+@dataclass
+class Result:
+    rel: str
+    status: str = "ok"            # ok | skipped | unsupported | failed
+    kind: str = ""
+    out: str = ""
+    sha256: str = ""
+    bytes: int = 0
+    units: int = 0                # pages, feuilles ou diapos
+    unit_name: str = "pages"
+    methods: dict[str, int] = field(default_factory=dict)
+    needs_ocr: bool = False
+    disputed_pages: list[int] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    error: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        d = {
+            "source": self.rel,
+            "status": self.status,
+            "kind": self.kind,
+            "extract": self.out,
+            "sha256": self.sha256,
+            "bytes": self.bytes,
+            self.unit_name: self.units,
+            "methods": self.methods,
+            "needs_ocr": self.needs_ocr,
+            "warnings": self.warnings,
+        }
+        if self.disputed_pages:
+            d["vlm_disputed_pages"] = self.disputed_pages
+        if self.error:
+            d["error"] = self.error
+        return d
+
+
+class MissingDependency(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------------------- #
+# Moteurs PDF
+# --------------------------------------------------------------------------- #
+_LAYOUT_STATE: bool | None = None
+
+
+def _set_layout(enabled: bool) -> None:
+    """Bascule le moteur ONNX. pymupdf.layout n'expose pas de deactivate(), mais
+    pymupdf4llm.use_layout() reste fiable dans les deux sens : verifie sur
+    fixtures (cf. tests/test_extract.py::test_toggle_is_bidirectional)."""
+    global _LAYOUT_STATE
+    import pymupdf4llm
+
+    if _LAYOUT_STATE is enabled:
+        return
+    pymupdf4llm.use_layout(enabled)
+    _LAYOUT_STATE = enabled
+
+
+def _to_markdown(path: Path, pages: list[int] | None, layout: bool) -> dict[int, str]:
+    """Rend {numero de page 1-base: markdown}.
+
+    Le moteur ONNX ne renseigne PAS metadata.page (il vaut None), contrairement
+    au moteur geometrique. La correspondance se fait donc par POSITION : les
+    chunks reviennent dans l'ordre de la liste `pages` demandee. metadata.page
+    ne sert que de garde-fou si le compte ne correspond pas.
+    """
+    import pymupdf4llm
+
+    _set_layout(layout)
+    chunks = pymupdf4llm.to_markdown(
+        str(path), page_chunks=True, pages=pages, show_progress=False
+    )
+    expected = [p + 1 for p in pages] if pages is not None else None
+    if expected is not None and len(chunks) != len(expected):
+        log.warning(
+            "%s : %d chunks pour %d pages demandees, repli sur metadata.page",
+            path.name,
+            len(chunks),
+            len(expected),
+        )
+        expected = None
+
+    out: dict[int, str] = {}
+    for index, chunk in enumerate(chunks):
+        if expected is not None:
+            page = expected[index]
+        else:
+            meta_page = chunk.get("metadata", {}).get("page")
+            page = int(meta_page) if meta_page else index + 1
+        out[page] = (chunk.get("text") or "").strip()
+    return out
+
+
+def pdf_probe(path: Path) -> tuple[int, dict[int, dict[str, Any]]]:
+    """Sondage O(1) par page : nombre de caracteres natifs, densite numerique,
+    presence de filets de tableau. Aucun rendu, aucun modele."""
+    import pymupdf
+
+    doc = pymupdf.open(path)
+    try:
+        info: dict[int, dict[str, Any]] = {}
+        for index in range(doc.page_count):
+            page = doc[index]
+            text = page.get_text() or ""
+            try:
+                n_tables = len(page.find_tables().tables)
+            except Exception:  # moteur de tableaux capricieux sur PDF exotique
+                n_tables = 0
+            info[index + 1] = {
+                "chars": len(text.strip()),
+                "digit_ratio": round(digit_ratio(text), 3),
+                "ruled_tables": n_tables,
+                "has_text": len(text.strip()) >= MIN_CHARS_PER_PAGE,
+            }
+        return doc.page_count, info
+    finally:
+        doc.close()
+
+
+def pick_layout_pages(
+    probe: dict[int, dict[str, Any]], mode: str, threshold: float
+) -> set[int]:
+    """Pages a confier au moteur ONNX."""
+    if mode == "off":
+        return set()
+    text_pages = {p for p, i in probe.items() if i["has_text"]}
+    if mode == "on":
+        return text_pages
+    return {
+        p
+        for p in text_pages
+        if probe[p]["ruled_tables"] > 0 or probe[p]["digit_ratio"] >= threshold
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Tier VLM : desactive par defaut, jamais applique a un document entier
+# --------------------------------------------------------------------------- #
+VLM_PROMPT = (
+    "Transcris integralement cette page de document technique en Markdown. "
+    "Reproduis les tableaux en tableaux Markdown, en respectant strictement "
+    "l'association entre chaque valeur, sa ligne et sa colonne. Ne convertis "
+    "aucune unite, ne corrige aucun chiffre, n'ajoute aucun commentaire. "
+    "Si une valeur est illisible, ecris [illisible]."
+)
+
+
+class VlmClient:
+    def __init__(self, cache_dir: Path) -> None:
+        self.base = (os.environ.get("LAB_GATEWAY_URL") or "").rstrip("/")
+        self.key = os.environ.get("LAB_LLM_API_KEY") or ""
+        self.model = os.environ.get("LAB_MODEL_VISION") or ""
+        self.cache = cache_dir
+        self.calls = 0
+        if not (self.base and self.model):
+            raise MissingDependency(
+                "tier VLM demande mais LAB_GATEWAY_URL ou LAB_MODEL_VISION est absent"
+            )
+        self.cache.mkdir(parents=True, exist_ok=True)
+
+    def transcribe(self, png: bytes) -> str:
+        digest = hashlib.sha256(png + self.model.encode()).hexdigest()[:32]
+        cached = self.cache / f"{digest}.md"
+        if cached.is_file():
+            log.debug("VLM cache hit %s", digest)
+            return cached.read_text(encoding="utf-8")
+        text = self._post(png)
+        cached.write_text(text, encoding="utf-8")
+        self.calls += 1
+        return text
+
+    def _post(self, png: bytes) -> str:
+        import urllib.error
+        import urllib.request
+
+        payload = {
+            "model": self.model,
+            "temperature": 0,
+            "max_tokens": 4096,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": VLM_PROMPT},
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": "data:image/png;base64,"
+                                + base64.b64encode(png).decode()
+                            },
+                        },
+                    ],
+                }
+            ],
+        }
+        req = urllib.request.Request(
+            f"{self.base}/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.key}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                body = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:400]
+            raise RuntimeError(f"gateway HTTP {exc.code}: {detail}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"gateway injoignable: {exc}") from exc
+        choice = (body.get("choices") or [{}])[0].get("message", {})
+        # Certains gateways renvoient le raisonnement a part : on l'ignore.
+        return (choice.get("content") or "").strip()
+
+
+def vlm_page(
+    client: VlmClient, path: Path, page_index: int, verify: bool
+) -> tuple[str, list[str]]:
+    """Transcrit une page. Avec verify, double lecture 200/288 dpi et diff des
+    nombres : deux rendus decorellent partiellement les erreurs de glyphes."""
+    import pymupdf
+
+    doc = pymupdf.open(path)
+    try:
+        page = doc[page_index]
+        first = client.transcribe(page.get_pixmap(dpi=200).tobytes("png"))
+        if not verify:
+            return first, []
+        second = client.transcribe(page.get_pixmap(dpi=288).tobytes("png"))
+    finally:
+        doc.close()
+    a, b = numeric_tokens(first), numeric_tokens(second)
+    if a == b:
+        return first, []
+    from collections import Counter
+
+    diff = (Counter(a) - Counter(b)) + (Counter(b) - Counter(a))
+    return first, sorted(diff)[:24]
+
+
+# --------------------------------------------------------------------------- #
+# Extracteurs par format. Chacun rend (markdown, meta partielle).
+# --------------------------------------------------------------------------- #
+def extract_pdf(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    page_count, probe = pdf_probe(path)
+    res.units, res.unit_name = page_count, "pages"
+    if page_count == 0:
+        res.warnings.append("PDF sans page")
+        return ""
+
+    text_pages = sorted(p for p, i in probe.items() if i["has_text"])
+    blank_pages = sorted(p for p in probe if p not in text_pages)
+    res.needs_ocr = bool(blank_pages)
+
+    layout_pages = pick_layout_pages(probe, opts.layout, opts.table_digit_ratio)
+    native_pages = [p for p in text_pages if p not in layout_pages]
+
+    rendered: dict[int, tuple[str, str, list[str]]] = {}
+    if native_pages:
+        got = _to_markdown(path, [p - 1 for p in native_pages], layout=False)
+        for page in native_pages:
+            rendered[page] = (got.get(page, ""), "native", [])
+    if layout_pages:
+        got = _to_markdown(path, [p - 1 for p in sorted(layout_pages)], layout=True)
+        for page in sorted(layout_pages):
+            rendered[page] = (got.get(page, ""), "layout", [])
+
+    # Pages sans texte natif : tier VLM si demande, sinon signalement honnete.
+    client: VlmClient | None = None
+    budget = opts.vlm_max_pages
+    for page in blank_pages:
+        if opts.vlm == "auto" and budget > 0:
+            if client is None:
+                client = VlmClient(opts.vlm_cache)
+            try:
+                text, disputed = vlm_page(client, path, page - 1, opts.vlm_verify)
+            except Exception as exc:
+                res.warnings.append(f"VLM page {page}: {exc}")
+                rendered[page] = ("", "none", [])
+                continue
+            budget -= 1
+            if disputed:
+                res.disputed_pages.append(page)
+            rendered[page] = (text, "vlm", disputed)
+        else:
+            rendered[page] = ("", "none", [])
+
+    parts: list[str] = []
+    for page in range(1, page_count + 1):
+        text, method, disputed = rendered.get(page, ("", "none", []))
+        if method == "none":
+            note = (
+                "*(page sans texte natif ; non transcrite. Relancer avec "
+                "`--vlm auto --vlm-verify` ou fournir un PDF avec couche texte.)*"
+            )
+            parts.append(f"{anchor(page, 'none')}\n\n{note}")
+        else:
+            parts.append(f"{anchor(page, method, disputed)}\n\n{text}".rstrip())
+        res.methods[method] = res.methods.get(method, 0) + 1
+    if client and client.calls:
+        log.info("%s : %d appels VLM", res.rel, client.calls)
+    return "\n\n".join(parts)
+
+
+def extract_docx(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    try:
+        import docx
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+    except ImportError as exc:  # pragma: no cover
+        raise MissingDependency(f"python-docx absent: {exc}") from exc
+
+    document = docx.Document(str(path))
+    parts: list[str] = []
+    body = document.element.body
+    for child in body.iterchildren():
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            para = Paragraph(child, document)
+            text = (para.text or "").strip()
+            if not text:
+                continue
+            style = (para.style.name or "").lower() if para.style else ""
+            match = re.search(r"(\d+)", style)
+            if style.startswith("heading") and match:
+                level = min(int(match.group(1)), 6)
+                parts.append("#" * level + " " + text)
+            elif style.startswith("title"):
+                parts.append("# " + text)
+            elif "list" in style:
+                parts.append("- " + text)
+            else:
+                parts.append(text)
+        elif tag == "tbl":
+            table = Table(child, document)
+            rows = [[cell.text for cell in row.cells] for row in table.rows]
+            rendered = md_table(rows)
+            if rendered:
+                parts.append(rendered)
+    res.units, res.unit_name = len(document.paragraphs), "paragraphs"
+    res.methods["python-docx"] = 1
+    return f"{anchor(1, 'python-docx')}\n\n" + "\n\n".join(parts)
+
+
+def extract_sheet(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    try:
+        from python_calamine import CalamineWorkbook
+    except ImportError as exc:  # pragma: no cover
+        raise MissingDependency(f"python-calamine absent: {exc}") from exc
+
+    book = CalamineWorkbook.from_path(str(path))
+    names = list(book.sheet_names)
+    res.units, res.unit_name = len(names), "sheets"
+    res.methods["calamine"] = len(names)
+    parts: list[str] = []
+    for index, name in enumerate(names, start=1):
+        rows = book.get_sheet_by_name(name).to_python()
+        used = [r for r in rows if any(clean_cell(c) for c in r)]
+        head = f"{anchor(index, 'calamine')}\n\n## Feuille : {name}"
+        if not used:
+            parts.append(head + "\n\n*(feuille vide)*")
+            continue
+        truncated = len(used) > MAX_SHEET_ROWS
+        rendered = md_table(used[:MAX_SHEET_ROWS])
+        if truncated:
+            note = (
+                f"\n\n*(feuille tronquee : {len(used)} lignes utiles, "
+                f"{MAX_SHEET_ROWS} rendues. Lire le classeur avec un script "
+                "d'analyse pour le reste.)*"
+            )
+            res.warnings.append(f"feuille '{name}' tronquee a {MAX_SHEET_ROWS} lignes")
+        else:
+            note = ""
+        parts.append(f"{head}\n\n{rendered}{note}")
+    return "\n\n".join(parts)
+
+
+def extract_pptx(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    try:
+        from pptx import Presentation
+    except ImportError as exc:  # pragma: no cover
+        raise MissingDependency(f"python-pptx absent: {exc}") from exc
+
+    prs = Presentation(str(path))
+    parts: list[str] = []
+    slides = list(prs.slides)
+    res.units, res.unit_name = len(slides), "slides"
+    res.methods["python-pptx"] = len(slides)
+    for index, slide in enumerate(slides, start=1):
+        chunk = [f"{anchor(index, 'python-pptx')}\n\n## Diapositive {index}"]
+        title = None
+        if slide.shapes.title is not None:
+            title = (slide.shapes.title.text or "").strip() or None
+        if title:
+            chunk.append(f"**{title}**")
+        for shape in slide.shapes:
+            if shape.has_table:
+                rows = [
+                    [cell.text for cell in row.cells] for row in shape.table.rows
+                ]
+                rendered = md_table(rows)
+                if rendered:
+                    chunk.append(rendered)
+                continue
+            if not shape.has_text_frame:
+                continue
+            text = (shape.text_frame.text or "").strip()
+            if not text or text == title:
+                continue
+            chunk.extend(f"- {line.strip()}" for line in text.splitlines() if line.strip())
+        if slide.has_notes_slide:
+            notes = (slide.notes_slide.notes_text_frame.text or "").strip()
+            if notes:
+                chunk.append(f"> Notes : {notes}")
+        parts.append("\n\n".join(chunk))
+    return "\n\n".join(parts)
+
+
+# Variantes latines que charset-normalizer confond sur un echantillon court :
+# elles partagent la plage 0xA0-0xFF a quelques positions pres. Sur un poste
+# europeen, cp1252 est le bon pari (il couvre aussi 0x80-0x9F, ce que latin-1
+# laisse vide), donc on ne suit pas la detection dans cette famille.
+WESTERN_ALIASES = {
+    "ascii",
+    "cp1252",
+    "windows-1252",
+    "latin_1",
+    "latin-1",
+    "iso8859_1",
+    "iso8859_2",
+    "iso8859_3",
+    "iso8859_9",
+    "iso8859_13",
+    "iso8859_14",
+    "iso8859_15",
+    "iso8859_16",
+    "mac_roman",
+    "cp850",
+    "cp858",
+    "cp437",
+}
+
+
+def read_text_bytes(path: Path, res: Result) -> str:
+    raw = path.read_bytes()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw.decode("utf-8-sig")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+
+    detected = ""
+    try:
+        from charset_normalizer import from_bytes
+
+        best = from_bytes(raw).best()
+        if best is not None:
+            detected = (best.encoding or "").lower()
+    except ImportError:
+        pass
+
+    if detected and detected not in WESTERN_ALIASES:
+        # UTF-16/32, cyrillique, CJK : la detection est fiable, on la suit.
+        res.warnings.append(f"encodage detecte : {detected}")
+        return raw.decode(detected, errors="replace")
+
+    for candidate in ("cp1252", "latin-1"):
+        try:
+            text = raw.decode(candidate)
+        except UnicodeDecodeError:
+            continue
+        res.warnings.append(
+            f"encodage non UTF-8, decode en {candidate}"
+            + (f" (detection proposait {detected})" if detected else "")
+        )
+        return text
+    res.warnings.append("encodage inconnu, decode en latin-1 avec remplacements")
+    return raw.decode("latin-1", errors="replace")
+
+
+def extract_csv(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    text = read_text_bytes(path, res)
+    sample = text[:8192]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+        delimiter = dialect.delimiter
+    except csv.Error:
+        delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    rows = [r for r in rows if any(clean_cell(c) for c in r)]
+    res.units, res.unit_name = len(rows), "rows"
+    res.methods["csv"] = 1
+    if not rows:
+        return f"{anchor(1, 'csv')}\n\n*(fichier vide)*"
+    rendered = md_table(rows[:MAX_CSV_ROWS])
+    note = ""
+    if len(rows) > MAX_CSV_ROWS:
+        note = (
+            f"\n\n*(tronque : {len(rows)} lignes, {MAX_CSV_ROWS} rendues. "
+            "Le fichier source reste la reference pour le calcul.)*"
+        )
+        res.warnings.append(f"CSV tronque a {MAX_CSV_ROWS} lignes sur {len(rows)}")
+    return f"{anchor(1, 'csv')}\n\ndelimiteur : `{delimiter}`\n\n{rendered}{note}"
+
+
+def extract_text(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    text = read_text_bytes(path, res)
+    res.units, res.unit_name = text.count("\n") + 1, "lines"
+    res.methods["text"] = 1
+    return f"{anchor(1, 'text')}\n\n{text.strip()}"
+
+
+def extract_image(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    import pymupdf
+
+    res.units, res.unit_name = 1, "pages"
+    try:
+        pix = pymupdf.Pixmap(str(path))
+        dims = f"{pix.width}x{pix.height} px"
+    except Exception as exc:
+        dims = f"dimensions illisibles ({exc})"
+    if opts.vlm == "auto":
+        try:
+            client = VlmClient(opts.vlm_cache)
+            png = pymupdf.Pixmap(str(path)).tobytes("png")
+            text = client.transcribe(png)
+            res.methods["vlm"] = 1
+            return f"{anchor(1, 'vlm')}\n\n{text}"
+        except Exception as exc:
+            res.warnings.append(f"VLM image: {exc}")
+    res.needs_ocr = True
+    res.methods["none"] = 1
+    return (
+        f"{anchor(1, 'none')}\n\n*(image {dims} non transcrite. Relancer avec "
+        "`--vlm auto` si le gateway accepte les images.)*"
+    )
+
+
+EXTRACTORS: list[tuple[set[str], Any, str]] = [
+    (PDF_EXT, extract_pdf, "pdf"),
+    (DOCX_EXT, extract_docx, "docx"),
+    (SHEET_EXT, extract_sheet, "sheet"),
+    (PPTX_EXT, extract_pptx, "pptx"),
+    (CSV_EXT, extract_csv, "csv"),
+    (TEXT_EXT, extract_text, "text"),
+    (IMAGE_EXT, extract_image, "image"),
+]
+
+
+def pick_extractor(suffix: str):
+    for exts, func, kind in EXTRACTORS:
+        if suffix in exts:
+            return func, kind
+    return None, ""
+
+
+# --------------------------------------------------------------------------- #
+# Inventaire : cout O(1), aucune extraction
+# --------------------------------------------------------------------------- #
+def inventory_one(path: Path) -> dict[str, Any]:
+    suffix = path.suffix.lower()
+    entry: dict[str, Any] = {
+        "extension": suffix,
+        "bytes": path.stat().st_size,
+        "units": None,
+        "unit_name": "",
+        "needs_ocr": False,
+        "supported": pick_extractor(suffix)[0] is not None,
+        "note": "",
+    }
+    try:
+        if suffix in PDF_EXT:
+            count, probe = pdf_probe(path)
+            blank = [p for p, i in probe.items() if not i["has_text"]]
+            entry.update(
+                units=count,
+                unit_name="pages",
+                needs_ocr=bool(blank),
+                note=f"{len(blank)} page(s) sans texte natif" if blank else "",
+            )
+        elif suffix in SHEET_EXT:
+            from python_calamine import CalamineWorkbook
+
+            names = list(CalamineWorkbook.from_path(str(path)).sheet_names)
+            entry.update(units=len(names), unit_name="sheets", note=", ".join(names[:8]))
+        elif suffix in PPTX_EXT:
+            from pptx import Presentation
+
+            entry.update(units=len(Presentation(str(path)).slides), unit_name="slides")
+        elif suffix in DOCX_EXT:
+            import docx
+
+            document = docx.Document(str(path))
+            entry.update(
+                units=len(document.paragraphs),
+                unit_name="paragraphs",
+                note=f"{len(document.tables)} tableau(x)",
+            )
+        elif suffix in CSV_EXT or suffix in TEXT_EXT:
+            with path.open("rb") as fh:
+                entry.update(units=sum(1 for _ in fh), unit_name="lines")
+        elif suffix in IMAGE_EXT:
+            entry.update(units=1, unit_name="pages", needs_ocr=True)
+        elif suffix in LEGACY_EXT:
+            entry["note"] = "format legacy : convertir en .docx/.pptx en amont"
+    except Exception as exc:
+        entry["note"] = f"inventaire impossible : {exc}"
+    return entry
+
+
+# --------------------------------------------------------------------------- #
+# Orchestration
+# --------------------------------------------------------------------------- #
+def iter_sources(in_dir: Path) -> list[Path]:
+    skip_dirs = {"extracts", "output", "analysis", ".git", ".venv", "__pycache__"}
+    files = []
+    for path in sorted(in_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        if any(part in skip_dirs or part.startswith(".") for part in path.parts):
+            continue
+        files.append(path)
+    return files
+
+
+def options_signature(opts: argparse.Namespace) -> str:
+    payload = {
+        "version": VERSION,
+        "layout": opts.layout,
+        "ratio": opts.table_digit_ratio,
+        "vlm": opts.vlm,
+        "verify": bool(opts.vlm_verify),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def extract_one(
+    path: Path, in_dir: Path, out_dir: Path, opts: argparse.Namespace, signature: str
+) -> Result:
+    rel = path.relative_to(in_dir).as_posix()
+    res = Result(rel=rel)
+    suffix = path.suffix.lower()
+    func, kind = pick_extractor(suffix)
+    res.kind = kind or suffix.lstrip(".")
+    res.bytes = path.stat().st_size
+
+    md_path = out_dir / (rel + ".md")
+    meta_path = out_dir / (rel + ".meta.json")
+    res.out = md_path.relative_to(out_dir.parent).as_posix()
+
+    if func is None:
+        res.status = "unsupported"
+        res.warnings.append(
+            "format non pris en charge ; convertir en amont ou utiliser un MCP dedie"
+        )
+        log.warning("non pris en charge : %s", rel)
+        return res
+
+    res.sha256 = sha256_file(path)
+    if not opts.force and md_path.is_file() and meta_path.is_file():
+        try:
+            old = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            old = {}
+        if old.get("sha256") == res.sha256 and old.get("signature") == signature:
+            res.status = "skipped"
+            res.units = old.get(old.get("unit_name", "pages"), 0) or 0
+            res.unit_name = old.get("unit_name", "pages")
+            res.methods = old.get("methods", {})
+            res.needs_ocr = bool(old.get("needs_ocr"))
+            log.info("inchange : %s", rel)
+            return res
+
+    try:
+        body = func(path, opts, res)
+    except MissingDependency:
+        raise
+    except Exception as exc:
+        res.status = "failed"
+        res.error = f"{type(exc).__name__}: {exc}"
+        log.error("echec %s : %s", rel, res.error)
+        return res
+
+    meta = {
+        "source": rel,
+        "kind": res.kind,
+        "sha256": res.sha256,
+        "bytes": res.bytes,
+        "unit_name": res.unit_name,
+        res.unit_name: res.units,
+        "methods": res.methods,
+        "needs_ocr": res.needs_ocr,
+        "vlm_disputed_pages": res.disputed_pages,
+        "warnings": res.warnings,
+        "extracted_at": now_iso(),
+        "extractor": f"{EXTRACTOR} {VERSION}",
+        "signature": signature,
+        "produced_by": f"{EXTRACTOR} {VERSION}",
+    }
+    head = frontmatter(
+        {
+            "source": rel,
+            "kind": res.kind,
+            "sha256": res.sha256,
+            res.unit_name: res.units,
+            "methods": " ".join(f"{k}={v}" for k, v in sorted(res.methods.items())),
+            "needs_ocr": res.needs_ocr,
+            "vlm_disputed_pages": [str(p) for p in res.disputed_pages],
+            "extracted_at": meta["extracted_at"],
+            "produced_by": meta["produced_by"],
+            "warnings": res.warnings,
+        }
+    )
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(head + "\n\n" + body.strip() + "\n", encoding="utf-8")
+    meta_path.write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    log.info(
+        "ok %s -> %s (%s)",
+        rel,
+        md_path.name,
+        " ".join(f"{k}={v}" for k, v in sorted(res.methods.items())) or "-",
+    )
+    return res
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="extract.py",
+        description="Extraction documentaire agent-lab, idempotente et tracable.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("--in", dest="in_dir", default="sources", help="repertoire source")
+    ap.add_argument("--out", dest="out_dir", default="extracts", help="repertoire cible")
+    ap.add_argument("--root", default=".", help="racine de l'affaire")
+    ap.add_argument("--file", action="append", default=[], help="un seul fichier (repetable)")
+    ap.add_argument("--force", action="store_true", help="reextraire meme si inchange")
+    ap.add_argument(
+        "--layout",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="moteur ONNX : auto = pages a tableau seulement (defaut)",
+    )
+    ap.add_argument(
+        "--table-digit-ratio",
+        type=float,
+        default=DEFAULT_DIGIT_RATIO,
+        help="densite de chiffres au-dela de laquelle une page passe en layout",
+    )
+    ap.add_argument("--vlm", choices=("off", "auto"), default="off", help="tier vision")
+    ap.add_argument("--vlm-max-pages", type=int, default=20, help="plafond d'appels VLM")
+    ap.add_argument("--vlm-verify", action="store_true", help="double lecture 200/288 dpi")
+    ap.add_argument("--inventory-only", action="store_true", help="inventaire, sans extraire")
+    ap.add_argument("--json-report", default="", help="'-' pour stdout, sinon un chemin")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--version", action="version", version=f"{EXTRACTOR} {VERSION}")
+    return ap
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    opts = build_parser().parse_args(argv)
+    setup_logging(opts.verbose)
+
+    root = Path(opts.root).resolve()
+    in_dir = (root / opts.in_dir) if not Path(opts.in_dir).is_absolute() else Path(opts.in_dir)
+    out_dir = (root / opts.out_dir) if not Path(opts.out_dir).is_absolute() else Path(opts.out_dir)
+    in_dir, out_dir = in_dir.resolve(), out_dir.resolve()
+    opts.vlm_cache = out_dir / ".cache" / "vlm"
+
+    if not in_dir.is_dir():
+        log.error("repertoire source absent : %s", in_dir)
+        return 3
+
+    if opts.file:
+        files = []
+        for raw in opts.file:
+            candidate = Path(raw)
+            candidate = candidate if candidate.is_absolute() else (root / raw)
+            if not candidate.is_file():
+                log.error("fichier absent : %s", candidate)
+                return 2
+            files.append(candidate.resolve())
+    else:
+        files = iter_sources(in_dir)
+
+    if not files:
+        log.error("aucune source dans %s", in_dir)
+        return 3
+
+    report: dict[str, Any] = {
+        "tool": f"{EXTRACTOR} {VERSION}",
+        "root": str(root),
+        "in": str(in_dir),
+        "generated_at": now_iso(),
+    }
+
+    if opts.inventory_only:
+        items = []
+        for path in files:
+            try:
+                rel = path.relative_to(in_dir).as_posix()
+            except ValueError:
+                rel = path.name
+            entry = {"source": rel}
+            entry.update(inventory_one(path))
+            items.append(entry)
+        report["mode"] = "inventory"
+        report["files"] = items
+        totals: dict[str, int] = {}
+        for item in items:
+            if item["units"]:
+                totals[item["unit_name"]] = totals.get(item["unit_name"], 0) + item["units"]
+        report["totals"] = totals
+        report["needs_ocr"] = [i["source"] for i in items if i["needs_ocr"]]
+        report["unsupported"] = [i["source"] for i in items if not i["supported"]]
+        emit(report, opts)
+        log.info(
+            "inventaire : %d fichiers, %s, %d a OCR, %d non pris en charge",
+            len(items),
+            ", ".join(f"{v} {k}" for k, v in sorted(totals.items())) or "0 unite",
+            len(report["needs_ocr"]),
+            len(report["unsupported"]),
+        )
+        return 0
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    signature = options_signature(opts)
+    results: list[Result] = []
+    try:
+        for path in files:
+            results.append(extract_one(path, in_dir, out_dir, opts, signature))
+    except MissingDependency as exc:
+        log.error("dependance manquante : %s", exc)
+        return 4
+
+    index = {
+        "generated_at": now_iso(),
+        "extractor": f"{EXTRACTOR} {VERSION}",
+        "signature": signature,
+        "files": [r.as_dict() for r in results],
+    }
+    (out_dir / "_index.json").write_text(
+        json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    report["mode"] = "extract"
+    report["out"] = str(out_dir)
+    report["files"] = [r.as_dict() for r in results]
+    counts = {
+        status: sum(1 for r in results if r.status == status)
+        for status in ("ok", "skipped", "unsupported", "failed")
+    }
+    report["counts"] = counts
+    report["needs_ocr"] = [r.rel for r in results if r.needs_ocr]
+    report["vlm_disputed"] = [r.rel for r in results if r.disputed_pages]
+    emit(report, opts)
+    log.info(
+        "termine : %d ok, %d inchanges, %d non pris en charge, %d echecs",
+        counts["ok"],
+        counts["skipped"],
+        counts["unsupported"],
+        counts["failed"],
+    )
+    if counts["failed"] or counts["unsupported"]:
+        return 1
+    return 0
+
+
+def emit(report: dict[str, Any], opts: argparse.Namespace) -> None:
+    if not opts.json_report:
+        return
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    if opts.json_report == "-":
+        print(text)
+    else:
+        Path(opts.json_report).write_text(text, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
