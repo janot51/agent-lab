@@ -292,6 +292,56 @@ def make_text_files(out: Path) -> None:
     )
 
 
+def make_polluted_case(base: Path) -> None:
+    """Affaire volontairement polluee : sert a verifier que case_lint distingue
+    le calcul numerique legitime du parser deguise."""
+    case = base / "affaire_polluee"
+    (case / "analysis").mkdir(parents=True, exist_ok=True)
+    (case / "sources").mkdir(exist_ok=True)
+    (case / "extracts").mkdir(exist_ok=True)
+    (case / "output").mkdir(exist_ok=True)
+
+    (case / "parse_datasheet.py").write_text(
+        "import pymupdf\n\n"
+        "doc = pymupdf.open('sources/datasheet.pdf')\n"
+        "print(doc[0].get_text())\n",
+        encoding="utf-8",
+    )
+    (case / "analysis" / "lire_pdf.py").write_text(
+        "import fitz  # parser deguise dans le couloir d'analyse\n"
+        "print(fitz.open('x.pdf')[0].get_text())\n",
+        encoding="utf-8",
+    )
+    (case / "analysis" / "fit_responsivite.py").write_text(
+        "import numpy as np\n"
+        "from scipy.optimize import curve_fit\n"
+        "import matplotlib.pyplot as plt\n\n"
+        "lam, resp = np.loadtxt('../extracts/data.csv', delimiter=',',\n"
+        "                       skiprows=1, usecols=(0, 1), unpack=True)\n"
+        "print('responsivite max', resp.max(), 'a', lam[resp.argmax()], 'nm')\n",
+        encoding="utf-8",
+    )
+    (case / "requirements.txt").write_text("pymupdf\npdfplumber\n", encoding="utf-8")
+    make_two_column(case / "datasheet_egaree.pdf")
+    (case / "extracts" / "sans_provenance.md").write_text(
+        "# Extrait bricole a la main\n\nAucun frontmatter, donc aucune preuve.\n",
+        encoding="utf-8",
+    )
+
+
+def make_clean_case(base: Path, sources: Path) -> None:
+    """Affaire propre : meme structure, contexte present, une analyse legitime."""
+    case = base / "affaire_propre"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True, exist_ok=True)
+    shutil.copy(sources / "data.csv", case / "sources" / "data.csv")
+    (case / "AGENTS.md").write_text("# Affaire propre\n", encoding="utf-8")
+    (case / "NOTES.md").write_text("# NOTES\n", encoding="utf-8")
+    (case / "analysis" / "snr.py").write_text(
+        "import numpy as np\n\nprint(np.array([1.0, 2.0]).mean())\n", encoding="utf-8"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Fabrique les fixtures de test.")
     ap.add_argument(
@@ -323,6 +373,9 @@ def main(argv: list[str] | None = None) -> int:
     make_xls(src / "legacy.xls")
     make_pptx(src / "deck.pptx")
     make_text_files(src)
+
+    make_polluted_case(out / "cases")
+    make_clean_case(out / "cases", src)
 
     files = sorted(p.relative_to(src).as_posix() for p in src.rglob("*") if p.is_file())
     print(f"{len(files)} fixtures dans {src}")
