@@ -171,6 +171,12 @@ puis installer » réaliste sur une machine où personne ne vient déboguer.
 - `case_lint.py` lancé **sur ce dépôt** signalera des violations. C'est normal :
   il est fait pour une affaire, pas pour la toolbox.
 
+## Historique de conception
+
+Le brief, le pack Opus 5 et sa révision sont dans
+[`docs/archive/`](docs/archive/). Ils expliquent *pourquoi* le harness est
+fait ainsi. En cas de divergence, le code de ce dépôt gagne.
+
 ## Licence
 
 AGPL-3.0, parce que PyMuPDF l'est. Usage interne, dépôt privé. Voir `LICENSE`.
