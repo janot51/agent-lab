@@ -1,0 +1,130 @@
+// agent-lab :: base de configuration Kilo Code
+//
+// Ce fichier n'est PAS a copier tel quel. `python config/detect_kilo.py --apply`
+// le prend comme base, y injecte le bloc `agent` construit depuis agents/*.md,
+// substitue les chemins, VALIDE le resultat contre config/kilo.schema.json,
+// puis fusionne dans ta configuration existante apres sauvegarde horodatee.
+//
+// Toutes les cles ci-dessous sont conformes au schema officiel
+// https://app.kilo.ai/config.json (copie figee dans config/kilo.schema.json).
+// En particulier, et contrairement a ce qu'on lit souvent :
+//   - la cle est `agent` au singulier, et c'est un objet, pas un `agents.paths`
+//   - `mcp.<nom>.command` est un TABLEAU [executable, arg1, arg2...]
+//   - les variables d'environnement du MCP s'appellent `environment`, pas `env`
+//   - `subagent_model` n'existe pas : le modele se declare agent par agent
+{
+  "$schema": "https://app.kilo.ai/config.json",
+
+  // --- Provider OpenAI-compatible d'entreprise ---------------------------
+  "provider": {
+    "labgw": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Gateway entreprise",
+      "options": {
+        "baseURL": "{{GATEWAY_URL}}",
+        "apiKey": "{{LAB_LLM_API_KEY}}"
+      },
+      "models": {
+        "{{MODEL_FLASH}}": { "name": "Flash - ingestion et generation" },
+        "{{MODEL_QWEN}}": { "name": "Qwen - vision et Q&A" },
+        // La variante thinking doit etre un Model ID DISTINCT cote gateway :
+        // sur vLLM ou SGLang, enable_thinking se regle dans le template de chat
+        // et aucun harness ne l'expose. C'est une demande a l'administrateur.
+        "{{MODEL_QWEN_THINK}}": { "name": "Qwen thinking - plan et controle" }
+      }
+    }
+  },
+
+  "model": "labgw/{{MODEL_QWEN_THINK}}",
+  "small_model": "labgw/{{MODEL_FLASH}}",
+  "default_agent": "plan",
+
+  // --- Skills globales : la toolbox reste dans son depot -----------------
+  "skills": {
+    "paths": ["{{AGENT_LAB_HOME}}/skills"]
+  },
+
+  // --- Serveur MCP documentaire -----------------------------------------
+  // Pas de `cwd` : le serveur demarre dans la racine du workspace, ce qui
+  // devient la valeur par defaut de `case_dir`. C'est voulu.
+  "mcp": {
+    "agent-lab-doc": {
+      "type": "local",
+      "command": ["{{PYTHON}}", "{{AGENT_LAB_HOME}}/mcp/agent_lab_doc.py"],
+      "environment": {
+        "AGENT_LAB_HOME": "{{AGENT_LAB_HOME}}"
+      },
+      "enabled": true,
+      "timeout": 600000
+    }
+  },
+
+  // --- Commandes / : les rituels qu'on ne retape pas ---------------------
+  "command": {
+    "intake": {
+      "description": "Normaliser une nouvelle affaire et l'inventorier",
+      "agent": "plan",
+      "template": "Utilise la skill case-intake sur ce dossier. Appelle case_init puis doc_inventory, rapporte les comptages reels, ecris la section Inventaire de NOTES.md, demande-moi la question technique de l'affaire, et NE lance aucune extraction avant mon accord."
+    },
+    "ingest": {
+      "description": "Extraire toutes les sources vers extracts/",
+      "agent": "ingest",
+      "subtask": true,
+      "template": "Utilise la skill doc-read. Appelle doc_extract sur sources/, puis rends un depouillement de 3 a 8 lignes par document : nature, grandeurs cles avec unites SI et ancre de page, tableaux utiles, manques. Signale tout NEEDS_OCR, method:vlm et vlm_disputed comme non fiable."
+    },
+    "qa": {
+      "description": "Controler un livrable contre les extraits",
+      "agent": "qa",
+      "subtask": true,
+      "template": "Utilise la skill lab-qa. Controle le texte ci-dessous contre extracts/ uniquement : valeurs retrouvables a la page citee, unites SI coherentes, conditions de mesure comparables, valeurs method:vlm ou vlm_disputed marquees a confirmer, contradictions instruites, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
+    },
+    "deliver": {
+      "description": "Produire un livrable Word, Excel ou PDF dans output/",
+      "agent": "deliver",
+      "subtask": true,
+      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown, montre-le moi, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Aucune valeur sans source et page.\n\n$ARGUMENTS"
+    },
+    "lint": {
+      "description": "Verifier qu'aucun parser n'a pollue l'affaire",
+      "agent": "plan",
+      "template": "Appelle case_lint et rends le verdict tel quel, sans l'adoucir. S'il y a une violation, propose la suppression des fichiers fautifs."
+    }
+  },
+
+  // --- Verrou n.0, au niveau global --------------------------------------
+  // Empeche l'agent de recevoir 40 Ko de flux binaire illisible quand il
+  // tente d'ouvrir un PDF : c'est ce bruit qui declenche « je vais coder un
+  // parser ». Il peut toujours LISTER les fichiers, donc il connait les
+  // chemins, et les passer a doc_extract, qui tourne dans le processus MCP et
+  // n'est pas soumis a ces permissions.
+  "permission": {
+    "read": {
+      "sources/**/*.pdf": "deny",
+      "sources/**/*.doc": "deny",
+      "sources/**/*.docx": "deny",
+      "sources/**/*.xls": "deny",
+      "sources/**/*.xlsx": "deny",
+      "sources/**/*.xlsm": "deny",
+      "sources/**/*.xlsb": "deny",
+      "sources/**/*.ppt": "deny",
+      "sources/**/*.pptx": "deny",
+      "sources/**/*.odt": "deny",
+      "sources/**/*.ods": "deny",
+      "*": "allow"
+    },
+    "edit": {
+      "**/*.py": "ask",
+      "analysis/**/*.py": "allow",
+      "sources/**": "deny",
+      "*": "allow"
+    },
+    "bash": {
+      "*extract.py*": "allow",
+      "*write_office.py*": "allow",
+      "*case_lint.py*": "allow",
+      "python analysis/*": "allow",
+      "pip install*": "deny",
+      "*": "ask"
+    }
+  }
+}

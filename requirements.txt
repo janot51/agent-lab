@@ -10,4 +10,6 @@ openpyxl>=3.1               # MIT   : ECRITURE xlsx uniquement
 python-docx>=1.1            # MIT   : lecture + ecriture docx
 python-pptx>=1.0            # MIT   : lecture pptx
 charset-normalizer>=3.3     # MIT   : detection d'encodage des fichiers texte
-mcp>=1.9                    # MIT   : serveur FastMCP (facade des scripts)
+mcp>=1.9                    # MIT   : serveur MCP (facade des scripts)
+pyyaml>=6.0                 # MIT   : frontmatter des agents -> config Kilo
+jsonschema>=4.20            # MIT   : validation de la config contre le schema officiel

@@ -1,0 +1,91 @@
+---
+name: doc-write
+description: >-
+  Produce Office and PDF deliverables: DOCX reports, XLSX workbooks, PDF
+  documents. Use when the user says "sors un Word", "génère un rapport",
+  "fais-moi un Excel", "produis le PV", "exporte en PDF", "rédige le compte
+  rendu", "mets ça dans un tableau Excel", or asks for any .docx .xlsx .pdf
+  output. NEVER build the file yourself with python-docx, openpyxl,
+  python-pptx, reportlab or a LibreOffice command line.
+---
+
+# doc-write
+
+Tu rédiges le contenu. Un tool fabrique le fichier.
+
+## Procédure
+
+1. Rédige d'abord le livrable en **Markdown**, dans `extracts/` ou `output/`.
+   C'est ce Markdown que l'utilisateur relit et corrige : c'est la source de
+   vérité, le binaire n'est qu'un rendu.
+2. Fais valider le plan et les chiffres avant de générer. Un livrable faux et
+   bien mis en page est pire qu'un brouillon.
+3. Génère :
+   - `doc_write_docx(markdown_path, out_path)` pour un Word,
+   - `doc_write_xlsx(data_path, out_path)` pour un classeur, depuis un `.json`
+     ou un `.csv`,
+   - `doc_write_pdf(markdown_path, out_path)` pour un PDF, entièrement local.
+4. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
+5. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
+
+## Markdown reconnu
+
+Titres `#` à `######`, paragraphes, listes à puces et numérotées, tableaux à
+barres verticales, blocs de code encadrés, citations `>`, règles horizontales,
+et en ligne `**gras**`, `*italique*`, `` `code` ``, `[lien](url)`.
+
+Le gabarit de styles maison est appliqué automatiquement s'il existe. Ne passe
+`--reference` ou `reference=` que si l'utilisateur demande un autre gabarit.
+
+Si le Markdown commence déjà par un titre de niveau 1, ne passe pas `title=` :
+tu obtiendrais deux titres empilés.
+
+## Format JSON pour un classeur
+
+```json
+{
+  "sheets": [
+    {
+      "name": "responsivite",
+      "header": ["Lambda (nm)", "R (A/W)"],
+      "rows": [[405, 0.185], [532, 0.268]],
+      "number_formats": {"B": "0.000"},
+      "freeze": "A2"
+    }
+  ]
+}
+```
+
+Les nombres écrits en texte, `"0,185"` par exemple, redeviennent des nombres
+réels côté classeur. Tu n'as donc pas à les convertir toi-même.
+
+## Traçabilité des valeurs
+
+Toute valeur issue d'une page `method:vlm`, `method:ocr` ou listée en
+`vlm_disputed:` est soit écartée du livrable, soit présentée explicitement
+comme « à confirmer », avec la source et la page. Une valeur non vérifiée qui
+entre sans marque dans un PV client est un défaut grave : elle devient
+indistinguable d'une mesure.
+
+Les ancres de provenance sont conservées par défaut dans le rendu, en petit.
+Ne passe `strip_anchors=True` que pour un document destiné à l'extérieur, et
+dis-le à l'utilisateur.
+
+## Règles dures
+
+1. Aucun code de génération Office dans l'affaire.
+2. Aucune écriture hors de `output/` pour un livrable.
+3. Aucun chiffre dans un livrable qui ne soit traçable à un extrait et à une page.
+4. Aucun appel à LibreOffice, pandoc ou un service en ligne : `doc_write_pdf`
+   fait le PDF en local.
+
+## Contrat d'échec
+
+Tool indisponible → repli CLI unique :
+`python "$AGENT_LAB_HOME/scripts/write_office.py" docx --in <md> --out output/<x>.docx`
+Si ça échoue aussi :
+
+`OUTIL MANQUANT: écriture <format> — <erreur> — correctif: <commande>`
+
+Tu remets alors le Markdown à l'utilisateur et tu t'arrêtes. Un Markdown livré
+est un résultat ; un `.docx` bricolé à la main est une dette.

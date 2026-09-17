@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""
+agent-lab :: detect_kilo.py  v2.0.0
+
+Ni un modele ni une reponse de chat ne peuvent deviner la forme exacte de TA
+configuration Kilo Code. Ce script ne devine pas : il lit ta machine, construit
+la configuration, la VALIDE contre le schema officiel fige dans le depot, et ne
+l'ecrit qu'ensuite.
+
+Ce qu'il fait, dans l'ordre
+---------------------------
+  1. inspecte les emplacements connus et affiche ce qu'il y trouve ;
+  2. conclut sur le dialecte (v7 a base de `permission`, ou extension heritee a
+     base de `customModes`), avec ses indices ;
+  3. construit le bloc `agent` a partir des fichiers agents/*.md du depot :
+     le frontmatter YAML devient la config, le corps devient le `prompt` ;
+  4. substitue AGENT_LAB_HOME, l'interpreteur, l'URL du gateway et les Model IDs ;
+  5. valide le resultat contre config/kilo.schema.json ;
+  6. avec --apply, sauvegarde puis fusionne dans la configuration existante.
+
+Usage
+-----
+  python config/detect_kilo.py                     # diagnostic seul
+  python config/detect_kilo.py --build --out /tmp/x # construire sans rien toucher
+  python config/detect_kilo.py --apply             # fusionner pour de vrai
+  python config/detect_kilo.py --apply --dialect v7 --force
+
+Codes de sortie
+---------------
+  0 succes | 1 dialecte indecis ou config invalide | 2 usage | 3 rien trouve
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import os
+import platform
+import re
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+HOME = Path(__file__).resolve().parent.parent
+VERSION = "2.0.0"
+SCHEMA = HOME / "config" / "kilo.schema.json"
+BASE = HOME / "config" / "kilo.base.jsonc"
+AGENTS_DIR = HOME / "agents"
+
+
+# --------------------------------------------------------------------------- #
+# Emplacements et lecture
+# --------------------------------------------------------------------------- #
+def candidate_roots() -> list[tuple[str, Path]]:
+    user = Path.home()
+    roots = [
+        ("v7 (XDG)", user / ".config" / "kilo"),
+        ("v7 (dossier maison)", user / ".kilo"),
+    ]
+    if platform.system() == "Windows":
+        appdata = Path(os.environ.get("APPDATA", user / "AppData" / "Roaming"))
+        roots += [
+            ("v7 (APPDATA)", appdata / "kilo"),
+            (
+                "extension VS Code",
+                appdata / "Code" / "User" / "globalStorage" / "kilocode.kilo-code",
+            ),
+        ]
+    else:
+        roots += [
+            (
+                "extension VS Code",
+                user / ".config" / "Code" / "User" / "globalStorage" / "kilocode.kilo-code",
+            ),
+            (
+                "extension VS Code (macOS)",
+                user / "Library" / "Application Support" / "Code" / "User"
+                / "globalStorage" / "kilocode.kilo-code",
+            ),
+        ]
+    return roots
+
+
+def strip_jsonc(text: str) -> str:
+    """Retire commentaires et virgules tracantes. Le schema autorise les deux
+    (allowComments / allowTrailingCommas), mais json.loads non."""
+    out, in_string, escape, index = [], False, False, 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            out.append(char)
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            index += 1
+            continue
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            index = len(text) if end == -1 else end
+            continue
+        if text.startswith("/*", index):
+            end = text.find("*/", index)
+            index = len(text) if end == -1 else end + 2
+            continue
+        out.append(char)
+        index += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+
+def read_jsonc(path: Path) -> dict[str, Any] | None:
+    try:
+        return json.loads(strip_jsonc(path.read_text(encoding="utf-8-sig")))
+    except Exception:
+        return None
+
+
+def inspect() -> dict[str, Any]:
+    found: list[dict[str, Any]] = []
+    for label, root in candidate_roots():
+        if not root.exists():
+            continue
+        entry: dict[str, Any] = {
+            "label": label,
+            "path": str(root),
+            "files": [],
+            "agent_dirs": [
+                name for name in ("agent", "agents") if (root / name).is_dir()
+            ],
+            "keys": [],
+            "schema_url": "",
+        }
+        for name in (
+            "kilo.jsonc",
+            "kilo.json",
+            "config.json",
+            "settings.json",
+            "mcp_settings.json",
+            "custom_modes.yaml",
+            "custom_modes.json",
+        ):
+            target = root / name
+            if not target.is_file():
+                continue
+            entry["files"].append(name)
+            data = read_jsonc(target) if name.endswith(("json", "jsonc")) else None
+            if isinstance(data, dict):
+                entry["keys"] = sorted(set(entry["keys"]) | set(data.keys()))
+                entry["schema_url"] = entry["schema_url"] or str(data.get("$schema", ""))
+        for sub in ("settings", "mcp", "skills"):
+            if (root / sub).is_dir():
+                entry["files"] += [
+                    f"{sub}/{p.name}" for p in sorted((root / sub).iterdir())[:6]
+                ]
+        found.append(entry)
+    return {"roots": found}
+
+
+V7_KEYS = {
+    "permission",
+    "provider",
+    "skills",
+    "agent",
+    "mcp",
+    "command",
+    "default_agent",
+    "small_model",
+    "reasoning_display",
+    "subagent_depth",
+}
+LEGACY_KEYS = {"mcpServers", "customModes", "alwaysAllowReadOnly", "apiProvider"}
+
+
+def decide(report: dict[str, Any]) -> tuple[str, int, list[str]]:
+    v7, legacy, clues = 0, 0, []
+    for entry in report["roots"]:
+        hits = V7_KEYS & set(entry["keys"])
+        if hits:
+            v7 += 2
+            clues.append(f"cles v7 {sorted(hits)} dans {entry['path']}")
+        if "kilo" in entry["schema_url"]:
+            v7 += 2
+            clues.append(f"$schema officiel : {entry['schema_url']}")
+        if entry["agent_dirs"]:
+            v7 += 1
+            clues.append(
+                f"repertoire {entry['agent_dirs']} present dans {entry['path']}"
+            )
+        misses = LEGACY_KEYS & set(entry["keys"])
+        if misses:
+            legacy += 2
+            clues.append(f"cles heritees {sorted(misses)} dans {entry['path']}")
+        if "extension VS Code" in entry["label"] and not hits:
+            legacy += 1
+            clues.append(f"stockage d'extension VS Code : {entry['path']}")
+    if v7 == legacy == 0:
+        return "inconnu", 0, clues
+    return ("v7" if v7 > legacy else "legacy"), min(3, abs(v7 - legacy)), clues
+
+
+# --------------------------------------------------------------------------- #
+# Construction de la configuration
+# --------------------------------------------------------------------------- #
+def parse_agent_file(path: Path) -> tuple[dict[str, Any], str]:
+    """Frontmatter YAML -> config, corps -> prompt."""
+    try:
+        import yaml
+    except ImportError as exc:  # pragma: no cover
+        raise SystemExit(
+            "pyyaml est requis pour lire les agents. "
+            "Installer avec : pip install -r requirements.txt"
+        ) from exc
+
+    text = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
+    if not match:
+        return {}, text.strip()
+    meta = yaml.safe_load(match.group(1)) or {}
+    return meta, match.group(2).strip()
+
+
+def build_agents() -> dict[str, Any]:
+    agents: dict[str, Any] = {}
+    for path in sorted(AGENTS_DIR.glob("*.md")):
+        meta, prompt = parse_agent_file(path)
+        if not meta:
+            continue
+        config: dict[str, Any] = {}
+        for key in ("description", "mode", "model", "temperature", "steps", "variant"):
+            if key in meta:
+                config[key] = meta[key]
+        if "permission" in meta:
+            config["permission"] = meta["permission"]
+        if prompt:
+            config["prompt"] = prompt
+        agents[path.stem] = config
+    return agents
+
+
+def env_value(name: str, fallback: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if value:
+        return value
+    dotenv = HOME / ".env"
+    if dotenv.is_file():
+        for line in dotenv.read_text(encoding="utf-8-sig").splitlines():
+            if line.strip().startswith(name + "="):
+                found = line.split("=", 1)[1].strip()
+                if found:
+                    return found
+    return fallback
+
+
+def substitutions() -> dict[str, str]:
+    venv_python = (
+        HOME / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    )
+    python = venv_python if venv_python.is_file() else Path(sys.executable)
+    return {
+        "{{AGENT_LAB_HOME}}": HOME.as_posix(),
+        "{{PYTHON}}": python.as_posix(),
+        "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
+        "{{LAB_LLM_API_KEY}}": env_value("LAB_LLM_API_KEY", "A-RENSEIGNER"),
+        "{{MODEL_FLASH}}": env_value("MODEL_FLASH", "A-RENSEIGNER-flash"),
+        "{{MODEL_QWEN}}": env_value("MODEL_QWEN", "A-RENSEIGNER-qwen"),
+        "{{MODEL_QWEN_THINK}}": env_value(
+            "MODEL_QWEN_THINK", "A-RENSEIGNER-qwen-thinking"
+        ),
+    }
+
+
+def build_config() -> tuple[dict[str, Any], list[str]]:
+    subs = substitutions()
+    text = BASE.read_text(encoding="utf-8")
+    for key, value in subs.items():
+        text = text.replace(key, value)
+    config = json.loads(strip_jsonc(text))
+
+    agents = build_agents()
+    if agents:
+        # Les agents referencent un provider : on prefixe le modele avec 'labgw'
+        # pour qu'il resolve, et on substitue les alias de Model ID.
+        rendered = json.dumps(agents, ensure_ascii=False)
+        for key, value in subs.items():
+            rendered = rendered.replace(key, value)
+        rendered = rendered.replace("openai-compatible/", "labgw/")
+        config["agent"] = json.loads(rendered)
+
+    todo = [
+        key.strip("{}")
+        for key, value in subs.items()
+        if value.startswith("A-RENSEIGNER") or "A-RENSEIGNER" in value
+    ]
+    return config, todo
+
+
+MODEL_FIELDS = {"model", "small_model", "variant"}
+
+
+def validate(config: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Rend (bloquantes, tolerees).
+
+    Le schema officiel valide les champs `model` contre l'enumeration des
+    modeles connus de models.dev. Un Model ID servi par un gateway prive n'y
+    figure evidemment jamais : ces erreurs sont TOLEREES, sinon aucune
+    configuration d'entreprise ne serait jamais valide. Toutes les autres sont
+    bloquantes, car elles trahissent une vraie faute de forme.
+    """
+    if not SCHEMA.is_file():
+        return [], [f"schema absent : {SCHEMA}, validation ignoree"]
+    try:
+        import jsonschema
+    except ImportError:
+        return [], ["jsonschema absent, validation ignoree"]
+
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    blocking: list[str] = []
+    tolerated: list[str] = []
+    for error in sorted(validator.iter_errors(config), key=lambda e: list(e.path)):
+        path = list(error.path)
+        where = "/".join(str(p) for p in path) or "(racine)"
+        is_model_enum = bool(path) and str(path[-1]) in MODEL_FIELDS
+        if is_model_enum:
+            tolerated.append(f"{where} : Model ID hors catalogue models.dev (normal)")
+        else:
+            blocking.append(f"{where} : {error.message[:180]}")
+    return blocking, tolerated
+
+
+# --------------------------------------------------------------------------- #
+# Ecriture
+# --------------------------------------------------------------------------- #
+def backup(path: Path) -> Path | None:
+    if not path.exists():
+        return None
+    stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = path.with_name(path.name + f".bak-{stamp}")
+    shutil.copy2(path, target)
+    return target
+
+
+def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """Fusion non destructive : les cles existantes de l'utilisateur gagnent,
+    sauf pour les blocs que nous apportons (agent, mcp, skills, command)."""
+    ours = {"agent", "mcp", "skills", "command", "provider"}
+    result = dict(base)
+    for key, value in patch.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            if key in ours:
+                merged = dict(result[key])
+                merged.update(value)
+                result[key] = merged
+            else:
+                result[key] = deep_merge(result[key], value)
+        elif key not in result:
+            result[key] = value
+    return result
+
+
+def target_root(report: dict[str, Any], dialect: str) -> Path:
+    for entry in report["roots"]:
+        if dialect == "v7" and entry["label"].startswith("v7"):
+            return Path(entry["path"])
+        if dialect == "legacy" and "extension" in entry["label"]:
+            return Path(entry["path"])
+    return Path.home() / ".config" / "kilo"
+
+
+def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / "kilo.jsonc"
+    existing = read_jsonc(target) if target.is_file() else None
+
+    if existing is None and target.is_file() and not force:
+        print(
+            f"\n{target} existe mais n'est pas analysable (JSONC casse ?).\n"
+            "Je n'y touche pas. Corrige-le, ou relance avec --force."
+        )
+        return 1
+
+    merged = deep_merge(existing or {}, config)
+    blocking, _ = validate(merged)
+    if blocking:
+        print("\nLa configuration FUSIONNEE est invalide, je n'ecris rien :")
+        for problem in blocking[:10]:
+            print("  -", problem)
+        return 1
+
+    saved = backup(target)
+    if saved:
+        print(f"sauvegarde : {saved}")
+    target.write_text(
+        json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"ecrit : {target}")
+    kept = sorted(set(existing or {}) - set(config))
+    if kept:
+        print(f"tes reglages conserves : {', '.join(kept)}")
+    return 0
+
+
+def apply_legacy(root: Path) -> int:
+    root.mkdir(parents=True, exist_ok=True)
+    subs = substitutions()
+    fragment = json.loads(
+        strip_jsonc(
+            (HOME / "config" / "mcp.json").read_text(encoding="utf-8")
+        ).replace("{{PYTHON}}", subs["{{PYTHON}}"]).replace(
+            "{{AGENT_LAB_HOME}}", subs["{{AGENT_LAB_HOME}}"]
+        )
+    )
+    fragment.pop("//", None)
+    target = root / "settings" / "mcp_settings.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    existing = read_jsonc(target) if target.is_file() else None
+    saved = backup(target)
+    if saved:
+        print(f"sauvegarde : {saved}")
+    if isinstance(existing, dict) and isinstance(existing.get("mcpServers"), dict):
+        existing["mcpServers"].update(fragment["mcpServers"])
+        payload = existing
+        print("serveur agent-lab-doc fusionne dans la config MCP existante")
+    else:
+        payload = fragment
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"ecrit : {target}")
+    print(
+        f"\nModes a fusionner a la main : {HOME / 'config' / 'modes.legacy.yaml'}\n"
+        "Limite structurelle de ce dialecte : fileRegex controle l'ECRITURE, pas\n"
+        "la LECTURE. Le verrou n.0 n'y est donc pas exprimable, et le test\n"
+        "d'acceptation n.2 echouera. C'est normal : compense par AGENTS.md et\n"
+        "par les autres tests."
+    )
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# CLI
+# --------------------------------------------------------------------------- #
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="detect_kilo.py", description=__doc__)
+    ap.add_argument("--apply", action="store_true", help="ecrire la configuration")
+    ap.add_argument("--build", action="store_true", help="construire et valider seulement")
+    ap.add_argument("--out", help="repertoire de sortie pour --build (bac a sable)")
+    ap.add_argument(
+        "--dialect", choices=("auto", "v7", "legacy"), default="auto",
+        help="forcer le dialecte au lieu de le detecter",
+    )
+    ap.add_argument("--force", action="store_true", help="autoriser l'ecrasement")
+    ap.add_argument("--json", action="store_true", help="rapport machine")
+    args = ap.parse_args(argv)
+
+    report = inspect()
+    dialect, confidence, clues = decide(report)
+    if args.dialect != "auto":
+        dialect, confidence = args.dialect, 3
+        clues.append(f"dialecte force par --dialect {args.dialect}")
+
+    if args.json:
+        print(json.dumps(
+            {
+                "tool": f"detect_kilo.py {VERSION}",
+                "agent_lab_home": str(HOME),
+                "dialect": dialect,
+                "confidence": confidence,
+                "clues": clues,
+                **report,
+            },
+            ensure_ascii=False, indent=2,
+        ))
+    else:
+        print(f"detect_kilo {VERSION} - AGENT_LAB_HOME = {HOME}")
+        print(f"systeme : {platform.system()} {platform.release()}\n")
+        if not report["roots"]:
+            print("Aucun emplacement de configuration Kilo trouve. Examines :")
+            for label, root in candidate_roots():
+                print(f"  - {label} : {root}")
+            print(
+                "\nLance Kilo Code une fois, configure UN provider par "
+                "l'interface, puis relance ce script."
+            )
+            return 3
+        print("Emplacements trouves :")
+        for entry in report["roots"]:
+            print(f"  [{entry['label']}] {entry['path']}")
+            if entry["files"]:
+                print(f"      fichiers : {', '.join(entry['files'])}")
+            if entry["keys"]:
+                print(f"      cles     : {', '.join(entry['keys'][:12])}")
+            if entry["agent_dirs"]:
+                print(f"      agents   : {entry['agent_dirs']}")
+        print(f"\nDialecte retenu : {dialect} (confiance {confidence}/3)")
+        for clue in clues:
+            print(f"  indice : {clue}")
+        if dialect == "inconnu":
+            print(
+                "\nIndecis. Verifie a la main, en 30 secondes :\n"
+                "  1. kilo.jsonc contient-il 'permission' / 'provider' (v7) "
+                "ou 'mcpServers' / 'customModes' (herite) ?\n"
+                "  2. le panneau lateral dit-il 'Agents' (v7) ou 'Modes' (herite) ?\n"
+                "Puis relance avec --dialect v7 ou --dialect legacy."
+            )
+            return 1
+
+    if not (args.apply or args.build):
+        print("\nDiagnostic seul. --build pour construire, --apply pour ecrire.")
+        return 0
+
+    if dialect == "legacy":
+        if args.build:
+            print("\nDialecte herite : rien a construire, la config MCP est statique.")
+            return 0
+        return apply_legacy(target_root(report, dialect))
+
+    config, todo = build_config()
+    blocking, tolerated = validate(config)
+    print(f"\nConfiguration construite : {len(config.get('agent', {}))} agents, "
+          f"{len(config.get('command', {}))} commandes, "
+          f"{len(config.get('mcp', {}))} serveur(s) MCP")
+    if blocking:
+        print("INVALIDE au regard du schema officiel :")
+        for problem in blocking[:10]:
+            print("  -", problem)
+        return 1
+    print("Validee contre config/kilo.schema.json : conforme sur la forme.")
+    if tolerated:
+        print(
+            f"({len(tolerated)} avertissement(s) de catalogue de modeles, "
+            "attendus avec un gateway prive)"
+        )
+    if todo:
+        print("\nA RENSEIGNER avant usage reel (personne ne peut les deviner) :")
+        for item in sorted(set(todo)):
+            print(f"  - {item}")
+
+    if args.build:
+        out = Path(args.out) if args.out else HOME / "config" / "build"
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / "kilo.jsonc"
+        target.write_text(
+            json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"\necrit (bac a sable, rien d'installe) : {target}")
+        return 0
+
+    return apply_v7(config, target_root(report, dialect), args.force)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

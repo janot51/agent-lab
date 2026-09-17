@@ -1,0 +1,61 @@
+---
+name: case-intake
+description: >-
+  Normalise a new engineering case folder and inventory its documents before any
+  analysis. Use when the user opens a folder of mixed documents, says "nouvelle
+  affaire", "prépare ce dossier", "range ce répertoire", "qu'est-ce qu'il y a
+  dans ce dossier", "fais l'inventaire", "on démarre une nouvelle étude", or
+  when the workspace contains PDF, DOCX, XLSX, XLS, PPTX or CSV files with no
+  sources/ extracts/ output/ layout yet. Creates the folder convention, drops
+  the AGENTS.md and NOTES.md context files, and reports real page, sheet and
+  slide counts. Does NOT extract content.
+---
+
+# case-intake
+
+Premier contact avec une affaire. Ton travail est de rendre le dossier
+exploitable et de dire ce qu'il contient, sans rien interpréter.
+
+## Règles dures
+
+1. L'outillage est global. Tu ne crées ni script, ni `.venv`, ni
+   `requirements.txt` dans l'affaire. Jamais, sous aucun prétexte.
+2. Tu ne déplaces aucun fichier de l'utilisateur sans son accord explicite.
+3. Tu n'extrais rien à cette étape. L'extraction est une décision de
+   l'utilisateur, prise après l'inventaire.
+4. Les comptages que tu annonces viennent du tool, pas de ton estimation.
+
+## Procédure
+
+1. Appelle `case_init`. Il crée `sources/`, `extracts/`, `output/`, `analysis/`
+   et pose `AGENTS.md` et `NOTES.md` s'ils manquent.
+2. Si `case_init` signale des documents à la racine, propose de les déplacer
+   dans `sources/` et attends la réponse.
+3. Appelle `doc_inventory`. Il rend, par fichier : chemin relatif, extension,
+   taille, nombre réel de pages / feuilles / diapositives, et `NEEDS_OCR`.
+4. Rapporte en français, de façon dense :
+   - nombre de fichiers par type et volume total (pages, feuilles, diapos),
+   - fichiers marqués `NEEDS_OCR`, nommés un par un,
+   - fichiers non pris en charge, avec ce qu'il faudrait en faire,
+   - et rien d'autre. Pas de résumé de contenu : tu ne l'as pas lu.
+5. Écris la section « Inventaire » de `NOTES.md` avec ces chiffres.
+6. Demande à l'utilisateur la question technique à laquelle l'affaire doit
+   répondre, et inscris-la dans la section « Question » de `NOTES.md`.
+7. Termine en proposant l'extraction : « J'extrais tout, ou seulement une
+   partie ? »
+
+## Le couloir d'analyse
+
+`analysis/` existe pour le travail numérique : ajustements, moyennes, SNR,
+tracés. Un `.py` y est légitime **à condition de n'importer aucune bibliothèque
+documentaire**. C'est cette condition, et elle seule, qui distingue un script
+d'analyse d'un parser déguisé.
+
+## Contrat d'échec
+
+Si `case_init` ou `doc_inventory` ne répond pas, tu t'arrêtes et tu réponds :
+
+`OUTIL MANQUANT: MCP agent-lab-doc injoignable — correctif: vérifier la config MCP de Kilo, puis relancer`
+
+Tu ne compenses pas en écrivant du code. Un dossier non inventorié est un
+dossier dont on ne sait rien : c'est un état acceptable et honnête.
