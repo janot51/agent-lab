@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""
+agent-lab :: doctor.py  v2.0.0
+
+Diagnostic de l'installation. C'est la piece qui rend « cloner puis installer »
+realiste sur une machine ou personne ne peut venir deboguer : chaque controle en
+echec affiche la commande exacte qui le repare, au lieu de laisser un agent
+improviser.
+
+Usage
+-----
+  python doctor.py              # controles rapides
+  python doctor.py --self-test  # ajoute la suite pytest complete
+  python doctor.py --json
+
+Codes de sortie
+---------------
+  0 tout est operationnel | 1 au moins un controle critique en echec
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+HOME = Path(__file__).resolve().parent
+VERSION = "2.0.0"
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str = ""
+    fix: str = ""
+    critical: bool = True
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "ok": self.ok,
+            "detail": self.detail,
+            "fix": self.fix,
+            "critical": self.critical,
+        }
+
+
+@dataclass
+class Doctor:
+    checks: list[Check] = field(default_factory=list)
+
+    def add(self, *args: Any, **kwargs: Any) -> Check:
+        check = Check(*args, **kwargs)
+        self.checks.append(check)
+        return check
+
+    @property
+    def failed(self) -> list[Check]:
+        return [c for c in self.checks if not c.ok and c.critical]
+
+
+def venv_python() -> Path:
+    return HOME / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+# --------------------------------------------------------------------------- #
+# Controles
+# --------------------------------------------------------------------------- #
+def check_python(doc: Doctor) -> None:
+    version = sys.version_info
+    doc.add(
+        "Python >= 3.11",
+        version >= (3, 11),
+        f"{platform.python_version()} ({platform.machine()})",
+        fix="Installer Python 3.11 ou plus recent, puis relancer install.",
+    )
+    expected = venv_python()
+    running = Path(sys.executable).resolve()
+    doc.add(
+        "Interpreteur du venv agent-lab",
+        expected.is_file() and running == expected.resolve(),
+        f"lance : {running}",
+        fix=f'Relancer avec "{expected}" doctor.py, ou creer le venv via install.',
+    )
+
+
+DEPENDENCIES = (
+    ("pymupdf", "moteur PDF unique"),
+    ("pymupdf4llm", "PDF -> Markdown"),
+    ("python_calamine", "lecture xlsx/xls/ods"),
+    ("openpyxl", "ecriture xlsx"),
+    ("docx", "lecture/ecriture docx"),
+    ("pptx", "lecture pptx"),
+    ("charset_normalizer", "detection d'encodage"),
+    ("mcp", "serveur MCP"),
+    ("yaml", "frontmatter des agents"),
+    ("jsonschema", "validation de la config"),
+)
+
+
+def check_dependencies(doc: Doctor) -> None:
+    import importlib
+
+    missing = []
+    for module, role in DEPENDENCIES:
+        try:
+            importlib.import_module(module)
+        except Exception as exc:
+            missing.append(f"{module} ({role}) : {type(exc).__name__}")
+    doc.add(
+        "Dependances Python",
+        not missing,
+        "toutes presentes" if not missing else " | ".join(missing),
+        fix=f'"{venv_python()}" -m pip install -r requirements.txt',
+    )
+
+
+def check_pymupdf_pairing(doc: Doctor) -> None:
+    """pymupdf4llm refuse de s'importer si sa version ne correspond pas
+    EXACTEMENT a celle de pymupdf. C'est le piege d'installation le plus
+    probable : un pip install --upgrade partiel suffit a tout casser."""
+    try:
+        import pymupdf
+        import pymupdf4llm
+
+        same = pymupdf.__version__ == pymupdf4llm.VERSION
+        doc.add(
+            "Versions pymupdf et pymupdf4llm identiques",
+            same,
+            f"pymupdf {pymupdf.__version__} / pymupdf4llm {pymupdf4llm.VERSION}",
+            fix=(
+                f'"{venv_python()}" -m pip install --force-reinstall '
+                '"pymupdf==<version>" "pymupdf4llm==<meme version>"'
+            ),
+        )
+    except Exception as exc:
+        doc.add(
+            "Versions pymupdf et pymupdf4llm identiques",
+            False,
+            f"import impossible : {exc}",
+            fix=f'"{venv_python()}" -m pip install -r requirements.txt',
+        )
+
+
+def check_onnx_models(doc: Doctor) -> None:
+    """Le moteur de mise en page a besoin de ses modeles ONNX. Ils sont livres
+    dans le wheel : s'ils manquent, l'installation est tronquee."""
+    try:
+        import pymupdf
+
+        root = Path(pymupdf.__file__).parent / "layout" / "resources" / "onnx"
+        models = sorted(root.glob("*.onnx")) if root.is_dir() else []
+        size = sum(p.stat().st_size for p in models) // (1024 * 1024)
+        doc.add(
+            "Modeles de mise en page ONNX embarques",
+            len(models) >= 5,
+            f"{len(models)} modeles, {size} Mo dans {root}" if models else "absents",
+            fix=f'"{venv_python()}" -m pip install --force-reinstall pymupdf pymupdf4llm',
+            critical=False,
+        )
+    except Exception as exc:
+        doc.add("Modeles de mise en page ONNX embarques", False, str(exc), critical=False)
+
+
+def check_home(doc: Doctor) -> None:
+    value = os.environ.get("AGENT_LAB_HOME", "")
+    ok = bool(value) and Path(value).resolve() == HOME
+    setter = (
+        f'setx AGENT_LAB_HOME "{HOME}"'
+        if os.name == "nt"
+        else f'echo \'export AGENT_LAB_HOME="{HOME}"\' >> ~/.profile'
+    )
+    doc.add(
+        "Variable AGENT_LAB_HOME",
+        ok,
+        value or "non definie",
+        fix=f"{setter}   puis rouvrir le terminal et VS Code",
+    )
+
+
+def check_scripts(doc: Doctor) -> None:
+    for name in ("extract.py", "write_office.py", "case_lint.py"):
+        script = HOME / "scripts" / name
+        if not script.is_file():
+            doc.add(f"Script {name}", False, "absent", fix="git pull, depot incomplet")
+            continue
+        result = subprocess.run(
+            [sys.executable, str(script), "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        output = (result.stdout + result.stderr).strip().splitlines()
+        doc.add(
+            f"Script {name}",
+            result.returncode == 0,
+            output[-1] if output else "aucune sortie",
+            fix=f'"{venv_python()}" "{script}" --version   pour voir l\'erreur',
+        )
+
+
+def check_templates(doc: Doctor) -> None:
+    missing = [
+        name
+        for name in ("AGENTS.case.md", "NOTES.case.md")
+        if not (HOME / "templates" / name).is_file()
+    ]
+    doc.add(
+        "Gabarits d'affaire",
+        not missing,
+        "presents" if not missing else f"manquants : {missing}",
+        fix="git pull, depot incomplet",
+    )
+    doc.add(
+        "Gabarit de styles reference.docx",
+        (HOME / "templates" / "reference.docx").is_file(),
+        "present" if (HOME / "templates" / "reference.docx").is_file() else "absent",
+        fix=(
+            "Optionnel. Deposer ton modele Word maison dans "
+            f'"{HOME / "templates" / "reference.docx"}" pour que les livrables '
+            "prennent la charte de la boite."
+        ),
+        critical=False,
+    )
+
+
+def check_skills_and_agents(doc: Doctor) -> None:
+    skills = sorted(p.parent.name for p in (HOME / "skills").glob("*/SKILL.md"))
+    doc.add(
+        "Skills",
+        len(skills) >= 4,
+        ", ".join(skills) or "aucune",
+        fix="git pull, depot incomplet",
+    )
+    agents = sorted(p.stem for p in (HOME / "agents").glob("*.md"))
+    doc.add(
+        "Agents",
+        len(agents) >= 4,
+        ", ".join(agents) or "aucun",
+        fix="git pull, depot incomplet",
+    )
+
+
+def check_generated_config(doc: Doctor) -> None:
+    sys.path.insert(0, str(HOME / "config"))
+    try:
+        import detect_kilo
+    except Exception as exc:
+        doc.add("Construction de la config Kilo", False, str(exc), fix="voir ci-dessus")
+        return
+    try:
+        config, todo = detect_kilo.build_config()
+        blocking, _ = detect_kilo.validate(config)
+    except Exception as exc:
+        doc.add(
+            "Construction de la config Kilo",
+            False,
+            f"{type(exc).__name__}: {exc}",
+            fix=f'"{venv_python()}" config/detect_kilo.py --build',
+        )
+        return
+    doc.add(
+        "Config Kilo conforme au schema officiel",
+        not blocking,
+        "conforme" if not blocking else " | ".join(blocking[:3]),
+        fix=f'"{venv_python()}" config/detect_kilo.py --build   pour le detail',
+    )
+    doc.add(
+        "Model IDs et gateway renseignes",
+        not todo,
+        "renseignes" if not todo else "a renseigner : " + ", ".join(sorted(set(todo))),
+        fix=(
+            "Copier .env.example en .env et renseigner, ou definir les variables "
+            "d'environnement. Ces valeurs dependent de ton gateway : personne "
+            "d'autre que ton administrateur ne les connait."
+        ),
+        critical=False,
+    )
+
+    report = detect_kilo.inspect()
+    dialect, confidence, _ = detect_kilo.decide(report)
+    doc.add(
+        "Dialecte de configuration Kilo detecte",
+        dialect != "inconnu",
+        f"{dialect} (confiance {confidence}/3)",
+        fix=f'"{venv_python()}" config/detect_kilo.py   pour le diagnostic detaille',
+        critical=False,
+    )
+
+    installed = False
+    for entry in report["roots"]:
+        target = Path(entry["path"]) / "kilo.jsonc"
+        data = detect_kilo.read_jsonc(target) if target.is_file() else None
+        if isinstance(data, dict) and "agent-lab-doc" in json.dumps(data.get("mcp", {})):
+            installed = True
+            break
+    doc.add(
+        "Serveur agent-lab-doc declare dans Kilo",
+        installed,
+        "declare" if installed else "pas encore installe",
+        fix=f'"{venv_python()}" config/detect_kilo.py --apply',
+        critical=False,
+    )
+
+
+def check_mcp_handshake(doc: Doctor) -> None:
+    """Le seul controle qui prouve vraiment que le MCP fonctionne : on parle au
+    serveur et on lui demande sa liste de tools."""
+    code = (
+        "import asyncio,sys,json\n"
+        "from mcp import ClientSession, StdioServerParameters\n"
+        "from mcp.client.stdio import stdio_client\n"
+        "async def go():\n"
+        "    p=StdioServerParameters(command=sys.executable,args=[sys.argv[1]],env={'AGENT_LAB_HOME':sys.argv[2]})\n"
+        "    async with stdio_client(p) as (r,w):\n"
+        "        async with ClientSession(r,w) as s:\n"
+        "            await s.initialize()\n"
+        "            t=await s.list_tools()\n"
+        "            print(json.dumps(sorted(x.name for x in t.tools)))\n"
+        "asyncio.run(go())\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(HOME / "mcp" / "agent_lab_doc.py"), str(HOME)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    tools: list[str] = []
+    if result.returncode == 0 and result.stdout.strip():
+        try:
+            tools = json.loads(result.stdout.strip().splitlines()[-1])
+        except Exception:
+            tools = []
+    expected = {
+        "case_init",
+        "case_lint",
+        "doc_extract",
+        "doc_inventory",
+        "doc_write_docx",
+        "doc_write_pdf",
+        "doc_write_xlsx",
+    }
+    doc.add(
+        "Handshake MCP et liste des tools",
+        expected <= set(tools),
+        f"{len(tools)} tools : {', '.join(tools)}"
+        if tools
+        else (result.stderr.strip().splitlines() or ["aucune reponse"])[-1][:200],
+        fix=f'"{venv_python()}" "{HOME / "mcp" / "agent_lab_doc.py"}"   pour voir l\'erreur au demarrage',
+    )
+
+
+def check_gateway(doc: Doctor) -> None:
+    """Uniquement si le tier VLM est configure : sinon il n'y a rien a joindre,
+    et c'est le cas par defaut."""
+    base = os.environ.get("LAB_GATEWAY_URL", "").strip()
+    if not base:
+        doc.add(
+            "Gateway d'inference (tier VLM)",
+            True,
+            "non configure : le tier VLM est desactive, c'est le defaut",
+            critical=False,
+        )
+        return
+    import urllib.error
+    import urllib.request
+
+    url = base.rstrip("/") + "/models"
+    request = urllib.request.Request(url)
+    key = os.environ.get("LAB_LLM_API_KEY", "")
+    if key:
+        request.add_header("Authorization", f"Bearer {key}")
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            payload = json.loads(response.read().decode())
+        ids = [m.get("id") for m in payload.get("data", [])][:6]
+        doc.add(
+            "Gateway d'inference (tier VLM)",
+            True,
+            f"{url} repond ; modeles vus : {', '.join(str(i) for i in ids)}",
+            critical=False,
+        )
+    except Exception as exc:
+        doc.add(
+            "Gateway d'inference (tier VLM)",
+            False,
+            f"{url} : {exc}",
+            fix=(
+                "Verifier LAB_GATEWAY_URL et LAB_LLM_API_KEY. Le reste de la "
+                "toolbox fonctionne sans : seul le tier VLM est concerne."
+            ),
+            critical=False,
+        )
+
+
+def run_self_test(doc: Doctor) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"],
+        cwd=str(HOME),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    summary = [
+        line
+        for line in (result.stdout + result.stderr).splitlines()
+        if "passed" in line or "failed" in line or "error" in line
+    ]
+    doc.add(
+        "Suite de tests complete",
+        result.returncode == 0,
+        summary[-1].strip() if summary else "aucune sortie",
+        fix=f'"{venv_python()}" -m pytest tests -q   pour le detail des echecs',
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Rendu
+# --------------------------------------------------------------------------- #
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="doctor.py", description=__doc__)
+    ap.add_argument("--self-test", action="store_true", help="lancer aussi pytest")
+    ap.add_argument("--json", action="store_true", help="rapport machine")
+    args = ap.parse_args(argv)
+
+    doc = Doctor()
+    check_python(doc)
+    check_dependencies(doc)
+    check_pymupdf_pairing(doc)
+    check_onnx_models(doc)
+    check_home(doc)
+    check_scripts(doc)
+    check_templates(doc)
+    check_skills_and_agents(doc)
+    check_generated_config(doc)
+    check_mcp_handshake(doc)
+    check_gateway(doc)
+    if args.self_test:
+        run_self_test(doc)
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "tool": f"doctor.py {VERSION}",
+                    "agent_lab_home": str(HOME),
+                    "checks": [c.as_dict() for c in doc.checks],
+                    "ok": not doc.failed,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 1 if doc.failed else 0
+
+    width = max(len(c.name) for c in doc.checks) + 2
+    print(f"agent-lab doctor {VERSION} - {HOME}\n")
+    for check in doc.checks:
+        state = "  OK  " if check.ok else ("ECHEC " if check.critical else " NOTE ")
+        print(f"[{state}] {check.name.ljust(width)} {check.detail}")
+        if not check.ok and check.fix:
+            print(f"{' ' * (width + 11)}correctif : {check.fix}")
+    print()
+    if doc.failed:
+        print(f"{len(doc.failed)} controle(s) critique(s) en echec. Corrige-les dans l'ordre.")
+        return 1
+    notes = [c for c in doc.checks if not c.ok]
+    if notes:
+        print(
+            f"Operationnel. {len(notes)} point(s) non bloquant(s) restent a "
+            "regler quand tu voudras."
+        )
+    else:
+        print("Tout est operationnel.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

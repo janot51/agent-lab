@@ -1,0 +1,168 @@
+<#
+.SYNOPSIS
+  agent-lab :: installation de la toolbox documentaire (Windows).
+
+.DESCRIPTION
+  Idempotent : relancer ce script ne casse rien et ne duplique rien.
+  Aucune elevation requise : la variable d'environnement est posee au niveau
+  UTILISATEUR, et aucune dependance systeme n'est installee.
+
+  Etapes : interpreteur -> venv -> dependances -> AGENT_LAB_HOME -> auto-test
+  -> construction de la config Kilo -> diagnostic.
+
+.PARAMETER SelfTest
+  Lance la suite de tests complete apres l'installation. Recommande la premiere
+  fois : c'est ce qui prouve que la chaine fonctionne sur CETTE machine.
+
+.PARAMETER ApplyConfig
+  Ecrit la configuration dans Kilo Code apres sauvegarde horodatee. Sans ce
+  drapeau, la config est seulement construite et validee dans config/build/.
+
+.PARAMETER Offline
+  Installe depuis les wheels de vendor/ sans contacter PyPI.
+
+.EXAMPLE
+  .\install.ps1 -SelfTest
+.EXAMPLE
+  .\install.ps1 -ApplyConfig
+#>
+[CmdletBinding()]
+param(
+    [switch]$SelfTest,
+    [switch]$ApplyConfig,
+    [switch]$Offline
+)
+
+$ErrorActionPreference = 'Stop'
+# py.exe ecrit sur stderr quand une version demandee n'est pas installee.
+# PowerShell 7 traite ce stderr comme une erreur fatale : sans ceci, l'installeur
+# s'arrete des la premiere version absente (3.13 sur une machine en 3.12).
+$PSNativeCommandUseErrorActionPreference = $false
+$Home_ = $PSScriptRoot
+$Venv = Join-Path $Home_ '.venv'
+$VenvPy = Join-Path $Venv 'Scripts\python.exe'
+
+function Step($n, $text) { Write-Host "`n[$n] $text" -ForegroundColor Cyan }
+function Ok($text)    { Write-Host "      OK    $text" -ForegroundColor Green }
+function Warn($text)  { Write-Host "      NOTE  $text" -ForegroundColor Yellow }
+function Die($text, $fix) {
+    Write-Host "      ECHEC $text" -ForegroundColor Red
+    if ($fix) { Write-Host "            correctif : $fix" -ForegroundColor Red }
+    exit 1
+}
+
+Write-Host "agent-lab :: installation" -ForegroundColor White
+Write-Host "racine : $Home_"
+
+# --------------------------------------------------------------------------- #
+Step 1 "Interpreteur Python (3.11 minimum)"
+$python = $null
+foreach ($candidate in @('3.13', '3.12', '3.11')) {
+    try {
+        $found = & py "-$candidate" -c "import sys;print(sys.executable)" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $found) { $python = ($found | Select-Object -Last 1).Trim(); break }
+    } catch {
+        continue
+    }
+}
+if (-not $python) {
+    try {
+        $found = & python -c "import sys;print(sys.executable if sys.version_info>=(3,11) else '')" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $found) { $python = ($found | Select-Object -Last 1).Trim() }
+    } catch { }
+}
+if (-not $python) {
+    Die "aucun Python 3.11+ trouve" "installer Python depuis python.org ou le Microsoft Store, puis relancer"
+}
+$pyVersion = (& $python -c "import platform;print(platform.python_version(), platform.machine())").Trim()
+Ok "$python  ($pyVersion)"
+
+# --------------------------------------------------------------------------- #
+Step 2 "Environnement virtuel"
+if (Test-Path $VenvPy) {
+    Ok "deja present : $Venv"
+} else {
+    & $python -m venv $Venv
+    if (-not (Test-Path $VenvPy)) { Die "creation du venv impossible" "verifier les droits d'ecriture sur $Home_" }
+    Ok "cree : $Venv"
+}
+
+# --------------------------------------------------------------------------- #
+Step 3 "Dependances Python"
+$req = if ($SelfTest) { 'requirements-dev.txt' } else { 'requirements.txt' }
+& $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
+if ($Offline) {
+    $vendor = Join-Path $Home_ 'vendor'
+    if (-not (Test-Path $vendor)) {
+        Die "mode hors-ligne demande mais vendor/ est absent" "sur une machine connectee : $VenvPy -m pip download -r $req -d vendor"
+    }
+    & $VenvPy -m pip install --no-index --find-links $vendor -r (Join-Path $Home_ $req) --quiet
+} else {
+    & $VenvPy -m pip install -r (Join-Path $Home_ $req) --quiet --disable-pip-version-check
+}
+if ($LASTEXITCODE -ne 0) {
+    Die "pip a echoue" "derriere un proxy : definir HTTPS_PROXY, ou utiliser -Offline avec vendor/"
+}
+# pymupdf4llm refuse de s'importer si sa version differe de celle de pymupdf.
+$pair = & $VenvPy -c "import pymupdf, pymupdf4llm; print(pymupdf.__version__, pymupdf4llm.VERSION)" 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Die "pymupdf et pymupdf4llm ne s'importent pas ensemble : $pair" "$VenvPy -m pip install --force-reinstall pymupdf pymupdf4llm"
+}
+Ok "installees (pymupdf/pymupdf4llm $pair)"
+
+# --------------------------------------------------------------------------- #
+Step 4 "Variable AGENT_LAB_HOME"
+$current = [Environment]::GetEnvironmentVariable('AGENT_LAB_HOME', 'User')
+if ($current -eq $Home_) {
+    Ok "deja definie"
+} else {
+    [Environment]::SetEnvironmentVariable('AGENT_LAB_HOME', $Home_, 'User')
+    Ok "definie au niveau utilisateur (aucun droit admin requis)"
+    Warn "les applications DEJA ouvertes ne la verront pas : rouvrir VS Code"
+}
+$env:AGENT_LAB_HOME = $Home_
+
+# --------------------------------------------------------------------------- #
+Step 5 "Auto-test"
+if ($SelfTest) {
+    & $VenvPy (Join-Path $Home_ 'tests\fixtures\make_fixtures.py') | Out-Null
+    & $VenvPy -m pytest (Join-Path $Home_ 'tests') -q -p no:cacheprovider
+    if ($LASTEXITCODE -ne 0) { Die "la suite de tests echoue" "$VenvPy -m pytest tests -q   pour le detail" }
+    & $VenvPy (Join-Path $Home_ 'tests\mcp_smoke.py') | Select-Object -Last 2
+    if ($LASTEXITCODE -ne 0) { Die "le test MCP de bout en bout echoue" "$VenvPy tests\mcp_smoke.py   pour le detail" }
+    Ok "suite complete et chaine MCP validees sur cette machine"
+} else {
+    Warn "ignore. Relance avec -SelfTest la premiere fois : c'est ce qui prouve que la chaine fonctionne ici"
+}
+
+# --------------------------------------------------------------------------- #
+Step 6 "Configuration Kilo Code"
+if ($ApplyConfig) {
+    & $VenvPy (Join-Path $Home_ 'config\detect_kilo.py') --apply
+    if ($LASTEXITCODE -ne 0) { Warn "config non ecrite : relire le diagnostic ci-dessus" }
+} else {
+    & $VenvPy (Join-Path $Home_ 'config\detect_kilo.py') --build
+    Warn "construite et validee, mais PAS installee. Relance avec -ApplyConfig quand tu es pret"
+}
+
+# --------------------------------------------------------------------------- #
+Step 7 "Diagnostic"
+& $VenvPy (Join-Path $Home_ 'doctor.py')
+$doctor = $LASTEXITCODE
+
+Write-Host ""
+if ($doctor -eq 0) {
+    Write-Host "Installation terminee." -ForegroundColor Green
+} else {
+    Write-Host "Installation incomplete : corrige les lignes ECHEC ci-dessus, puis relance .\install.ps1" -ForegroundColor Yellow
+}
+Write-Host @"
+
+Etapes suivantes, dans l'ordre :
+  1. Renseigner .env (copier .env.example) : URL du gateway et les trois Model IDs.
+     La variante thinking de Qwen doit etre un Model ID DISTINCT cote gateway.
+  2. .\install.ps1 -ApplyConfig     pour ecrire la config Kilo (sauvegarde automatique).
+  3. Rouvrir VS Code, puis verifier que le serveur MCP 'agent-lab-doc' expose 7 tools.
+  4. Derouler ACCEPTANCE.md : ce sont les tests que seul un humain peut juger.
+"@
+exit $doctor

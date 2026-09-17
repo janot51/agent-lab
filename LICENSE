@@ -1,0 +1,37 @@
+GNU AFFERO GENERAL PUBLIC LICENSE
+Version 3, 19 November 2007
+
+Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+Everyone is permitted to copy and distribute verbatim copies
+of this license document, but changing it is not allowed.
+
+This program is licensed under the GNU Affero General Public License
+version 3. The full license text is at:
+
+    https://www.gnu.org/licenses/agpl-3.0.html
+
+Copyright (C) 2026 agent-lab contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+WHY THIS LICENSE
+----------------
+The PDF engine is PyMuPDF / pymupdf4llm, licensed under AGPL-3.0. This
+toolbox is a combined work with that engine. Internal use on machines you
+control does not, by itself, trigger source-disclosure. Making the
+repository public, or distributing the software to a third party, does.
+
+Do not publish this repository without accepting those AGPL-3.0
+obligations. The intended deployment is a private repository and
+on-premises use behind an enterprise inference gateway.

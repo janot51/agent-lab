@@ -303,6 +303,32 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
 
 
 MODEL_FIELDS = {"model", "small_model", "variant"}
+EXTERNAL_REF = "models.dev"
+
+
+def localise(node: Any) -> Any:
+    """Remplace les references EXTERNES du schema par « une chaine quelconque ».
+
+    Deux raisons, et la seconde est la plus importante :
+      1. sans ca, jsonschema va chercher https://models.dev/... sur le reseau
+         pendant la validation. Derriere un proxy d'entreprise, ca pend ou ca
+         echoue, et l'installation s'arrete sur un detail cosmetique.
+      2. ces references sont l'ENUMERATION des modeles publics connus. Un Model
+         ID servi par un gateway prive n'y figurera jamais. Valider contre elles
+         reviendrait a declarer invalide toute configuration d'entreprise.
+    """
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and EXTERNAL_REF in ref:
+            return {"type": "string"}
+        return {key: localise(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [localise(item) for item in node]
+    return node
+
+
+def load_schema() -> dict[str, Any]:
+    return localise(json.loads(SCHEMA.read_text(encoding="utf-8")))
 
 
 def validate(config: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -321,8 +347,7 @@ def validate(config: dict[str, Any]) -> tuple[list[str], list[str]]:
     except ImportError:
         return [], ["jsonschema absent, validation ignoree"]
 
-    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-    validator = jsonschema.Draft202012Validator(schema)
+    validator = jsonschema.Draft202012Validator(load_schema())
     blocking: list[str] = []
     tolerated: list[str] = []
     for error in sorted(validator.iter_errors(config), key=lambda e: list(e.path)):

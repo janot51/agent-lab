@@ -3,5 +3,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 tests/fixtures/generated/
+config/build/
+vendor/
 .env
 *.log

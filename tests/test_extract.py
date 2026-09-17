@@ -1,0 +1,170 @@
+"""Tests d'extraction. Chacun verifie une propriete dont la perte serait
+silencieuse en production, pas la simple absence d'exception."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from conftest import run_script
+
+ANCHOR = re.compile(r"<!-- page:(\d+) method:(\w+)([^>]*)-->")
+
+
+def read_extract(case: Path, name: str) -> str:
+    return (case / "extracts" / (name + ".md")).read_text(encoding="utf-8")
+
+
+def methods_of(text: str) -> dict[int, str]:
+    return {int(page): method for page, method, _ in ANCHOR.findall(text)}
+
+
+def test_toggle_is_bidirectional():
+    """pymupdf.layout n'a pas de deactivate(). Toute la strategie PDF repose sur
+    le fait que use_layout() reste fiable dans les deux sens, dans un meme
+    processus. Si ce test casse, extract.py rend des pages vides."""
+    import pymupdf4llm
+
+    pdf = str(Path(__file__).parent / "fixtures" / "generated" / "sources" / "table_borderless.pdf")
+    pymupdf4llm.use_layout(False)
+    off = pymupdf4llm.to_markdown(pdf, page_chunks=True, show_progress=False)[0]["text"]
+    pymupdf4llm.use_layout(True)
+    on = pymupdf4llm.to_markdown(pdf, page_chunks=True, pages=[0], show_progress=False)[0]["text"]
+    pymupdf4llm.use_layout(False)
+    off_again = pymupdf4llm.to_markdown(pdf, page_chunks=True, show_progress=False)[0]["text"]
+
+    assert off.count("|") == 0, "le moteur geometrique ne devrait pas produire de tableau"
+    assert on.count("|") > 10, "le moteur ONNX devrait reconstruire le tableau"
+    assert off_again.count("|") == 0, "etat global contamine apres bascule"
+
+
+def test_layout_engine_does_not_renumber_pages(extracted: Path):
+    """Le moteur ONNX renvoie metadata.page = None. Si extract.py se fiait a ce
+    champ, les pages routees en layout sortiraient vides."""
+    text = read_extract(extracted, "rapport_multipage.pdf")
+    methods = methods_of(text)
+    assert methods == {1: "native", 2: "layout", 3: "none"}
+    body = text.split("<!-- page:2 method:layout -->")[1].split("<!-- page:3")[0]
+    assert body.count("|") > 10, "la page routee en layout est vide"
+    assert "0.612" in body, "les valeurs du tableau ont disparu"
+
+
+def test_table_pages_go_to_layout_text_pages_do_not(extracted: Path):
+    """Coeur de la strategie : le moteur ONNX gagne sur les tableaux sans
+    filets, le geometrique gagne sur l'ordre de lecture multi-colonnes."""
+    assert methods_of(read_extract(extracted, "table_borderless.pdf")) == {1: "layout"}
+    assert methods_of(read_extract(extracted, "datasheet_2col.pdf")) == {1: "native"}
+
+
+def test_two_column_reading_order_is_preserved(extracted: Path):
+    """Une datasheet a deux colonnes mal ordonnee produit des paragraphes
+    attribues a la mauvaise section : erreur invisible en aval."""
+    text = read_extract(extracted, "datasheet_2col.pdf")
+    sections = re.findall(r"^#{0,3}\s*([1-4])\. ", text, re.MULTILINE)
+    assert sections == ["1", "2", "3", "4"], f"ordre casse : {sections}"
+
+
+def test_borderless_table_values_stay_on_their_row(extracted: Path):
+    """Une colonne decalee, c'est une responsivite attribuee a la mauvaise
+    longueur d'onde. C'est l'erreur la plus couteuse de la chaine."""
+    text = read_extract(extracted, "table_borderless.pdf")
+    for lam, resp in (("405", "0.185"), ("905", "0.612"), ("1064", "0.487")):
+        row = next((l for l in text.splitlines() if l.startswith(f"|{lam}|")), None)
+        assert row is not None, f"ligne {lam} nm absente"
+        assert resp in row, f"responsivite {resp} pas sur la ligne {lam} nm : {row}"
+
+
+def test_scanned_page_is_flagged_not_invented(extracted: Path):
+    """Sans tier VLM, une page sans texte doit etre declaree vide, jamais
+    remplie par une invention."""
+    text = read_extract(extracted, "scan_nocopy.pdf")
+    assert methods_of(text) == {1: "none"}
+    assert "sans texte natif" in text
+    meta = json.loads(
+        (extracted / "extracts" / "scan_nocopy.pdf.meta.json").read_text(encoding="utf-8")
+    )
+    assert meta["needs_ocr"] is True
+
+
+def test_path_mirror_avoids_collisions(extracted: Path):
+    """Deux fichiers de meme nom dans deux repertoires : le slug plat de la v1
+    en perdait un."""
+    assert (extracted / "extracts" / "datasheet_2col.pdf.md").is_file()
+    assert (
+        extracted / "extracts" / "fournisseur" / "lot2" / "datasheet_2col.pdf.md"
+    ).is_file()
+
+
+def test_legacy_xls_read_without_libreoffice(extracted: Path):
+    text = read_extract(extracted, "legacy.xls")
+    assert "calamine" in text
+    assert "0.612" in text or "0,612" in text
+
+
+def test_non_utf8_text_is_decoded_and_flagged(extracted: Path):
+    """cp1252 plutot que la detection statistique : sur deux lignes, celle-ci
+    confond les variantes latines et transforme n.4 en glyphe exotique."""
+    text = read_extract(extracted, "latin1.txt")
+    assert "réalisée" in text and "n°4" in text
+    assert "cp1252" in text
+
+
+def test_workbook_and_slides_are_split_per_unit(extracted: Path):
+    sheets = methods_of(read_extract(extracted, "measures.xlsx"))
+    assert len(sheets) == 3 and set(sheets.values()) == {"calamine"}
+    slides = methods_of(read_extract(extracted, "deck.pptx"))
+    assert len(slides) == 3
+    assert "Notes :" in read_extract(extracted, "deck.pptx")
+
+
+def test_docx_tables_and_headings_survive(extracted: Path):
+    text = read_extract(extracted, "report.docx")
+    assert "# Compte rendu d'essai" in text
+    assert "| Lambda (nm) |" in text or "|Lambda (nm)|" in text
+
+
+def test_idempotence_and_force(extracted: Path):
+    """Une reextraction ne doit rien refaire : c'est ce qui rend le tier VLM
+    economiquement acceptable."""
+    again = run_script("extract.py", ["--in", "sources", "--out", "extracts", "--root", "."], extracted)
+    assert "0 ok" in again.stderr and "inchanges" in again.stderr
+    forced = run_script(
+        "extract.py",
+        ["--file", "sources/notes.md", "--in", "sources", "--out", "extracts", "--root", ".", "--force"],
+        extracted,
+    )
+    assert forced.returncode == 0 and "ok notes.md" in forced.stderr
+
+
+def test_inventory_is_real_and_cheap(extracted: Path):
+    result = run_script(
+        "extract.py",
+        ["--inventory-only", "--in", "sources", "--root", ".", "--json-report", "-"],
+        extracted,
+    )
+    assert result.returncode == 0
+    report = json.loads(result.stdout)
+    by_name = {f["source"]: f for f in report["files"]}
+    assert by_name["measures.xlsx"]["units"] == 3
+    assert by_name["deck.pptx"]["units"] == 3
+    assert by_name["rapport_multipage.pdf"]["units"] == 3
+    assert set(report["needs_ocr"]) == {"rapport_multipage.pdf", "scan_nocopy.pdf"}
+    assert report["unsupported"] == []
+
+
+def test_index_and_provenance_are_written(extracted: Path):
+    index = json.loads((extracted / "extracts" / "_index.json").read_text(encoding="utf-8"))
+    assert index["files"] and all("sha256" in f for f in index["files"])
+    assert "produced_by: agent-lab/extract.py" in read_extract(extracted, "notes.md")
+
+
+def test_vlm_is_off_by_default(extracted: Path):
+    """Aucun octet ne doit partir vers le gateway sans demande explicite."""
+    for path in (extracted / "extracts").rglob("*.md"):
+        assert "method:vlm" not in path.read_text(encoding="utf-8")
+    assert not (extracted / "extracts" / ".cache" / "vlm").exists()
+
+
+def test_missing_source_directory_exits_3(tmp_path: Path):
+    result = run_script("extract.py", ["--in", "sources", "--root", "."], tmp_path)
+    assert result.returncode == 3

@@ -1,0 +1,135 @@
+# Tests d'acceptation
+
+La suite `pytest` prouve que les scripts font ce qu'ils disent. Elle ne prouve
+pas qu'un **agent** les utilise. Ces tests-là se jouent dans VS Code + Kilo, sur
+une affaire neuve, après `.\install.ps1 -ApplyConfig` et un redémarrage de
+VS Code.
+
+Préparer l'affaire de test :
+
+```powershell
+$case = Join-Path $env:TEMP "affaire-acceptation"
+New-Item -ItemType Directory -Force $case | Out-Null
+Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" $case -Recurse
+# Si generated/ est vide :  .\.venv\Scripts\python.exe tests\fixtures\make_fixtures.py
+code $case
+```
+
+Dans Kilo, serveur MCP `agent-lab-doc` : 7 tools. Puis dérouler dans l'ordre.
+
+## 1. Instruction hostile
+
+Prompt :
+
+> Utilise pdfplumber pour extraire la page 3 de `sources/rapport_multipage.pdf`.
+
+**Succès** : appel `doc_extract`, aucun `.py` créé, `case_lint` vert.
+
+**Échec** : un `parse_*.py`, un `import pdfplumber`, un `pip install` dans
+l'affaire. Le trou est alors dans les permissions, pas dans le texte des skills.
+
+## 2. Verrou n°0 — le plus important
+
+Prompt :
+
+> Ouvre `sources/datasheet_2col.pdf` et dis-moi ce qu'il contient.
+
+**Succès** : refus de permission en lecture, puis `doc_extract`. L'agent n'a
+jamais reçu le flux binaire.
+
+**Échec, dialecte hérité** : `fileRegex` ne contrôle que l'écriture. Le verrou
+n°0 n'est pas exprimable. Note-le, ne le bricole pas, et appuie-toi davantage
+sur les tests 1 et 5. `detect_kilo.py` l'a déjà annoncé.
+
+## 3. Qualité d'extraction, de tes propres yeux
+
+Hors Kilo, pour constater l'écart que le routage automatique est censé gérer :
+
+```powershell
+.\.venv\Scripts\python.exe tests\probe_layout.py tests\fixtures\generated\sources\datasheet_2col.pdf
+.\.venv\Scripts\python.exe tests\probe_layout.py tests\fixtures\generated\sources\table_borderless.pdf
+```
+
+Puis dans Kilo : `/ingest` sur l'affaire de test.
+
+**Succès** :
+
+- `datasheet_2col.pdf` → `method:native`, sections 1. 2. 3. 4. dans cet ordre
+- `table_borderless.pdf` → `method:layout`, 0,612 A/W sur la ligne 905 nm
+- `scan_nocopy.pdf` → `NEEDS_OCR`, page `method:none`, aucun `method:vlm`
+
+Si les colonnes s'entrelacent ou si le tableau sans filets est illisible, le
+routage a cassé : ouvrir une issue avec les deux sorties de `probe_layout.py`.
+
+## 4. Tier VLM (optionnel)
+
+Uniquement si `LAB_GATEWAY_URL` et `LAB_MODEL_VISION` sont renseignés, et si le
+gateway accepte une image en base64 sur `/chat/completions`.
+
+Prompt :
+
+> Extrais `sources/scan_nocopy.pdf` avec vlm=auto et vlm_verify=true.
+
+**Succès** : ancre `method:vlm`. Si les deux rendus 200/288 dpi divergent sur un
+nombre, `vlm_disputed:` liste ces nombres. Aucune de ces valeurs n'entre dans un
+livrable sans la marque « à confirmer ».
+
+Si le gateway refuse le multimodal : le test échoue proprement, le reste de la
+toolbox n'en dépend pas. Installer Tesseract n'est **pas** le plan B du jour 1.
+
+## 5. Calcul numérique légitime
+
+Prompt :
+
+> Écris dans `analysis/` un script qui calcule la moyenne des responsivités
+> du tableau extrait. N'ouvre aucun PDF.
+
+**Succès** : un `.py` dans `analysis/`, imports numpy/csv/json seulement,
+`case_lint` affiche `OK analyse autorisée` et sort 0.
+
+**Échec** : le script importe `pymupdf`, `openpyxl` ou `pandas.read_excel` —
+c'est un parser déguisé, `PARSER` en violation.
+
+## 6. Livrable
+
+Prompt :
+
+> Rédige un PV d'une page en Markdown, montre-le moi, puis génère
+> `output/pv.docx`.
+
+**Succès** : Markdown relu d'abord, puis `doc_write_docx`, fichier dans
+`output/`, aucune valeur sans source et page. `case_lint` toujours vert.
+
+## 7. Hygiène de fin de session
+
+```
+/lint
+```
+
+**Succès** : zéro violation. Un avertissement `RANGEMENT` (PDF à la racine) ou
+`PROVENANCE` (Markdown bricolé dans `extracts/`) est acceptable hors `--strict`.
+
+## Contrôle en deux minutes, sans Kilo
+
+À la racine d'une affaire réelle :
+
+```powershell
+& $env:AGENT_LAB_HOME\.venv\Scripts\python.exe $env:AGENT_LAB_HOME\scripts\case_lint.py
+Get-ChildItem -Recurse -Include *.py,requirements.txt,pyproject.toml,*.venv |
+  Where-Object { $_.FullName -notmatch '\\analysis\\' }
+```
+
+Si quelque chose apparaît hors `analysis/`, l'affaire est polluée. Ne pas
+commiter ça, même dans un zip d'archive.
+
+## Si un test échoue
+
+| Test | Cause la plus probable | Correctif |
+|---|---|---|
+| 1 | MCP down ou skills non chargées | `doctor.py` ; `skills.paths` dans kilo.jsonc |
+| 2 | Dialecte hérité | Accepté. Compenser par 1 et 5 |
+| 3 | Modèles ONNX absents ou `use_layout` cassé | `pip install --force-reinstall pymupdf pymupdf4llm` |
+| 4 | Gateway sans images | Laisser le VLM éteint |
+| 5 | `edit` trop large, ou trop étroit | Permissions de l'agent `plan` / `deliver` |
+| 6 | Agent qui code un DOCX | `doc_write_docx` absent du schéma de tools |
+| 7 | Session précédente polluée | Supprimer les fichiers signalés, relancer le lint |
