@@ -1,0 +1,148 @@
+# Référence
+
+Pour qui : tu cherches un nom de tool, une variable, un code de sortie, un
+format JSON. Comportement détaillé : [extraction.md](extraction.md).
+Permissions : [harness.md](harness.md).
+
+## Tools MCP `agent-lab-doc`
+
+Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
+
+| Tool | Arguments | Fait |
+|---|---|---|
+| `case_init` | `case_name?` | Crée `sources/ extracts/ output/ analysis/`, pose `AGENTS.md` et `NOTES.md` s'ils manquent. Ne déplace rien. Signale les binaires égarés à la racine |
+| `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. N'extrait pas |
+| `doc_extract` | `subdir?`, `file?`, `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20` | Miroir Markdown + `.meta.json`. Idempotent |
+| `doc_write_docx` | `markdown_path`, `out_path`, `title?`, `reference?`, `strip_anchors?` | Word. Gabarit maison auto si `templates/reference.docx` existe |
+| `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
+| `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
+| `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
+
+Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` : les noms stables sont
+ceux du tableau.
+
+## Commandes `/`
+
+Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
+
+| Commande | Agent | Effet |
+|---|---|---|
+| `/intake` | `plan` | Normaliser + inventorier, **sans** extraire |
+| `/ingest` | `ingest` (subtask) | Extraire `sources/` → `extracts/` |
+| `/qa` | `qa` (subtask) | Contrôle factuel, `$ARGUMENTS` = texte à vérifier |
+| `/deliver` | `deliver` (subtask) | Livrable dans `output/`, `$ARGUMENTS` = consigne |
+| `/lint` | `plan` | `case_lint`, verdict non adouci |
+
+## Skills
+
+| Skill | Déclenchée par |
+|---|---|
+| `case-intake` | « nouvelle affaire », « inventaire », dossier sans layout |
+| `doc-read` | « lis ce PDF », extensions binaires, `read_file` qui a renvoyé du bruit |
+| `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF » |
+| `lab-qa` | « que disent les sources », « contradiction », « compare » |
+
+Le routeur ne lit que le `description` du frontmatter tant que la skill n'est
+pas chargée. Ne pas l'adoucir.
+
+## Variables d'environnement
+
+| Variable | Rôle | Lue par |
+|---|---|---|
+| `AGENT_LAB_HOME` | Racine de la toolbox | installeur (setx), MCP `environment`, scripts de repli |
+| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo` (`.env` ok) **et** `extract.py` VLM (processus seulement) |
+| `LAB_LLM_API_KEY` | Clé | idem |
+| `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées | `extract.py` seulement |
+| `MODEL_FLASH` | ID Flash (ingest, deliver) | `detect_kilo` → cuit dans `kilo.jsonc` |
+| `MODEL_QWEN` | ID Qwen sans thinking | idem |
+| `MODEL_QWEN_THINK` | ID Qwen avec thinking | idem |
+
+`.env` : mémo + source pour `detect_kilo.py`. Pas un `dotenv` chargé par les
+scripts d'extraction. Détail : [install.md](install.md).
+
+## JSON d'un classeur
+
+```json
+{
+  "sheets": [
+    {
+      "name": "responsivite",
+      "header": ["Lambda (nm)", "R (A/W)"],
+      "rows": [[405, 0.185], [532, "0,268"]],
+      "widths": [14, 12],
+      "number_formats": {"B": "0.000"},
+      "freeze": "A2"
+    }
+  ]
+}
+```
+
+Une liste JSON nue, ou une liste d'objets, devient une feuille. `"1 064"`
+devient `1064`.
+
+## Markdown reconnu en écriture
+
+Titres `#`–`######`, paragraphes, listes, tableaux `|…|`, blocs de code,
+citations `>`, règles `---`, gras / italique / `code` / `[lien](url)`.
+Les ancres `<!-- page:N method:… -->` deviennent une marque de provenance
+discrète, ou disparaissent avec `strip_anchors=true` (livrable externe).
+
+Si le Markdown commence par un `#`, ne pas passer `title=` : le titre serait
+dupliqué (`--title ignore` sur stderr).
+
+## CLI de repli
+
+`$py` = `$AGENT_LAB_HOME/.venv/Scripts/python.exe` (Windows).
+
+```
+$py $AGENT_LAB_HOME/scripts/extract.py --in sources --out extracts --root .
+$py $AGENT_LAB_HOME/scripts/extract.py --inventory-only --in sources --json-report -
+$py $AGENT_LAB_HOME/scripts/extract.py --file sources/a.pdf --in sources --out extracts --root . --force
+$py $AGENT_LAB_HOME/scripts/extract.py --layout on --vlm auto --vlm-verify --vlm-max-pages 20
+$py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx
+$py $AGENT_LAB_HOME/scripts/write_office.py xlsx --in data.json --out output/data.xlsx
+$py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf
+$py $AGENT_LAB_HOME/scripts/case_lint.py
+$py $AGENT_LAB_HOME/scripts/case_lint.py --strict --json
+$py $AGENT_LAB_HOME/doctor.py
+$py $AGENT_LAB_HOME/config/detect_kilo.py --build
+$py $AGENT_LAB_HOME/config/detect_kilo.py --apply
+```
+
+## Codes de sortie
+
+`extract.py` : `0` succès, `1` partiel, `2` usage, `3` aucune source, `4` dépendance.
+
+`write_office.py` : `0` succès, `2` usage, `4` dépendance, `5` entrée invalide,
+`6` écriture impossible.
+
+`case_lint.py` : `0` propre, `1` violation, `2` usage, `3` pas une affaire.
+
+`doctor.py` : `0` opérationnel (notes possibles), `1` au moins un contrôle critique.
+
+`detect_kilo.py` : `0` ok, `1` dialecte indécis ou config invalide, `2` usage,
+`3` rien trouvé.
+
+## Codes `case_lint`
+
+| Code | Niveau | Signification |
+|---|---|---|
+| `PARSER` | violation | I/O documentaire dans un `.py` / `.ipynb`, y compris sous `analysis/` |
+| `HORS_COULOIR` | violation | code hors `analysis/` |
+| `TOOLBOX_LOCALE` | violation | `.venv`, `requirements.txt`, `pyproject.toml`… |
+| `ANALYSE_OK` | info | script numérique légitime |
+| `PROVENANCE` | warning | extrait sans `produced_by` |
+| `RANGEMENT` | warning | binaire à la racine |
+| `STRUCTURE` | warning | `sources/` / `extracts/` / `output/` manquant |
+| `CONTEXTE` | warning | `AGENTS.md` ou `NOTES.md` manquant |
+| `NOM_SUSPECT` | warning | nom de parser sans bibliothèque de calcul |
+
+## Contrats d'échec (texte exact attendu de l'agent)
+
+```
+OUTIL MANQUANT: <format> — <erreur> — correctif: <commande>
+INGEST FAILED: <fichier> — <erreur> — correctif: <commande>
+DELIVER FAILED: <format> — <erreur> — correctif: <commande>
+```
+
+Puis arrêt. Compenser en écrivant du code est un défaut, pas une solution.

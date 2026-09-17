@@ -1,0 +1,35 @@
+# Contrat de première session
+
+Pour qui : commandes `/` absentes, ou affaire neuve dont tu veux verrouiller
+le rythme. Coller tel quel dans Kilo, dossier d'affaire ouvert.
+
+Les points d'arrêt sont le produit. Un agent non interrompu après l'inventaire
+enchaîne extraction, réponse et improvisation.
+
+```
+Affaire : <NOM>. Ce dossier est un jeu de documents, pas un dépôt de code.
+
+Question technique : <UNE PHRASE>
+
+Contraintes :
+- Toolbox globale : MCP agent-lab-doc. Lecture = doc_extract.
+  Écriture = doc_write_docx / doc_write_xlsx / doc_write_pdf.
+- Interdiction d'écrire ou d'exécuter du code d'I/O documentaire ici.
+  Un parseur dans ce dossier est un échec de tâche, pas une solution.
+- Toute valeur chiffrée porte son ancre (fichier + page) et une unité SI.
+  Une valeur absente s'écrit « à confirmer », jamais une estimation.
+
+Séquence, avec arrêts :
+1. case_init puis doc_inventory. Tableau type / nombre / pages /
+   fichiers NEEDS_OCR. Tu t'arrêtes et tu attends mon feu vert.
+2. Sur feu vert : doc_extract sur sources/, 3 à 8 lignes par document.
+   Tu ne conclus pas encore.
+3. Tu réponds à la question, avec ancres et une section Limites.
+4. Livrable seulement si je le demande : Markdown d'abord, je relis,
+   ensuite conversion dans output/.
+5. Fin de session : case_lint, tu me montres la sortie.
+
+Commence par l'étape 1. Rien d'autre.
+```
+
+Ensuite, le quotidien est dans [usage.md](usage.md).

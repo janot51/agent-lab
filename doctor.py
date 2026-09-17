@@ -277,9 +277,9 @@ def check_generated_config(doc: Doctor) -> None:
         not todo,
         "renseignes" if not todo else "a renseigner : " + ", ".join(sorted(set(todo))),
         fix=(
-            "Copier .env.example en .env et renseigner, ou definir les variables "
-            "d'environnement. Ces valeurs dependent de ton gateway : personne "
-            "d'autre que ton administrateur ne les connait."
+            "Copier .env.example en .env, renseigner, puis relancer "
+            "detect_kilo.py --apply (le .env n'est lu qu'a ce moment-la). "
+            "Les Model IDs dependent de ton gateway."
         ),
         critical=False,
     )

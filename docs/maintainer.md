@@ -1,0 +1,107 @@
+# Mainteneur
+
+Pour qui : tu changes `scripts/`, le MCP, le schéma Kilo, ou tu prépares une
+release. Utilisateur : [usage.md](usage.md). Décisions : [harness.md](harness.md).
+
+## Arborescence utile
+
+```
+scripts/extract.py          I/O lecture, un seul moteur PDF
+scripts/write_office.py     I/O écriture Office / PDF
+scripts/case_lint.py        politique anti-parser, exécutable
+mcp/agent_lab_doc.py        façade FastMCP / MCPServer 2.x, arguments scalaires
+skills/*/SKILL.md           procédures ; le `description` est le déclencheur
+agents/*.md                 frontmatter = config Kilo, corps = prompt
+config/kilo.schema.json     schéma officiel figé, validation hors-ligne
+config/kilo.base.jsonc      base fusionnée par detect_kilo.py
+config/detect_kilo.py       diagnostic, build, apply
+config/modes.legacy.yaml    dialecte héritée seulement
+templates/                  AGENTS.md, NOTES.md ; reference.docx optionnel
+tests/                      pytest + mcp_smoke.py + probe_layout.py
+docs/archive/               transcripts de conception, pas la spec
+```
+
+Un seul venv, à la racine. Jamais de parser dans une affaire, jamais de skill
+copiée dans une affaire.
+
+## Boucle de preuve
+
+Les barrières historiques, dans l'ordre où elles ont été franchies :
+
+1. Fixtures (`tests/fixtures/make_fixtures.py`) — datasheet 2 col, tableau sans
+   filets, scan, `.xls` legacy, collision de noms
+2. `extract.py` — ancres `method:`, miroir, idempotence
+3. `case_lint.py` — refuse un parser, accepte `analysis/fit.py`
+4. `write_office.py` — DOCX / XLSX / PDF ouvrables, nombres coercés
+5. MCP — handshake 7 tools, parcours `init → inventory → extract → write → lint`
+6. Config Kilo — `test_config.py` contre le schéma officiel
+7. Installeur + `doctor.py`
+
+```powershell
+.\.venv\Scripts\python.exe tests\fixtures\make_fixtures.py
+.\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe tests\mcp_smoke.py
+.\.venv\Scripts\python.exe doctor.py --self-test
+```
+
+47 tests unitaires au moment de l'écriture. `mcp_smoke.py` n'est pas dans
+pytest : c'est un vrai client stdio, plus lent, plus parlant.
+
+Les tests d'**agent** (provocation « utilise pdfplumber ») ne sont pas
+automatisables ici. Ils vivent dans [ACCEPTANCE.md](ACCEPTANCE.md).
+Les rejouer après tout changement de permissions, de skills ou de MCP.
+
+## Pièges déjà payés, à ne pas réintroduire
+
+- **`pymupdf` et `pymupdf4llm` doivent avoir la même version.** Un upgrade
+  partiel casse l'import. `doctor.py` le contrôle. `install.ps1` aussi.
+- **`pymupdf4llm.use_layout()` est un état global**, sans `deactivate()`.
+  `test_toggle_is_bidirectional` casse si on casse la bascule. Un extracteur
+  qui laisse le moteur ONNX allumé vide les pages `native` suivantes.
+- **Le moteur ONNX renvoie `metadata.page = None`.** Numéroter depuis ce champ
+  produit des pages `layout` vides. L'index vient de l'appelant.
+- **`jsonschema` + `$ref` models.dev** : validation réseau, et rejet de tout
+  Model ID privé. `detect_kilo.localise()` remplace ces `$ref` par `string`.
+  Ne pas « simplifier » en validant le schéma brut.
+- **PowerShell 7 + `py -3.13`** : stderr « No suitable Python runtime » est une
+  erreur fatale si `$PSNativeCommandUseErrorActionPreference` n'est pas
+  `$false`. Ne pas l'enlever.
+- **Arguments MCP structurés** : un `dict` inline est mal formé une fois sur
+  trois par Flash / Qwen. Rester scalaire.
+- **`case_dir` oublié** : défaut = CWD. Ne pas le rendre obligatoire.
+- **`qa` en écriture** : incohérence corrigée. Le contrôleur n'écrit pas.
+- **AGPL-3** : PyMuPDF. Dépôt privé, usage interne. Publier le dépôt ou
+  distribuer le binaire déclenche les obligations AGPL. Voir `LICENSE`.
+
+## Changer la config Kilo
+
+1. Éditer `agents/*.md` et/ou `config/kilo.base.jsonc`, **pas** le
+   `kilo.jsonc` de l'utilisateur à la main
+2. `python config/detect_kilo.py --build` — doit rester `conforme`
+3. pytest `tests/test_config.py`
+4. `--apply` sur une machine de test, vérifier la sauvegarde `.bak-*`
+5. Relancer les tests 1, 2, 5 de [ACCEPTANCE.md](ACCEPTANCE.md)
+
+Le schéma se met à jour depuis https://app.kilo.ai/config.json. Avant de
+remplacer `kilo.schema.json`, relancer `test_config.py` : une clé nouvellement
+`additionalProperties: false` peut casser la fusion.
+
+## Ajouter un format
+
+1. Extracteur dans `extract.py` + entrée `EXTRACTORS`
+2. Fixture dans `make_fixtures.py` + test de propriété (pas seulement « ça
+   n'a pas levé »)
+3. Marqueur d'import dans `case_lint.DOC_IO_MARKERS` si une nouvelle lib apparaît
+4. Phrase dans la skill `doc-read` (extensions dans le `description`)
+5. Ligne dans [extraction.md](extraction.md) et [reference.md](reference.md)
+
+N'ajoute un serveur MCP que si un script global ne peut pas être une façade
+d'un tool existant. La zoo de serveurs est le mode de défaillance du harness.
+
+## Licence et dépôt
+
+GitHub privé : `https://github.com/janot51/agent-lab`. Branche `master`.
+Ne pas rendre public sans revue AGPL.
+
+Ne pas committer `.env`, `.venv/`, `tests/fixtures/generated/`, `config/build/`,
+`vendor/`.

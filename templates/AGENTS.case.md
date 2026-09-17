@@ -15,6 +15,7 @@ Lecture et écriture de tout format binaire : tools MCP `agent-lab-doc`.
 `doc_inventory` → `doc_extract` → lire `extracts/` → `doc_write_docx` / `_xlsx` / `_pdf`.
 Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
 `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
+Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte. Pas de `.doc` / `.ppt`.
 
 ## Confiance dans les extraits
 Chaque page porte sa méthode : `<!-- page:12 method:native -->`.

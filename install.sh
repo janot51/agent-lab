@@ -118,10 +118,12 @@ fi
 cat <<'EOF'
 
 Etapes suivantes, dans l'ordre :
-  1. Renseigner .env (copier .env.example) : URL du gateway et les trois Model IDs.
-     La variante thinking de Qwen doit etre un Model ID DISTINCT cote gateway.
-  2. ./install.sh --apply-config    pour ecrire la config Kilo (sauvegarde automatique).
-  3. Rouvrir VS Code, puis verifier que le serveur MCP 'agent-lab-doc' expose 7 tools.
-  4. Derouler ACCEPTANCE.md : ce sont les tests que seul un humain peut juger.
+  1. Copier .env.example vers .env et renseigner gateway + 3 Model IDs.
+     detect_kilo.py lit .env au --apply ; un .env edite plus tard ne suffit pas.
+  2. ./install.sh --apply-config    (sauvegarde automatique de kilo.jsonc)
+  3. FERMER et rouvrir VS Code. Verifier 7 tools MCP 'agent-lab-doc'.
+  4. Ouvrir un dossier d'AFFAIRE (pas ce depot). Voir docs/usage.md
+  5. Une fois par machine : derouler docs/ACCEPTANCE.md dans Kilo.
+     Doc complete : docs/README.md
 EOF
 exit "$DOCTOR"

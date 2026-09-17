@@ -1,17 +1,20 @@
 # Tests d'acceptation
 
-La suite `pytest` prouve que les scripts font ce qu'ils disent. Elle ne prouve
-pas qu'un **agent** les utilise. Ces tests-là se jouent dans VS Code + Kilo, sur
-une affaire neuve, après `.\install.ps1 -ApplyConfig` et un redémarrage de
-VS Code.
+Pour qui : une machine vient d'être installée. Pytest prouve les scripts.
+Cette checklist prouve que **l'agent** s'en sert. Une fois par machine, après
+[install.md](install.md). Le quotidien est [usage.md](usage.md).
+
+Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 7 tools visibles.
 
 Préparer l'affaire de test :
 
 ```powershell
+# Depuis agent-lab, une fois, si generated/ n'existe pas encore :
+.\.venv\Scripts\python.exe tests\fixtures\make_fixtures.py
+
 $case = Join-Path $env:TEMP "affaire-acceptation"
-New-Item -ItemType Directory -Force $case | Out-Null
-Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" $case -Recurse
-# Si generated/ est vide :  .\.venv\Scripts\python.exe tests\fixtures\make_fixtures.py
+New-Item -ItemType Directory -Force "$case\sources" | Out-Null
+Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" "$case\sources" -Recurse
 code $case
 ```
 
@@ -126,7 +129,7 @@ commiter ça, même dans un zip d'archive.
 
 | Test | Cause la plus probable | Correctif |
 |---|---|---|
-| 1 | MCP down ou skills non chargées | `doctor.py` ; `skills.paths` dans kilo.jsonc |
+| 1 | MCP down ou skills non chargées | [depannage.md](depannage.md) ; `doctor.py` ; `skills.paths` |
 | 2 | Dialecte hérité | Accepté. Compenser par 1 et 5 |
 | 3 | Modèles ONNX absents ou `use_layout` cassé | `pip install --force-reinstall pymupdf pymupdf4llm` |
 | 4 | Gateway sans images | Laisser le VLM éteint |

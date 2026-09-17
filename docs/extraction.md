@@ -1,0 +1,107 @@
+# Extraction : formats, méthodes, confiance
+
+Pour qui : tu lis un `extracts/*.md` et tu dois savoir si un chiffre est
+imprimable dans un livrable. Architecte : tu modifies `scripts/extract.py`.
+
+## Formats
+
+| Extension | Moteur | Unité | Notes |
+|---|---|---|---|
+| `.pdf` | PyMuPDF + pymupdf4llm | pages | Routage `native` / `layout` / `none` / `vlm` par page |
+| `.docx` | python-docx | paragraphes | Titres, tableaux |
+| `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | python-calamine | feuilles | `.xls` **sans** LibreOffice |
+| `.pptx` | python-pptx | diapositives | Notes de diapo conservées |
+| `.csv` `.tsv` | stdlib + charset-normalizer | lignes | BOM UTF-8 accepté ; troncature à 400 lignes dans l'extrait |
+| `.md` `.txt` `.json` `.yaml` `.log` … | texte | lignes | Encodage détecté (cp1252 forcé si latin1) |
+| `.png` `.jpg` `.tif` … | PyMuPDF | 1 | Non transcrit sauf `vlm=auto` |
+| `.doc` `.ppt` | — | — | **Non lus.** Convertir en `.docx` / `.pptx` en amont |
+
+Écriture (autre script, `write_office.py`) :
+
+| Sortie | Entrée | Moteur |
+|---|---|---|
+| `.docx` | Markdown | python-docx, gabarit `templates/reference.docx` si présent |
+| `.xlsx` | JSON spec ou CSV | openpyxl (écriture seulement) |
+| `.pdf` | Markdown | API Story de PyMuPDF, local, sans LibreOffice |
+
+Un CSV d'affaire se lit. Un XLSX de livrable s'écrit. Les deux chemins ne
+partagent pas de bibliothèque, volontairement.
+
+## Miroir de chemin
+
+```
+sources/fournisseur/lot2/spec.pdf
+  → extracts/fournisseur/lot2/spec.pdf.md
+  → extracts/fournisseur/lot2/spec.pdf.meta.json
+```
+
+L'extension reste dans le nom. Deux fichiers homonymes ne se collapsent pas.
+L'ancre de citation est le chemin relatif de la source, plus le numéro de page.
+
+Idempotence : SHA-256 de la source + version d'extracteur + options. Une
+reextraction ne refait rien. `--force` ou `doc_extract(..., force=true)` casse
+le cache pour un fichier.
+
+## Méthode = niveau de confiance
+
+Ancre dans l'extrait :
+
+```
+<!-- page:13 method:native -->
+<!-- page:14 method:layout -->
+<!-- page:15 method:none -->
+<!-- page:16 method:vlm vlm_disputed: 0.65, 0.85 -->
+```
+
+| Méthode | Origine | Mode de défaillance | Dans un PV |
+|---|---|---|---|
+| `native` | Coordonnées / flux du PDF, moteur géométrique | Texte absent ou charabia **visible** | Oui, si le texte est lisible |
+| `layout` | Moteur ONNX embarqué (`pymupdf.layout`) | Ordre de lecture perturbé sur multi-colonnes ; tableaux reconstruits | Oui, après un coup d'œil à l'enchaînement |
+| `calamine` `python-docx` `python-pptx` `csv` `text` | Parseur natif du format | Absence, pas d'hallucination | Oui |
+| `ocr` | Couche déjà présente, produite par un OCR tiers | Confusion de glyphes | Chiffres critiques à revérifier |
+| `vlm` | Transcription par le VLM du gateway | **Nombre plausible et faux** | Non, sauf « à confirmer » + source |
+| `none` | Pas de texte, VLM éteint | Silence | Non. Signaler `NEEDS_OCR` |
+
+Règle métier : le VLM qui se trompe ne produit pas du charabia, il produit
+`0,85 A/W` au lieu de `0,65 A/W`. C'est pour ça que la méthode est une
+métadonnée de premier plan, pas une note de README.
+
+## Routage PDF (`--layout auto`, le défaut)
+
+Les deux moteurs de pymupdf4llm échouent à des endroits **différents** :
+
+- géométrique : bon ordre de lecture multi-colonnes, tableaux sans filets perdus
+- ONNX : vrais tableaux Markdown, sections d'une page deux colonnes parfois
+  désordonnées
+
+Donc : géométrique partout, ONNX **seulement** sur les pages à filets détectés
+ou à densité numérique élevée (seuil `--table-digit-ratio`, défaut 0,15).
+
+Escalade ciblée, jamais une affaire entière :
+
+- tableau cassé → `layout="on"` sur **ce** fichier
+- colonnes entrelacées → `layout="off"` sur **ce** fichier
+- page `NEEDS_OCR` → `vlm="auto", vlm_verify=true` si l'utilisateur accepte
+  l'envoi d'images au gateway
+
+Constater l'écart à l'œil :
+
+```powershell
+.\.venv\Scripts\python.exe tests\probe_layout.py tests\fixtures\generated\sources\datasheet_2col.pdf
+.\.venv\Scripts\python.exe tests\probe_layout.py tests\fixtures\generated\sources\table_borderless.pdf
+```
+
+## Tier VLM (éteint par défaut)
+
+Déclenché page par page, plafonné (`--vlm-max-pages`, défaut 20), mis en cache
+par empreinte d'image sous `extracts/.cache/vlm/`. Une reextraction ne
+repaie pas.
+
+`--vlm-verify` : deux rendus, 200 dpi et 288 dpi, température 0, comparaison
+des multi-ensembles de nombres. Divergence → `vlm_disputed:` dans l'ancre.
+
+Le processus qui tourne `extract.py` (en pratique le serveur MCP) doit voir
+`LAB_GATEWAY_URL`, `LAB_LLM_API_KEY`, `LAB_MODEL_VISION`. Le `.env` ne suffit
+pas à lui seul pour ce chemin : voir [install.md](install.md).
+
+Aucune page n'est envoyée tant que `vlm` reste `off`.

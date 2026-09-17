@@ -1,0 +1,119 @@
+# Installation
+
+Pour qui : première machine, ou nouveau PC de travail. Compte 15 à 30 minutes
+la première fois, 5 minutes ensuite.
+
+## Prérequis
+
+- Windows 10/11 (PowerShell 5.1 ou 7) ou Linux/macOS
+- Python **3.11+** (wheels 3.12 et 3.13). Sur ce dépôt, 3.12.6 a servi aux tests
+- git, pip, VS Code, extension **Kilo Code**
+- Accès PyPI, ou un dossier `vendor/` de wheels (mode hors-ligne)
+- Aucune dépendance système : pas de LibreOffice, pas de Tesseract, pas de GPU
+
+Dépôt privé : [https://github.com/janot51/agent-lab](https://github.com/janot51/agent-lab).
+Il te faut un compte autorisé (`gh auth login` si le clone HTTPS échoue).
+
+## Installer
+
+```powershell
+git clone https://github.com/janot51/agent-lab.git
+cd agent-lab
+.\install.ps1 -SelfTest
+```
+
+Linux / macOS : `chmod +x install.sh && ./install.sh --self-test`.
+
+L'installeur :
+
+1. Choisit un Python 3.11+ (3.13, puis 3.12, puis 3.11)
+2. Crée `.venv` dans le dépôt, installe `requirements.txt` (+ pytest si `-SelfTest`)
+3. Pose `AGENT_LAB_HOME` au niveau **utilisateur** (aucun admin)
+4. Si `-SelfTest` : fabrique les fixtures, lance pytest, lance le smoke MCP
+5. Construit la config Kilo dans `config/build/` **sans l'écrire** dans Kilo
+6. Lance `doctor.py`
+
+Ne copie pas un `.venv` d'une machine à l'autre : les versions de Python
+diffèrent. Relance l'installeur.
+
+Hors-ligne :
+
+```powershell
+# machine connectée
+.\.venv\Scripts\python.exe -m pip download -r requirements.txt -d vendor
+# machine isolée
+.\install.ps1 -Offline
+```
+
+## Renseigner le gateway
+
+Copier `.env.example` vers `.env` (ce fichier n'est pas commité) :
+
+```
+LAB_GATEWAY_URL=https://llm.intra.corp/v1
+LAB_LLM_API_KEY=...
+MODEL_FLASH=<id DeepSeek Flash, tool-calling, sans thinking>
+MODEL_QWEN=<id Qwen, vision et Q&A, thinking éteint>
+MODEL_QWEN_THINK=<id Qwen DISTINCT, thinking allumé>
+```
+
+`MODEL_QWEN_THINK` n'est pas un drapeau Kilo. Sur vLLM / SGLang, `enable_thinking`
+se règle dans le template de chat. Demande à l'administrateur **deux Model IDs**.
+
+### Qui lit `.env` ?
+
+| Consommateur | Lit `.env` ? | Sinon |
+|---|---|---|
+| `config/detect_kilo.py` (`--build` / `--apply`) | **Oui**, après les variables d'environnement | Placeholders `A-RENSEIGNER-*` |
+| `doctor.py` | Non, processus seulement | `setx` / profil shell |
+| `extract.py` (tier VLM) | Non, processus seulement | variables utilisateur, ou bloc `environment` du MCP |
+| Kilo, après `--apply` | Non | les Model IDs sont **cuits** dans `kilo.jsonc` |
+
+Conséquence : remplir `.env` **puis** `.\install.ps1 -ApplyConfig`. Un `.env`
+édité plus tard ne change rien tant que tu ne relances pas `--apply`.
+
+Le tier VLM d'extraction (scans) est indépendant du provider Kilo. Pour
+l'activer, `LAB_GATEWAY_URL`, `LAB_LLM_API_KEY` et `LAB_MODEL_VISION` doivent
+être visibles du **processus MCP** (variables utilisateur aujourd'hui). Le
+laisser éteint est le défaut, et c'est correct.
+
+## Brancher Kilo
+
+```powershell
+.\install.ps1 -ApplyConfig
+```
+
+Effet :
+
+- détecte le dialecte (v7 `permission` vs extension héritée `customModes`)
+- sauvegarde horodatée de la config existante
+- fusionne : tes clés perso sont conservées ; `agent`, `mcp`, `skills`,
+  `command`, `provider` sont les nôtres
+- n'écrase rien si la fusion viole le schéma officiel
+
+Puis **fermer et rouvrir VS Code**. `AGENT_LAB_HOME` et le serveur MCP ne se
+voient pas à chaud.
+
+Contrôles :
+
+1. Panneau Kilo → MCP `agent-lab-doc` → 7 tools
+2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
+3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
+4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine
+
+## Gabarit Word maison
+
+Optionnel. Déposer le modèle de styles dans
+`templates/reference.docx`. `doc_write_docx` s'en sert automatiquement.
+Sans lui, les Word sortent lisibles, sans charte.
+
+## Mettre à jour
+
+```powershell
+git pull
+.\install.ps1 -SelfTest
+.\install.ps1 -ApplyConfig
+```
+
+Rouvrir VS Code. Relire `doctor.py` s'il signale un désaccord de versions
+`pymupdf` / `pymupdf4llm` : les deux doivent être **identiques**.

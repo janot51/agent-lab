@@ -1,0 +1,80 @@
+# Conduire une affaire
+
+Pour qui : tu as VS Code + Kilo Code, la toolbox est déjà installée, tu as un
+paquet de documents et une question technique.
+
+## Ouvrir le bon dossier
+
+Ouvre **le dossier de l'affaire**, jamais `agent-lab`.
+
+La toolbox est globale (`AGENT_LAB_HOME`). L'affaire ne contient que des données
+et des livrables. Si tu ouvres `agent-lab`, l'agent travaillera sur le code de
+la toolbox au lieu des PDF.
+
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 7 tools.
+Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
+
+## Déroulement
+
+| Tu veux | Tu tapes | Tu dois voir | Tu t'arrêtes |
+|---|---|---|---|
+| Démarrer | `/intake` | `sources/ extracts/ output/ analysis/` créés, inventaire **chiffré**, question demandée | **Oui.** Pas d'extraction sans feu vert. |
+| Extraire | `/ingest` | un `.md` miroir dans `extracts/` par source, ancres `<!-- page:N method:… -->` | Après le dépouillement (3–8 lignes / doc), avant de conclure. |
+| Répondre | la question, en français | citations fichier + page, unités SI, section Limites | Si une valeur est `vlm` ou `vlm_disputed` : « à confirmer ». |
+| Livrer | `/deliver` | Markdown relu **puis** `output/*.docx` / `.xlsx` / `.pdf` | Après relecture du Markdown, avant le binaire. |
+| Clôturer | `/lint` | `AFFAIRE PROPRE`, code 0 | S'il y a une violation : supprimer le fichier, ne pas l'archiver. |
+
+Si les commandes `/` n'apparaissent pas, coller [premiere-session.md](premiere-session.md).
+
+## Layout de l'affaire
+
+```
+sources/     originaux, jamais modifiés, jamais lus à la main par l'agent
+extracts/    seule base de citation (Markdown + .meta.json)
+output/      livrables
+analysis/    scripts de calcul uniquement (numpy, csv, pas pymupdf)
+NOTES.md     question, décisions datées, contradictions
+AGENTS.md    contrat d'affaire (posé par case_init, ne pas vider)
+```
+
+Un PDF à la racine n'existe pas pour l'inventaire. Range-le dans `sources/`.
+
+## Lire un extrait
+
+Chaque page porte son niveau de confiance :
+
+| Ancre | Tu peux | Tu ne peux pas |
+|---|---|---|
+| `method:native` ou `layout` | citer la valeur | ignorer un charabia manifeste |
+| `method:none` / `NEEDS_OCR` | dire que la page n'est pas lue | inventer le contenu |
+| `method:vlm` | citer « à confirmer » | mettre le chiffre dans un PV client |
+| `vlm_disputed:` | lister les nombres divergents | moyennner ou choisir en silence |
+
+Détail : [extraction.md](extraction.md).
+
+## Calcul numérique
+
+Un `.py` dans `analysis/` est légitime s'il n'importe **aucune** bibliothèque
+documentaire. Le lint le vérifie. Lire un Excel pour un fit = `doc_extract`
+puis `csv` / JSON, pas `pandas.read_excel`.
+
+## Fin de session
+
+```
+/lint
+```
+
+Hors Kilo, à la racine de l'affaire :
+
+```powershell
+& $env:AGENT_LAB_HOME\.venv\Scripts\python.exe $env:AGENT_LAB_HOME\scripts\case_lint.py
+```
+
+Code 0 = propre. Une violation `PARSER` ou `TOOLBOX_LOCALE` est un défaut de
+conduite, pas un détail d'hygiène.
+
+## Ce que tu ne demandes jamais
+
+- « Écris un script pour ouvrir ce PDF. »
+- Extraire toute l'affaire en `vlm=auto` « pour être sûr ».
+- Un livrable binaire avant d'avoir lu le Markdown.
