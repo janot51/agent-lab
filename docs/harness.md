@@ -87,16 +87,21 @@ Le schéma officiel est figé dans `config/kilo.schema.json`
 2. tranche v7 vs héritée
 3. construit le bloc `agent` depuis `agents/*.md`
 4. substitue chemins et Model IDs (env, puis `.env`)
-5. valide hors-ligne (les `$ref` vers models.dev sont localisés : un Model ID
-   de gateway privé n'est pas une erreur)
-6. avec `--apply`, sauvegarde puis fusionne
+5. valide hors-ligne **le patch** (les `$ref` vers models.dev sont localisés :
+   un Model ID de gateway privé n'est pas une erreur)
+6. avec `--apply`, sauvegarde puis fusionne. Les clés que Kilo a ajoutées
+   depuis le schéma figé (`indexing`, `subagent_model`, flags `experimental`)
+   sont conservées et ne bloquent plus l'écriture. Une faute de forme dans
+   le patch agent-lab, elle, reste bloquante.
 
 Pièges de forme déjà payés :
 
 - la clé est `agent` au singulier, un objet, pas `agents.paths`
 - `mcp.<nom>.command` est un **tableau**
 - les variables du MCP s'appellent `environment`, pas `env`
-- `subagent_model` n'existe pas : le modèle se déclare agent par agent
+- `subagent_model` n'existe pas **dans notre base** : le modèle se déclare
+  agent par agent. S'il est déjà dans le `kilo.jsonc` de l'utilisateur
+  (Kilo plus récent), `--apply` le conserve.
 - `skills.paths` est confirmé
 - pas de `cwd` sur le serveur MCP : le CWD reste la racine du workspace,
   donc `case_dir` peut rester vide

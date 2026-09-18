@@ -30,6 +30,7 @@ bloquent pas.
 | Gateway timeout / 401 sur le VLM | Multimodal filtré, ou `.env` non exporté | Laisser `vlm=off`. Le reste de la chaîne n'en dépend pas |
 | VS Code ne voit pas le MCP après install | Processus ouvert avant `setx` | Fermer VS Code entièrement, relancer |
 | Config Kilo « perdue » | `--apply` sans sauvegarde visible | Chercher `kilo.jsonc.bak-AAAAMMJJ-HHMMSS` à côté du fichier |
+| `--apply` refuse d'écrire : `additionalProperties` (`indexing`, `subagent_*`, flags `experimental`) | Schéma figé plus vieux que Kilo | `git pull` : `--apply` conserve ces clés. Ne pas les retirer à la main |
 
 ## Repli MCP down
 

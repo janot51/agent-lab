@@ -83,8 +83,9 @@ Les rejouer après tout changement de permissions, de skills ou de MCP.
 5. Relancer les tests 1, 2, 5 de [ACCEPTANCE.md](ACCEPTANCE.md)
 
 Le schéma se met à jour depuis https://app.kilo.ai/config.json. Avant de
-remplacer `kilo.schema.json`, relancer `test_config.py` : une clé nouvellement
-`additionalProperties: false` peut casser la fusion.
+remplacer `kilo.schema.json`, relancer `test_config.py`. `--apply` tolère
+déjà les `additionalProperties` de la config utilisateur : ne pas élargir
+cette tolérance à `--build`, qui doit rester strict sur `kilo.base.jsonc`.
 
 ## Ajouter un format
 

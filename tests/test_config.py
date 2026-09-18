@@ -2,6 +2,7 @@
 officiel, et les verrous doivent etre effectivement presents dedans."""
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -142,3 +143,48 @@ def test_merge_preserves_user_settings():
     merged = detect_kilo.deep_merge(existing, {"mcp": {"agent-lab-doc": {"type": "local"}}})
     assert merged["reasoning_display"] == "expanded"
     assert set(merged["mcp"]) == {"autre-serveur", "agent-lab-doc"}
+
+
+def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
+    """Un Kilo plus recent que le schema fige (indexing, subagent_*, flags
+    experimental) ne doit pas faire echouer --apply : on fusionne, on garde."""
+    existing = {
+        "indexing": {"enabled": True, "provider": "openai-compatible"},
+        "subagent_model": "sidonie/Gemma-4-26B-A4B",
+        "subagent_variant": "low",
+        "experimental": {
+            "batch_tool": True,
+            "codebase_search": True,
+            "semantic_indexing": True,
+            "agent_manager_tool": True,
+        },
+        "mcp": {"autre-serveur": {"type": "local", "command": ["echo"]}},
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    blocking_if_strict, _ = detect_kilo.validate(
+        detect_kilo.deep_merge(existing, built)
+    )
+    assert blocking_if_strict, "le schema fige doit encore rejeter ces cles a --build"
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    assert written["indexing"] == existing["indexing"]
+    assert written["subagent_model"] == existing["subagent_model"]
+    assert written["subagent_variant"] == existing["subagent_variant"]
+    assert written["experimental"]["agent_manager_tool"] is True
+    assert written["experimental"]["codebase_search"] is True
+    assert "agent-lab-doc" in written["mcp"]
+    assert "autre-serveur" in written["mcp"]
+    backups = list(tmp_path.glob("kilo.jsonc.bak-*"))
+    assert len(backups) == 1
+
+
+def test_apply_still_rejects_broken_patch(tmp_path, built):
+    """Une vraie faute de forme dans NOTRE patch (pas une cle inconnue)
+    doit toujours empecher l'ecriture."""
+    (tmp_path / "kilo.jsonc").write_text("{}\n", encoding="utf-8")
+    broken = copy.deepcopy(built)
+    broken["mcp"]["agent-lab-doc"]["command"] = "pas-un-tableau"
+    assert detect_kilo.apply_v7(broken, tmp_path, force=False) == 1
+    assert json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8")) == {}

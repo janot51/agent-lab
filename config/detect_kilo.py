@@ -15,8 +15,10 @@ Ce qu'il fait, dans l'ordre
   3. construit le bloc `agent` a partir des fichiers agents/*.md du depot :
      le frontmatter YAML devient la config, le corps devient le `prompt` ;
   4. substitue AGENT_LAB_HOME, l'interpreteur, l'URL du gateway et les Model IDs ;
-  5. valide le resultat contre config/kilo.schema.json ;
-  6. avec --apply, sauvegarde puis fusionne dans la configuration existante.
+  5. valide le PATCH (ce que nous ecrivons) contre config/kilo.schema.json ;
+  6. avec --apply, sauvegarde puis fusionne. Les cles Kilo plus recentes que
+     le schema fige (indexing, flags experimental, etc.) sont conservees :
+     elles ne bloquent pas l'ecriture.
 
 Usage
 -----
@@ -331,14 +333,21 @@ def load_schema() -> dict[str, Any]:
     return localise(json.loads(SCHEMA.read_text(encoding="utf-8")))
 
 
-def validate(config: dict[str, Any]) -> tuple[list[str], list[str]]:
+def validate(
+    config: dict[str, Any], *, unknown: str = "block"
+) -> tuple[list[str], list[str]]:
     """Rend (bloquantes, tolerees).
 
-    Le schema officiel valide les champs `model` contre l'enumeration des
-    modeles connus de models.dev. Un Model ID servi par un gateway prive n'y
-    figure evidemment jamais : ces erreurs sont TOLEREES, sinon aucune
-    configuration d'entreprise ne serait jamais valide. Toutes les autres sont
-    bloquantes, car elles trahissent une vraie faute de forme.
+    Le schema fige verifie CE QUE NOUS ECRIVONS, pas toute la config IDE.
+    Deux familles sont TOLEREES, sinon aucune machine d'entreprise n'installe :
+
+      1. Model ID hors catalogue models.dev (gateway prive).
+      2. Si unknown='tolerate' : additionalProperties. Kilo ajoute des cles
+         (indexing, subagent_*, flags experimental) plus vite que le schema
+         du depot. Les conserver n'est pas une faute de forme de notre patch.
+
+    unknown='block' reste le defaut de --build : une cle en trop dans
+    kilo.base.jsonc doit encore faire echouer la construction.
     """
     if not SCHEMA.is_file():
         return [], [f"schema absent : {SCHEMA}, validation ignoree"]
@@ -354,8 +363,13 @@ def validate(config: dict[str, Any]) -> tuple[list[str], list[str]]:
         path = list(error.path)
         where = "/".join(str(p) for p in path) or "(racine)"
         is_model_enum = bool(path) and str(path[-1]) in MODEL_FIELDS
+        is_unknown = error.validator == "additionalProperties"
         if is_model_enum:
             tolerated.append(f"{where} : Model ID hors catalogue models.dev (normal)")
+        elif is_unknown and unknown == "tolerate":
+            tolerated.append(
+                f"{where} : {error.message[:180]} (Kilo plus recent, conservee)"
+            )
         else:
             blocking.append(f"{where} : {error.message[:180]}")
     return blocking, tolerated
@@ -413,7 +427,10 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         return 1
 
     merged = deep_merge(existing or {}, config)
-    blocking, _ = validate(merged)
+    # Le patch a deja ete valide en amont. Ici on refuse seulement une vraie
+    # casse de forme dans l'union, pas les cles que Kilo a ajoutees depuis
+    # le schema fige du depot.
+    blocking, tolerated = validate(merged, unknown="tolerate")
     if blocking:
         print("\nLa configuration FUSIONNEE est invalide, je n'ecris rien :")
         for problem in blocking[:10]:
@@ -430,6 +447,11 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     kept = sorted(set(existing or {}) - set(config))
     if kept:
         print(f"tes reglages conserves : {', '.join(kept)}")
+    newer = [item for item in tolerated if "Kilo plus recent" in item]
+    if newer:
+        print("cles Kilo plus recentes conservees (hors schema fige) :")
+        for item in newer[:12]:
+            print(f"  - {item}")
     return 0
 
 
