@@ -3,9 +3,13 @@ pas seulement qu'un fichier existe."""
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from conftest import HOME, run_script
+
+sys.path.insert(0, str(HOME / "scripts"))
+import write_office as wo  # noqa: E402
 
 MARKDOWN = HOME / "tests" / "fixtures" / "rapport_test.md"
 
@@ -216,3 +220,187 @@ def test_missing_image_is_placeholder_not_failure(tmp_path: Path):
     texts = "\n".join(p.text for p in document.paragraphs)
     assert "image introuvable" in texts
     assert len(document.inline_shapes) == 0
+
+
+def test_unescape_latex_arrows_and_ohm():
+    text = wo.unescape_latex_markdown(
+        "I2C $\\rightarrow$ RS485 et $120\\ \\Omega$."
+    )
+    assert "→" in text and "120 Ω" in text
+    assert "$" not in text
+    assert "\\rightarrow" not in text
+    assert "\\Omega" not in text
+
+
+def test_unescape_latex_skips_code_fence():
+    raw = "voir `$\\rightarrow$` et\n```\n$\\Omega$\n```\n"
+    text = wo.unescape_latex_markdown(raw)
+    assert "`$\\rightarrow$`" in text
+    assert "$\\Omega$" in text
+
+
+def test_unescape_latex_scripts_and_mathrm():
+    text = wo.unescape_latex_markdown(r"$\mathrm{I}^{2}\mathrm{C}$ et $10^{-6}$ A")
+    assert "I²C" in text
+    assert "10⁻⁶" in text
+
+
+def test_docx_and_pdf_flatten_latex(tmp_path: Path):
+    import docx
+    import pymupdf
+
+    md = tmp_path / "note.md"
+    md.write_text(
+        "# Note\n\n- Conversion : I2C $\\rightarrow$ RS485.\n"
+        "- Terminaison : $120\\ \\Omega$.\n",
+        encoding="utf-8",
+    )
+    docx_out = tmp_path / "note.docx"
+    pdf_out = tmp_path / "note.pdf"
+    assert write("docx", ["--in", str(md), "--out", str(docx_out)], tmp_path).returncode == 0
+    assert write("pdf", ["--in", str(md), "--out", str(pdf_out)], tmp_path).returncode == 0
+    texts = "\n".join(p.text for p in docx.Document(str(docx_out)).paragraphs)
+    assert "I2C → RS485" in texts
+    assert "120 Ω" in texts
+    assert "\\rightarrow" not in texts
+    pdf = pymupdf.open(str(pdf_out))
+    pdf_text = "\n".join(page.get_text() for page in pdf)
+    pdf.close()
+    assert "→" in pdf_text and "Ω" in pdf_text
+    assert "rightarrow" not in pdf_text
+
+
+def test_materialize_math_leaves_simple_inline():
+    text, store = wo.materialize_math(r"I2C $\rightarrow$ RS485")
+    assert store == []
+    assert r"$\rightarrow$" in text
+
+
+def test_materialize_math_rasters_display_and_layout_inline():
+    display, store = wo.materialize_math(
+        r"$$\frac{\mathrm{NEP}}{\sqrt{\Delta f}}$$"
+    )
+    assert len(store) == 1
+    assert store[0][:8] == b"\x89PNG\r\n\x1a\n"
+    assert "agent-lab-math:0" in display
+    inline, store2 = wo.materialize_math(r"voir $\frac{a}{b}$ ici")
+    assert len(store2) == 1
+    assert "@@MATH:0@@" in inline
+
+
+def test_materialize_math_skips_code_fence():
+    raw = "```\n$$\\frac{a}{b}$$\n```\n"
+    text, store = wo.materialize_math(raw)
+    assert store == []
+    assert r"\frac{a}{b}" in text
+
+
+def test_decode_tex_does_not_eat_left_as_leq():
+    text = wo.decode_tex(r"\left(x-\mu\right)")
+    assert "≤ft" not in text
+    assert "\\left" not in text
+    assert "x" in text and "μ" in text
+
+
+def test_materialize_math_multiline_cfrac_and_pmatrix():
+    multiline, store1 = wo.materialize_math(
+        "$$\n"
+        r"\frac{1}{\sqrt{2\pi}\,\sigma}\;"
+        "\n"
+        r"  \exp\!\left(-\frac{(x-\mu)^2}{2\sigma^2}\right)"
+        "\n$$"
+    )
+    assert len(store1) == 1
+    assert "agent-lab-math:0" in multiline
+    cfrac, store2 = wo.materialize_math(r"$$\cfrac{a}{b}$$")
+    assert len(store2) == 1
+    pmatrix, store3 = wo.materialize_math(
+        "$$\n"
+        r"A = \begin{pmatrix}"
+        "\n"
+        r"a_{11} & a_{12} \\"
+        "\n"
+        r"a_{21} & a_{22}"
+        "\n"
+        r"\end{pmatrix}"
+        "\n$$"
+    )
+    assert len(store3) == 1
+    assert "agent-lab-math:0" in pmatrix
+    aligned, store4 = wo.materialize_math(
+        "$$\n"
+        r"\left\{"
+        "\n"
+        r"\begin{aligned}"
+        "\n"
+        r"x &= 1 \\"
+        "\n"
+        r"y &= 2"
+        "\n"
+        r"\end{aligned}"
+        "\n"
+        r"\right."
+        "\n$$"
+    )
+    assert len(store4) == 1
+
+
+def test_docx_and_pdf_embed_display_math_without_rewriting_markdown(tmp_path: Path):
+    import docx
+    import pymupdf
+
+    md = tmp_path / "nep.md"
+    source = (
+        "# NEP\n\n"
+        "La bande $\\Delta f$ reste du texte.\n\n"
+        "$$\\frac{\\mathrm{NEP}}{\\sqrt{\\Delta f}}$$\n"
+    )
+    md.write_text(source, encoding="utf-8")
+    docx_out = tmp_path / "nep.docx"
+    pdf_out = tmp_path / "nep.pdf"
+    assert write("docx", ["--in", str(md), "--out", str(docx_out)], tmp_path).returncode == 0
+    assert write("pdf", ["--in", str(md), "--out", str(pdf_out)], tmp_path).returncode == 0
+    assert md.read_text(encoding="utf-8") == source
+    assert len(docx.Document(str(docx_out)).inline_shapes) >= 1
+    document = pymupdf.open(str(pdf_out))
+    try:
+        assert any(page.get_images() for page in document)
+    finally:
+        document.close()
+
+
+def test_pdf_math_uses_word_point_size(tmp_path: Path):
+    """Story affiche 1 px = 1 pt : sans width/height les PNG 200 dpi sont x2.8."""
+    import pymupdf
+
+    tex = r"\sum_{k=0}^{\infty}\frac{(-1)^k}{(2k+1)}=\frac{\pi}{4}"
+    md = tmp_path / "m.md"
+    md.write_text(f"# T\n\n$${tex}$$\n", encoding="utf-8")
+    pdf_out = tmp_path / "m.pdf"
+    assert write("pdf", ["--in", str(md), "--out", str(pdf_out)], tmp_path).returncode == 0
+    png = wo.render_mathtext_png(tex, display=True)
+    w_px, _ = wo._png_size(png)
+    expected_w, _ = wo.png_box_pt(png)
+    document = pymupdf.open(str(pdf_out))
+    try:
+        page = document[0]
+        widths = [rect.width for image in page.get_images() for rect in page.get_image_rects(image)]
+        assert widths, "aucune image dans le PDF"
+        width = max(widths)
+        assert w_px > expected_w + 20, "formule trop etroite pour detecter le bug 1px=1pt"
+        assert width < w_px * 0.7, f"PDF encore en pixels bruts : {width:.1f} pt pour {w_px} px"
+        assert abs(width - expected_w) < 12, f"{width:.1f} vs {expected_w:.1f} pt"
+    finally:
+        document.close()
+
+
+def test_align_fallback_does_not_fail(tmp_path: Path):
+    md = tmp_path / "align.md"
+    md.write_text(
+        "# X\n\n$$\\begin{align}a &= b \\\\ c &= d\\end{align}$$\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "align.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0
+    assert out.is_file()

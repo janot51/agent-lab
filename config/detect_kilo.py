@@ -288,12 +288,12 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
 
     agents = build_agents()
     if agents:
-        # Les agents referencent un provider : on prefixe le modele avec 'labgw'
-        # pour qu'il resolve, et on substitue les alias de Model ID.
+        # Les agents referencent un provider : on prefixe le modele avec
+        # 'sidonie' pour qu'il resolve, et on substitue les alias de Model ID.
         rendered = json.dumps(agents, ensure_ascii=False)
         for key, value in subs.items():
             rendered = rendered.replace(key, value)
-        rendered = rendered.replace("openai-compatible/", "labgw/")
+        rendered = rendered.replace("openai-compatible/", "sidonie/")
         config["agent"] = json.loads(rendered)
 
     todo = [
@@ -389,15 +389,27 @@ def backup(path: Path) -> Path | None:
 
 def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """Fusion non destructive : les cles existantes de l'utilisateur gagnent,
-    sauf pour les blocs que nous apportons (agent, mcp, skills, command)."""
-    ours = {"agent", "mcp", "skills", "command", "provider"}
+    sauf pour les blocs que nous apportons (agent, mcp, skills, command,
+    permission). `provider` est special : on ajoute les IDs absents, mais un
+    catalogue deja declare (sidonie, albert) n'est pas ecrase. Sans
+    `permission` dans ce jeu, un `task: allow` personnel survivait au --apply
+    et laissait `plan` lancer `general`."""
+    ours = {"agent", "mcp", "skills", "command", "provider", "permission"}
     result = dict(base)
     for key, value in patch.items():
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):
             if key in ours:
-                merged = dict(result[key])
-                merged.update(value)
-                result[key] = merged
+                if key == "provider":
+                    # Les providers deja declares par l'utilisateur gagnent
+                    # (catalogue Sidonie complet, Albert, etc.). On n'ajoute
+                    # que les IDs absents, on n'injecte plus d'alias labgw.
+                    merged = dict(value)
+                    merged.update(result[key])
+                    result[key] = merged
+                else:
+                    merged = dict(result[key])
+                    merged.update(value)
+                    result[key] = merged
             else:
                 result[key] = deep_merge(result[key], value)
         elif key not in result:

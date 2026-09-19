@@ -3,8 +3,8 @@ description: >-
   Contrôleur factuel, strictement en lecture. Vérifie les chiffres, les unités,
   les citations et les contradictions avant qu'un livrable ne sorte. À utiliser
   pour relire, vérifier ou croiser des sources extraites.
-mode: subagent
-model: openai-compatible/{{MODEL_QWEN_THINK}}
+mode: all
+model: sidonie/{{MODEL_QWEN_THINK}}
 permission:
   read:
     "sources/**/*.pdf": deny

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from conftest import run_script
@@ -123,6 +124,77 @@ def test_docx_tables_and_headings_survive(extracted: Path):
     assert "| Lambda (nm) |" in text or "|Lambda (nm)|" in text
 
 
+def test_file_arg_accepts_basename_under_in_dir(extracted: Path):
+    """Les agents MCP envoient souvent file='measures.xlsx' au lieu de
+    sources/measures.xlsx. Sans ce repli, doc_extract boucle sur 'fichier absent'."""
+    result = run_script(
+        "extract.py",
+        [
+            "--file",
+            "notes.md",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--json-report",
+            "-",
+        ],
+        extracted,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    names = {Path(f["source"]).name for f in report["files"]}
+    assert "notes.md" in names
+
+
+def test_file_arg_missing_exits_2(extracted: Path):
+    result = run_script(
+        "extract.py",
+        ["--file", "absent.pdf", "--in", "sources", "--out", "extracts", "--root", "."],
+        extracted,
+    )
+    assert result.returncode == 2
+    assert "fichier absent" in result.stderr
+
+
+def test_file_arg_resolves_unicode_normalization(tmp_path: Path):
+    """Windows : Path.is_file() distingue NFC et NFD. glob (souvent NFC) et un
+    fichier depose en NFD (zip macOS, copie Explorer) faisaient sortir
+    extract.py avec 'fichier absent' (code 2) alors que sources/ le contient."""
+    nfc = unicodedata.normalize("NFC", "Présentation_EP_BBM.txt")
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert nfc != nfd
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    (sources / nfd).write_text("mesure n°4\n", encoding="utf-8")
+    for given in (f"sources/{nfc}", nfc, nfd):
+        result = run_script(
+            "extract.py",
+            [
+                "--file",
+                given,
+                "--in",
+                "sources",
+                "--out",
+                "extracts",
+                "--root",
+                ".",
+                "--json-report",
+                "-",
+            ],
+            tmp_path,
+        )
+        assert result.returncode == 0, f"{given!r}: {result.stderr}"
+        report = json.loads(result.stdout)
+        names = {
+            unicodedata.normalize("NFC", Path(item["source"]).name)
+            for item in report["files"]
+        }
+        assert nfc in names
+
+
 def test_idempotence_and_force(extracted: Path):
     """Une reextraction ne doit rien refaire : c'est ce qui rend le tier VLM
     economiquement acceptable."""
@@ -163,6 +235,52 @@ def test_vlm_is_off_by_default(extracted: Path):
     for path in (extracted / "extracts").rglob("*.md"):
         assert "method:vlm" not in path.read_text(encoding="utf-8")
     assert not (extracted / "extracts" / ".cache" / "vlm").exists()
+
+
+def test_inventory_stdout_keeps_accented_filenames(sources: Path, tmp_path: Path):
+    """Un print() cp1252 sur Windows faisait passer l'inventaire pour 'casse'."""
+    case = tmp_path / "affaire"
+    src = case / "sources"
+    src.mkdir(parents=True)
+    dest = src / "Présentation_EP_BBM.pdf"
+    dest.write_bytes((sources / "datasheet_2col.pdf").read_bytes())
+    result = run_script(
+        "extract.py",
+        ["--inventory-only", "--in", "sources", "--root", ".", "--json-report", "-"],
+        case,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Présentation_EP_BBM.pdf" in result.stdout
+
+
+def test_extract_accented_filename_via_file_arg(sources: Path, tmp_path: Path):
+    """Le cas reel : --file sources/Présentation_EP_BBM.pdf, pas seulement
+    l'inventaire qui liste le repertoire."""
+    case = tmp_path / "affaire"
+    src = case / "sources"
+    src.mkdir(parents=True)
+    dest = src / "Présentation_EP_BBM.pdf"
+    dest.write_bytes((sources / "datasheet_2col.pdf").read_bytes())
+    result = run_script(
+        "extract.py",
+        [
+            "--file",
+            "sources/Présentation_EP_BBM.pdf",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--json-report",
+            "-",
+        ],
+        case,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    names = {Path(item["source"]).name for item in report["files"]}
+    assert "Présentation_EP_BBM.pdf" in names
 
 
 def test_missing_source_directory_exits_3(tmp_path: Path):

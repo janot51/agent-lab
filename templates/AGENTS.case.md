@@ -16,8 +16,9 @@ Lecture et écriture de tout format binaire : tools MCP `agent-lab-doc`.
 `doc_inventory` → `doc_extract` → lire `extracts/` → `doc_write_docx` / `_xlsx` / `_pdf`.
 Image collée dans le chat → `doc_stage_image` vers `sources/images/`
 (jamais bash / `Copy-Item`).
-Page PDF nommée, pour vision → `doc_render_pages` (pages obligatoires, jamais
-tout le PDF). Lien dans `NOTES.md`. Ne pas réécrire `extracts/*.pdf.md`.
+Page PDF nommée, pour vision → `doc_render_pages` (`pages` = index de feuille,
+ou `figure` = légende à localiser ; jamais copier un numéro de figure dans
+`pages`). Lien dans `NOTES.md`. Ne pas réécrire `extracts/*.pdf.md`.
 Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
 `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
 Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images. Pas de `.doc` / `.ppt`.

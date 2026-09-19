@@ -187,3 +187,139 @@ def test_mcp_wrapper_rejects_all(tmp_path: Path, sources: Path, monkeypatch):
     text = mcp.doc_render_pages(file="rapport_multipage.pdf", pages="all")
     assert "ECHEC" in text
     assert list((root / "extracts").rglob("*.png")) == []
+
+
+def _pdf_figure2_on_page7(path: Path) -> None:
+    import pymupdf
+
+    doc = pymupdf.open()
+    for i in range(8):
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((72, 72), f"Sheet {i + 1}")
+        if i == 1:
+            page.insert_text((72, 140), "See Figure 2 for the architecture.")
+        if i == 6:
+            page.insert_text((72, 140), "Figure 2 - Architecture du bus ASIC")
+        if i == 2:
+            page.insert_text((72, 140), "Schema 1 - Overview")
+        if i == 3:
+            page.insert_text((72, 140), "Diagramme 4 - Timing")
+        if i == 4:
+            page.insert_text((72, 140), "Tableau 3 - Pinout")
+        if i == 5:
+            page.insert_text((72, 140), "Graphique 5 - Bode")
+    doc.save(path)
+    doc.close()
+
+
+def _case_with_figures(tmp_path: Path) -> Path:
+    dest = tmp_path / "sources" / "busdoc.pdf"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _pdf_figure2_on_page7(dest)
+    (tmp_path / "extracts").mkdir()
+    return tmp_path
+
+
+def test_parse_figure_query_number_defaults_to_figure():
+    kind, number, err = rp.parse_figure_query("2")
+    assert err == "" and kind == "figure" and number == "2"
+
+
+@pytest.mark.parametrize(
+    "raw, kind, number",
+    [
+        ("Fig. 2", "figure", "2"),
+        ("figure 2", "figure", "2"),
+        ("FIGURE 2a", "figure", "2a"),
+        ("tableau 3", "table", "3"),
+        ("Table 3", "table", "3"),
+        ("schema 1", "schema", "1"),
+        ("schéma 1", "schema", "1"),
+        ("diagramme 4", "diagram", "4"),
+        ("diagram 4", "diagram", "4"),
+        ("graphique 5", "graph", "5"),
+        ("chart 5", "graph", "5"),
+    ],
+)
+def test_parse_figure_query_kinds(raw: str, kind: str, number: str):
+    got_kind, got_number, err = rp.parse_figure_query(raw)
+    assert err == "" and got_kind == kind and got_number == number
+
+
+def test_locate_caption_prefers_legend_over_mention():
+    extract = (
+        "---\nsource: busdoc.pdf\n---\n"
+        "<!-- page:2 method:native -->\n"
+        "See Figure 2 for the architecture.\n"
+        "<!-- page:7 method:native -->\n"
+        "Figure 2 - Architecture du bus ASIC\n"
+    )
+    pages, hits, err = rp.locate_caption("2", extract_text=extract)
+    assert err == "" and pages == [7]
+    assert any(item["page"] == 7 and item["score"] == 3 for item in hits)
+
+
+def test_figure_renders_caption_page_not_figure_number(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    report, err, code = rp.render_pages(root, "busdoc.pdf", figure="2")
+    assert code == 0 and err == ""
+    assert [item["page"] for item in report["pages"]] == [7]
+    assert (root / "extracts" / "busdoc.pdf.p7.png").is_file()
+    assert not (root / "extracts" / "busdoc.pdf.p2.png").exists()
+    assert report["figure"] == "2"
+
+
+def test_tableau_caption(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    report, err, code = rp.render_pages(root, "busdoc.pdf", figure="tableau 3")
+    assert code == 0 and err == ""
+    assert [item["page"] for item in report["pages"]] == [5]
+
+
+def test_schema_caption(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    report, err, code = rp.render_pages(root, "busdoc.pdf", figure="schema 1")
+    assert code == 0 and err == ""
+    assert [item["page"] for item in report["pages"]] == [3]
+
+
+def test_diagramme_caption(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    report, err, code = rp.render_pages(root, "busdoc.pdf", figure="diagramme 4")
+    assert code == 0 and err == ""
+    assert [item["page"] for item in report["pages"]] == [4]
+
+
+def test_graphique_caption(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    report, err, code = rp.render_pages(root, "busdoc.pdf", figure="graphique 5")
+    assert code == 0 and err == ""
+    assert [item["page"] for item in report["pages"]] == [6]
+
+
+def test_pages_two_warns_when_figure_two_is_elsewhere(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    report, err, code = rp.render_pages(root, "busdoc.pdf", "2")
+    assert code == 0 and err == ""
+    assert [item["page"] for item in report["pages"]] == [2]
+    assert any("FIGURE" in warning and "p7" in warning for warning in report["warnings"])
+    assert (root / "extracts" / "busdoc.pdf.p2.png").is_file()
+
+
+def test_neither_pages_nor_figure_fails(tmp_path: Path):
+    root = _case_with_figures(tmp_path)
+    _, err, code = rp.render_pages(root, "busdoc.pdf")
+    assert code == 2
+    assert "figure" in err.casefold()
+    assert list((root / "extracts").rglob("*.png")) == []
+
+
+def test_mcp_wrapper_figure_locates_page(tmp_path: Path, monkeypatch):
+    root = _case_with_figures(tmp_path)
+    monkeypatch.chdir(root)
+    text = mcp.doc_render_pages(file="busdoc.pdf", figure="2")
+    assert "Pages rendues" in text
+    assert "busdoc.pdf.p7.png" in text
+    assert "p2.png" not in text
+    assert (root / "extracts" / "busdoc.pdf.p7.png").is_file()
+    assert "numero de figure" in text

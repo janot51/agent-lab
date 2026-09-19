@@ -101,6 +101,7 @@ DEPENDENCIES = (
     ("mcp", "serveur MCP"),
     ("yaml", "frontmatter des agents"),
     ("jsonschema", "validation de la config"),
+    ("matplotlib", "formules display -> PNG"),
 )
 
 
@@ -345,6 +346,8 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "case_lint",
         "doc_extract",
         "doc_inventory",
+        "doc_stage_image",
+        "doc_render_pages",
         "doc_write_docx",
         "doc_write_pdf",
         "doc_write_xlsx",

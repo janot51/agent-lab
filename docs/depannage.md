@@ -18,13 +18,15 @@ bloquent pas.
 | L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore le 9e tool |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
 | Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |
-| L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` avec les numéros du prompt. `/render-pages`. Jamais un dump |
+| L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` ou `figure="2"`. `/render-pages`. Jamais un dump |
+| L'agent rend la page 2 pour « figure 2 » | Confusion figure / page | `figure="2"` (légende localisée). `pages` = index de feuille PDF seulement |
 | Colonnes de datasheet entrelacées | Page routée en `layout` | `doc_extract(file=..., layout="off")` sur ce fichier |
 | Tableau sans filets illisible | Page restée en `native` | `doc_extract(file=..., layout="on")` |
 | Page blanche / `method:none` | Scan, pas de texte natif | `vlm="auto"` **si** le gateway accepte les images. Sinon : OCR hors bande, pas Tesseract « jour 1 » |
 | Chiffre plausible mais faux dans un PV | Valeur `method:vlm` non marquée | Relire l'ancre ; écarter ou « à confirmer » |
 | Word sans charte | Pas de `templates/reference.docx` | Y déposer le gabarit maison, régénérer |
-| `--title` ignoré | Le Markdown a déjà un `#` | Normal. Ne pas empiler deux titres |
+| Word / PDF plein de `$\rightarrow$` / `\Omega` | LaTeX recopié par le modèle, non compilé | Régénérer : l'inline simple s'aplatit en Unicode. Dans le `.md`, écrire `→` et `Ω` |
+| Formule display illisible / TeX brut dans Word | `$$` absent, ou `\begin{align}` | Une équation par `$$…$$`. Pas d'alignement AMS. Relancer `doc_write_*` |
 | Modèle qui n'enchaîne pas / n'appelle pas les tools | Mauvais Model ID, thinking allumé sur Flash | Vérifier `MODEL_FLASH` vs `MODEL_QWEN_THINK` dans `kilo.jsonc` |
 | `plan` ne raisonne pas | Un seul ID Qwen côté gateway | Demander `MODEL_QWEN_THINK` distinct à l'admin |
 | `pymupdf4llm` refuse de s'importer | Versions désappariées | `pip install --force-reinstall pymupdf pymupdf4llm` |

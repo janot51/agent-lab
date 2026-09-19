@@ -88,7 +88,8 @@ Effet :
 - détecte le dialecte (v7 `permission` vs extension héritée `customModes`)
 - sauvegarde horodatée de la config existante
 - fusionne : tes clés perso sont conservées ; `agent`, `mcp`, `skills`,
-  `command`, `provider` sont les nôtres
+  `command`, `permission` sont les nôtres. Un provider déjà nommé (ex.
+  `sidonie`) n'est pas écrasé ; on n'ajoute que les IDs absents.
 - n'écrase rien si la fusion viole le schéma officiel
 
 Puis **fermer et rouvrir VS Code**. `AGENT_LAB_HOME` et le serveur MCP ne se
@@ -96,7 +97,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `agent-lab-doc` → 7 tools
+1. Panneau Kilo → MCP `agent-lab-doc` → 9 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

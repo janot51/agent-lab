@@ -45,8 +45,8 @@ def test_private_gateway_model_ids_are_accepted():
     """Un Model ID de gateway prive n'est dans aucun catalogue public : il doit
     passer la validation, sinon aucune config d'entreprise n'est installable."""
     config, _ = detect_kilo.build_config()
-    config["model"] = "labgw/deepseek-v4-flash-interne"
-    config["agent"]["ingest"]["model"] = "labgw/qwen-3.6-35b-a3b-thinking"
+    config["model"] = "sidonie/deepseek-v4-flash-interne"
+    config["agent"]["ingest"]["model"] = "sidonie/qwen-3.6-35b-a3b-thinking"
     blocking, tolerated = detect_kilo.validate(config)
     assert blocking == [] and tolerated == []
 
@@ -152,8 +152,12 @@ def test_plan_renders_named_pdf_pages_via_mcp():
     skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
     assert "doc_render_pages" in skill
     assert "rends la page 4" in skill
+    assert "figure=" in skill
+    assert "analyse la figure 2" in skill
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*render_pages.py*" in bash
+    assert "figure='2'" in bash
+    assert "figure=" in text or 'figure="' in text
 
 
 def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):
@@ -178,6 +182,23 @@ def test_jsonc_stripper_keeps_strings_intact():
     assert parsed["url"] == "https://exemple.corp/v1"
     assert parsed["chemin"] == "C:/a/b"
     assert parsed["liste"] == [1, 2]
+
+
+def test_merge_preserves_existing_sidonie_catalog(built: dict):
+    """--apply ne doit ni recreer labgw ni ecraser le catalogue Sidonie."""
+    existing = {
+        "provider": {
+            "sidonie": {
+                "name": "sidonie",
+                "models": {"Qwen3.6-35B-A3B": {"name": "Qwen3.6-35B-A3B"}},
+            },
+            "albert": {"name": "Albert API", "models": {}},
+        }
+    }
+    merged = detect_kilo.deep_merge(existing, {"provider": built["provider"]})
+    assert "labgw" not in merged["provider"]
+    assert merged["provider"]["sidonie"]["models"] == existing["provider"]["sidonie"]["models"]
+    assert "albert" in merged["provider"]
 
 
 def test_merge_preserves_user_settings():

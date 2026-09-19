@@ -1,6 +1,7 @@
 """Fixtures partagees : les documents de test sont fabriques une seule fois."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,4 +47,5 @@ def run_script(name: str, args: list[str], cwd: Path) -> subprocess.CompletedPro
         text=True,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
     )

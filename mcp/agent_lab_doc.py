@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: agent_lab_doc.py  v2.0.0
+agent-lab :: agent_lab_doc.py  v2.1.0
 
 Facade MCP sur les scripts de la toolbox. Sa raison d'etre est une seule
 phrase : un script global reste INVISIBLE dans le schema de tools d'un agent,
@@ -60,7 +60,9 @@ server = MCPServer(
         "code inside a case folder. To save a chat screenshot into sources/, call "
         "doc_stage_image — never Copy-Item, never write_file. To rasterize named PDF "
         "pages into extracts/*.pdf.pN.png for vision, call doc_render_pages with "
-        "file and pages (required, never all). Do not rewrite extracts/*.pdf.md. "
+        "file and pages (PDF sheet index) OR figure (caption number). "
+        "A figure/table number is NOT a page: 'figure 2' -> figure='2', never "
+        "pages='2'. Never all. Do not rewrite extracts/*.pdf.md. "
         "Start with doc_inventory, then doc_extract, then read the Markdown in extracts/."
     ),
 )
@@ -548,35 +550,43 @@ def doc_stage_image(
 # --------------------------------------------------------------------------- #
 @server.tool(
     description=(
-        "Rasterize ONLY the PDF pages the user named in the prompt into PNG files "
-        "under extracts/ (mirror: sources/spec.pdf page 4 -> extracts/spec.pdf.p4.png). "
-        "THIS IS NOT a second ingest and NOT MinerU/RAG: pymupdf4llm extracts stay "
-        "the citable Markdown. pages is REQUIRED (e.g. '4' or '3-5,8'). Never all, "
-        "never *, never a whole PDF, never all of sources/. Max 8 pages per call. "
+        "Rasterize named PDF pages to PNG under extracts/ "
+        "(sources/spec.pdf page 4 -> extracts/spec.pdf.p4.png). "
+        "THIS IS NOT a second ingest: pymupdf4llm extracts stay the citable Markdown. "
+        "pages = PDF sheet index only ('4' or '3-5,8'), NEVER a figure/table number. "
+        "figure = caption to locate in the extract/PDF then rasterize that sheet "
+        "('2', 'Fig. 2', 'tableau 3', 'schema 1', 'diagramme 4', 'graphique 5'). "
+        "If the user said 'figure 2' / 'fig. 2' / 'tableau 3' / 'schema 1' / "
+        "'diagramme 4' / 'graphique 5' without "
+        "'page N': MUST pass figure='2' or figure='tableau 3', NOT pages='2'. "
+        "Give pages OR figure. Never all, never *, never a whole PDF. Max 8 pages. "
         "After success, insert the returned Markdown image links into NOTES.md. "
-        "Do NOT rewrite extracts/*.pdf.md. Do not Copy-Item, do not write_file, "
-        "do not screenshot via bash. Use when the user says 'rends la page 4', "
-        "'schema page 12', 'vision sur cette page', 'convertis les pages 3 et 4', "
-        "or needs a full page the extract Markdown cannot show. "
-        "Rasteriser des pages PDF nommees vers PNG, pour vision dans le chat."
+        "Do NOT rewrite extracts/*.pdf.md. Do not Copy-Item, do not write_file. "
+        "Use when the user says 'rends la page 4', 'analyse la figure 2', "
+        "'schema page 12', 'vision sur cette page'. "
+        "Rasteriser des pages PDF, ou une figure dont la page n'est pas donnee."
     )
 )
 def doc_render_pages(
     file: str,
-    pages: str,
+    pages: str = "",
+    figure: str = "",
     dpi: int = 200,
     force: bool = False,
     case_dir: str = "",
 ) -> str:
-    """Rasterise des pages citees d'un PDF de sources/ vers extracts/*.pdf.pN.png."""
+    """Rasterise des pages citees, ou localise une legende, vers extracts/*.pdf.pN.png."""
     root = resolve_case(case_dir)
     args = [
         "--file", file,
-        "--pages", pages,
         "--root", ".",
         "--dpi", str(dpi),
         "--json-report", "-",
     ]
+    if pages:
+        args += ["--pages", pages]
+    if figure:
+        args += ["--figure", figure]
     if force:
         args.append("--force")
     code, stdout, stderr = run_script("render_pages.py", args, root)
@@ -593,6 +603,16 @@ def doc_render_pages(
             "Joindre le PNG au chat / sous-agent vision (@ Add Image), "
             "ne pas le relire avec read_file.",
         ]
+        if report.get("figure"):
+            pages_found = ", ".join(
+                f"p{item.get('page')}" for item in report.get("pages") or []
+            )
+            lines.append(
+                f"Legende {report.get('figure')!r} localisee : {pages_found} "
+                "(numero de figure ≠ numero de page PDF)."
+            )
+        for warning in report.get("warnings") or []:
+            lines.append(warning)
         for item in report.get("pages") or []:
             label = (
                 "deja present" if item.get("status") == "skipped" else "ecrit"
@@ -606,10 +626,10 @@ def doc_render_pages(
         return "\n".join(lines)
     remedy = {
         2: (
-            "pages est obligatoire (ex. pages='4' ou '3-5,8'). "
+            "pages (index de feuille PDF, ex. '4') OU figure (legende, "
+            "ex. figure='2' / 'tableau 3'). 'figure 2' n'est PAS pages='2'. "
             "Pas all, pas *, pas un PDF entier. file='sources/<nom>.pdf' "
-            "ou le nom seul. Si le prompt n'a pas de numero : demander, "
-            "ne pas inventer une plage."
+            "ou le nom seul."
         ),
         3: "verifier le chemin sous sources/. Un nom seul est cherche dans sources/.",
         4: "installer la toolbox : pip install -r requirements.txt",

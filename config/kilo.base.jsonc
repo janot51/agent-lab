@@ -15,11 +15,12 @@
 {
   "$schema": "https://app.kilo.ai/config.json",
 
-  // --- Provider OpenAI-compatible d'entreprise ---------------------------
+  // --- Provider OpenAI-compatible d'entreprise (Sidonie) -----------------
+  "enabled_providers": ["sidonie"],
   "provider": {
-    "labgw": {
+    "sidonie": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Gateway entreprise",
+      "name": "sidonie",
       "options": {
         "baseURL": "{{GATEWAY_URL}}",
         "apiKey": "{{LAB_LLM_API_KEY}}"
@@ -35,8 +36,8 @@
     }
   },
 
-  "model": "labgw/{{MODEL_QWEN_THINK}}",
-  "small_model": "labgw/{{MODEL_FLASH}}",
+  "model": "sidonie/{{MODEL_QWEN_THINK}}",
+  "small_model": "sidonie/{{MODEL_FLASH}}",
   "default_agent": "plan",
 
   // --- Skills globales : la toolbox reste dans son depot -----------------
@@ -97,9 +98,9 @@
       "template": "L'utilisateur veut sauver l'image du chat dans sources/images/. Appelle UNIQUEMENT doc_stage_image. Si $ARGUMENTS est un nom de fichier, dest=$ARGUMENTS (le tool pose dans sources/images/) ; sinon demande un nom court en snake_case puis appelle le tool. Interdit : bash, Copy-Item, write_file, inventer un chemin, annoncer un succes sans le retour du tool. Apres succes : coller markdown (sources/images/…) dans NOTES.md ; coller markdown_from_output (../sources/images/…) dans output/*.md ou analysis/*.md.\n\n$ARGUMENTS"
     },
     "render-pages": {
-      "description": "Rasteriser des pages PDF nommees vers PNG dans extracts/",
+      "description": "Rasteriser une page PDF ou une figure vers PNG dans extracts/",
       "agent": "plan",
-      "template": "L'utilisateur veut une ou des pages PDF en PNG pour la vision. Appelle UNIQUEMENT doc_render_pages. file et pages sont obligatoires. pages = uniquement les numeros cites dans $ARGUMENTS (ex. 4 ou 3-5,8). Si aucun numero n'est donne : STOP et demande, ne pas inventer une plage, ne pas rasteriser le PDF entier, jamais all ni *. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Joindre le PNG au chat via @ Add Image pour la vision.\n\n$ARGUMENTS"
+      "template": "L'utilisateur veut une page PDF ou une figure en PNG pour la vision. Appelle UNIQUEMENT doc_render_pages. file est obligatoire. Deux cas, a ne pas confondre : (1) PAGE PDF citee (page 4, p.12, pages 3-5) → pages='4' (index de feuille, 1-based). (2) FIGURE / TABLEAU / SCHEMA / DIAGRAMME / GRAPHIQUE sans numero de page (figure 2, fig. 2, tableau 3, schema 1, diagramme 4, graphique 5) → figure='2' ou figure='tableau 3' ou figure='diagramme 4' ou figure='graphique 5'. Interdit : copier le numero de figure dans pages ; 'figure 2' n'est PAS pages='2'. Si ni page ni figure : STOP et demande. Pas all, pas *, pas un PDF entier. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Joindre le PNG au chat via @ Add Image pour la vision.\n\n$ARGUMENTS"
     }
   },
 

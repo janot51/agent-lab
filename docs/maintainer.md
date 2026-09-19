@@ -8,7 +8,7 @@ release. Utilisateur : [usage.md](usage.md). Décisions : [harness.md](harness.m
 ```
 scripts/extract.py          I/O lecture, un seul moteur PDF
 scripts/stage_image.py      image du chat Kilo -> sources/images/
-scripts/render_pages.py     pages PDF nommees -> extracts/*.pdf.pN.png
+scripts/render_pages.py     pages PDF ou figure (legende) -> extracts/*.pdf.pN.png
 scripts/write_office.py     I/O écriture Office / PDF
 scripts/case_lint.py        politique anti-parser, exécutable
 mcp/agent_lab_doc.py        façade FastMCP / MCPServer 2.x, arguments scalaires

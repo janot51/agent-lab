@@ -20,9 +20,9 @@ imprimable dans un livrable. Architecte : tu modifies `scripts/extract.py`.
 
 | Sortie | Entrée | Moteur |
 |---|---|---|
-| `.docx` | Markdown | python-docx, gabarit `templates/reference.docx` si présent. Images `![alt](chemin)` embarquées ; `sources/…` résolu depuis la racine de l'affaire |
+| `.docx` | Markdown | python-docx, gabarit `templates/reference.docx` si présent. Images `![alt](chemin)` embarquées ; `sources/…` résolu depuis la racine de l'affaire. Formules `$$` en PNG mathtext |
 | `.xlsx` | JSON spec ou CSV | openpyxl (écriture seulement) |
-| `.pdf` | Markdown | API Story de PyMuPDF, local, sans LibreOffice. Même résolution d'images que le DOCX |
+| `.pdf` | Markdown | API Story de PyMuPDF, local, sans LibreOffice. Images et formules `$$` (PNG mathtext) comme le DOCX |
 
 Un CSV d'affaire se lit. Un XLSX de livrable s'écrit. Les deux chemins ne
 partagent pas de bibliothèque, volontairement.
@@ -86,14 +86,17 @@ Escalade ciblée, jamais une affaire entière :
   transcrit un scan **dans** l'extrait ; le PNG de page sert à voir la page
   dans le chat, sans muter `extracts/*.pdf.md`.
 
-Une page trop visuelle pour le Markdown (schéma) se rasterise à la demande :
+Une page trop visuelle pour le Markdown (schéma) se rasterise à la demande.
+Si l'utilisateur nomme une **figure** sans numéro de page, passer `figure=`
+(le tool lit la légende) plutôt que de recopier ce numéro dans `pages` :
 
 ```
-sources/fournisseur/lot2/spec.pdf  page 4
-  → extracts/fournisseur/lot2/spec.pdf.p4.png
+sources/fournisseur/lot2/spec.pdf  figure 2  (légende en page 7)
+  → extracts/fournisseur/lot2/spec.pdf.p7.png
 ```
 
-`pages` est obligatoire. Ce n'est pas MinerU, pas un dump de l'affaire.
+`pages` **ou** `figure` est obligatoire. Ce n'est pas MinerU, pas un dump
+de l'affaire.
 
 Constater l'écart à l'œil :
 

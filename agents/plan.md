@@ -4,7 +4,7 @@ description: >-
   délègue. À utiliser pour démarrer une affaire, organiser le travail ou
   arbitrer une contradiction.
 mode: primary
-model: openai-compatible/{{MODEL_QWEN_THINK}}
+model: sidonie/{{MODEL_QWEN_THINK}}
 permission:
   read:
     "sources/**/*.pdf": deny
@@ -61,10 +61,21 @@ Après succès, le tool rend deux lignes Markdown : `sources/images/…` pour
 lien `sources/…` collé dans `output/` casse le prévisualiseur. Si le tool
 échoue, tu t'arrêtes.
 
-Page PDF entière à voir en vision : `doc_render_pages(file="sources/<nom>.pdf",
-pages="<numéros cités>")`. Uniquement les pages que l'utilisateur a nommées.
-Si le prompt n'a pas de numéro : tu demandes, tu n'inventes pas une plage, tu
-ne rasterises jamais un PDF entier. Après succès, `NOTES.md` reçoit
+Page PDF entière à voir en vision : `doc_render_pages`. Deux cas, à ne pas
+confondre :
+
+- L'utilisateur a nommé une **page PDF** (« page 4 », « p.12 ») :
+  `pages="<index de feuille>"`.
+- L'utilisateur a nommé une **figure / un tableau / un schéma / un diagramme /
+  un graphique**
+  (« figure 2 », « fig. 2 », « tableau 3 », « schéma 1 », « diagramme 4 »,
+  « graphique 5 »)
+  **sans** numéro de page : `figure="2"` (ou `figure="tableau 3"`,
+  `figure="diagramme 4"`, `figure="graphique 5"`). Interdit : copier ce numéro
+  dans `pages`. « Figure 2 » n'est pas la page 2.
+
+Si ni page ni figure n'est nommée : tu demandes, tu n'inventes pas une plage,
+tu ne rasterises jamais un PDF entier. Après succès, `NOTES.md` reçoit
 `extracts/…pN.png` ; `output/*.md` et `analysis/*.md` reçoivent `../extracts/…`.
 Tu ne touches pas à `extracts/*.pdf.md`. La vision se fait dans le chat
 (joindre le PNG), pas en réécrivant l'extrait.

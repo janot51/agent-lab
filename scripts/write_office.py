@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: write_office.py  v2.0.1
+agent-lab :: write_office.py  v2.2.2
 
 Production de livrables. Seul point d'ecriture de format binaire de toute la
 chaine : un agent n'ecrit jamais lui-meme un .docx, il appelle ceci.
@@ -15,6 +15,10 @@ et numerotees, tableaux a barres verticales, blocs de code encadres, citations,
 regles horizontales, images `![alt](chemin)`, et en ligne **gras**, *italique*,
 `code`, [lien](url). Un `![…](sources/…)` dans output/*.md est resolu depuis la
 racine de l'affaire (CWD), pas seulement depuis le dossier du .md.
+Les fragments LaTeX simples (`$\\rightarrow$`, `$120\\ \\Omega$`) sont aplatis en
+Unicode (→, 120 Ω) hors blocs de code. Les formules display (`$$…$$`, `\\[…\\]`)
+et les inline avec layout (`\\frac`, `\\sum`, …) sont rasterisees via matplotlib
+mathtext (backend Agg, jamais usetex) en PNG embarques, sans ecrire de fichier.
 Les commentaires d'ancrage `<!-- page:12 method:native -->` produits par
 extract.py sont reconnus et convertis en marque de provenance discrete, ou
 supprimes avec --strip-anchors.
@@ -56,6 +60,7 @@ import html as _html
 import io
 import json
 import logging
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -63,7 +68,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 TOOL = "agent-lab/write_office.py"
-VERSION = "2.0.1"
+VERSION = "2.2.2"
 
 log = logging.getLogger("write_office")
 
@@ -76,6 +81,166 @@ INLINE_RE = re.compile(
 )
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"}
 MAX_IMAGE_INCHES = 6.2
+MATH_DPI = 200
+MATH_SRC_PREFIX = "agent-lab-math:"
+MATH_INLINE_RE = re.compile(r"@@MATH:(\d+)@@")
+LAYOUT_MATH_RE = re.compile(
+    r"\\(frac|dfrac|tfrac|cfrac|sum|prod|int|iint|iiint|oint|sqrt|overline|binom)\b"
+    r"|\\begin\s*\{"
+)
+_MATH_ENVS = (
+    "pmatrix",
+    "bmatrix",
+    "vmatrix",
+    "matrix",
+    "aligned",
+    "align*",
+    "align",
+    "cases",
+)
+_MATH_ENV_RE = re.compile(
+    r"\\begin\{("
+    + "|".join(re.escape(name) for name in _MATH_ENVS)
+    + r")\}(.*?)\\end\{\1\}",
+    re.DOTALL,
+)
+_MATH_DELIMS = {
+    "pmatrix": ("(", ")"),
+    "bmatrix": ("[", "]"),
+    "vmatrix": ("|", "|"),
+    "matrix": ("", ""),
+    "aligned": ("", ""),
+    "align": ("", ""),
+    "align*": ("", ""),
+    "cases": ("{", ""),
+}
+FENCE_RE = re.compile(r"(```.*?```|~~~.*?~~~)", re.DOTALL)
+INLINE_CODE_RE = re.compile(r"(`[^`\n]+`)")
+MATH_SPAN_RE = re.compile(
+    r"\$\$(.+?)\$\$|\\\[(.+?)\\\]|\\\((.+?)\\\)|(?<!\$)\$(?!\$)(.+?)(?<!\$)\$(?!\$)",
+    re.DOTALL,
+)
+WRAP_CMDS = (
+    "operatorname",
+    "mathrm",
+    "mathbf",
+    "mathit",
+    "mathsf",
+    "textrm",
+    "textbf",
+    "textit",
+    "textup",
+    "text",
+    "mbox",
+)
+LATEX_MACROS = {
+    "rightarrow": "→",
+    "to": "→",
+    "leftarrow": "←",
+    "leftrightarrow": "↔",
+    "Rightarrow": "⇒",
+    "Leftarrow": "⇐",
+    "Leftrightarrow": "⇔",
+    "uparrow": "↑",
+    "downarrow": "↓",
+    "mapsto": "↦",
+    "Omega": "Ω",
+    "omega": "ω",
+    "ohm": "Ω",
+    "mu": "μ",
+    "micro": "µ",
+    "alpha": "α",
+    "beta": "β",
+    "gamma": "γ",
+    "delta": "δ",
+    "epsilon": "ε",
+    "varepsilon": "ε",
+    "zeta": "ζ",
+    "eta": "η",
+    "theta": "θ",
+    "vartheta": "ϑ",
+    "iota": "ι",
+    "kappa": "κ",
+    "lambda": "λ",
+    "nu": "ν",
+    "xi": "ξ",
+    "pi": "π",
+    "varpi": "ϖ",
+    "rho": "ρ",
+    "sigma": "σ",
+    "tau": "τ",
+    "upsilon": "υ",
+    "phi": "φ",
+    "varphi": "φ",
+    "chi": "χ",
+    "psi": "ψ",
+    "Gamma": "Γ",
+    "Delta": "Δ",
+    "Theta": "Θ",
+    "Lambda": "Λ",
+    "Xi": "Ξ",
+    "Pi": "Π",
+    "Sigma": "Σ",
+    "Phi": "Φ",
+    "Psi": "Ψ",
+    "ell": "ℓ",
+    "hbar": "ℏ",
+    "partial": "∂",
+    "nabla": "∇",
+    "infty": "∞",
+    "pm": "±",
+    "mp": "∓",
+    "times": "×",
+    "cdot": "·",
+    "bullet": "•",
+    "circ": "°",
+    "degree": "°",
+    "deg": "°",
+    "ldots": "…",
+    "cdots": "⋯",
+    "leq": "≤",
+    "le": "≤",
+    "geq": "≥",
+    "ge": "≥",
+    "neq": "≠",
+    "ne": "≠",
+    "approx": "≈",
+    "sim": "∼",
+    "simeq": "≃",
+    "equiv": "≡",
+    "propto": "∝",
+    "forall": "∀",
+    "exists": "∃",
+    "in": "∈",
+    "notin": "∉",
+    "subset": "⊂",
+    "cap": "∩",
+    "cup": "∪",
+    "oplus": "⊕",
+    "otimes": "⊗",
+    "perp": "⊥",
+    "parallel": "∥",
+    "angle": "∠",
+    "sum": "∑",
+    "prod": "∏",
+    "int": "∫",
+    "sqrt": "√",
+}
+_MACRO_NAMES = sorted(LATEX_MACROS, key=len, reverse=True)
+MACRO_RE = re.compile(
+    r"\\(" + "|".join(re.escape(n) for n in _MACRO_NAMES) + r")(?![A-Za-z])\*?"
+)
+WRAP_RE = re.compile(
+    r"\\(" + "|".join(sorted(WRAP_CMDS, key=len, reverse=True)) + r")\s*\{([^{}]*)\}"
+)
+FRAC_RE = re.compile(r"\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
+SQRT_RE = re.compile(r"\\sqrt\s*(?:\[([^{}\]]*)\])?\s*\{([^{}]+)\}")
+SI_RE = re.compile(r"\\(?:SI|si)\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
+SPACE_CMDS_RE = re.compile(r"\\[,;:!]|\\ |\\quad|\\qquad|~")
+SUP_TRANS = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
+SUB_TRANS = str.maketrans(
+    "0123456789+-=()aeoxhklmnpst", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ"
+)
 
 
 def setup_logging(verbose: bool) -> None:
@@ -99,6 +264,405 @@ class InvalidInput(RuntimeError):
     pass
 
 
+def _script_chars(body: str, table: dict[int, int]) -> str | None:
+    if body.startswith("{") and body.endswith("}") and len(body) >= 2:
+        body = body[1:-1]
+    mapped: list[str] = []
+    for char in body:
+        if char in " \t":
+            continue
+        code = ord(char)
+        if code not in table:
+            return None
+        mapped.append(chr(table[code]))
+    return "".join(mapped) if mapped else None
+
+
+def decode_tex(inner: str) -> str:
+    """Aplatit un fragment TeX en Unicode. Inconnu : on laisse le texte lisible."""
+    text = inner.strip()
+    text = re.sub(r"\\(left|right)(?![A-Za-z])\s*", "", text)
+    text = re.sub(r"\\begin\{[^{}]+\}", "", text)
+    text = re.sub(r"\\end\{[^{}]+\}", "", text)
+    text = text.replace("\\\\", " ").replace("&", " ")
+    for _ in range(4):
+        updated = WRAP_RE.sub(r"\2", text)
+        updated = SI_RE.sub(r"\1 \2", updated)
+        updated = FRAC_RE.sub(r"\1/\2", updated)
+        updated = SQRT_RE.sub(r"√\2", updated)
+        if updated == text:
+            break
+        text = updated
+    text = MACRO_RE.sub(lambda match: LATEX_MACROS[match.group(1)], text)
+    text = SPACE_CMDS_RE.sub(" ", text)
+
+    def repl_sup(match: re.Match[str]) -> str:
+        body = match.group(1) or match.group(2)
+        mapped = _script_chars(body, SUP_TRANS)
+        return mapped if mapped is not None else f"^{body}"
+
+    def repl_sub(match: re.Match[str]) -> str:
+        body = match.group(1) or match.group(2)
+        mapped = _script_chars(body, SUB_TRANS)
+        return mapped if mapped is not None else f"_{body}"
+
+    text = re.sub(r"\^\{([^{}]+)\}|\^([A-Za-z0-9+\-])", repl_sup, text)
+    text = re.sub(r"_\{([^{}]+)\}|_([A-Za-z0-9+\-])", repl_sub, text)
+    text = re.sub(r"\{([^{}]+)\}", r"\1", text)
+    text = text.replace("\\{", "{").replace("\\}", "}")
+    text = re.sub(r" {2,}", " ", text)
+    return text.strip()
+
+
+def _unescape_tex_chunk(text: str) -> str:
+    def repl_math(match: re.Match[str]) -> str:
+        inner = next(g for g in match.groups() if g is not None)
+        return decode_tex(inner)
+
+    text = MATH_SPAN_RE.sub(repl_math, text)
+    text = MACRO_RE.sub(lambda match: LATEX_MACROS[match.group(1)], text)
+    text = SPACE_CMDS_RE.sub(" ", text)
+    return text
+
+
+def unescape_latex_markdown(text: str) -> str:
+    """Remplace le LaTeX inline par de l'Unicode, hors fences et `code`."""
+    pieces: list[str] = []
+    for index, fence in enumerate(FENCE_RE.split(text)):
+        if index % 2 == 1:
+            pieces.append(fence)
+            continue
+        inner: list[str] = []
+        for j, chunk in enumerate(INLINE_CODE_RE.split(fence)):
+            inner.append(chunk if j % 2 == 1 else _unescape_tex_chunk(chunk))
+        pieces.append("".join(inner))
+    return "".join(pieces)
+
+
+# --------------------------------------------------------------------------- #
+# Formules display : matplotlib mathtext -> PNG en memoire (jamais usetex)
+# --------------------------------------------------------------------------- #
+_MPL_READY = False
+
+
+def _ensure_mathtext() -> None:
+    global _MPL_READY
+    if _MPL_READY:
+        return
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    try:
+        import matplotlib as mpl
+    except ImportError as exc:
+        raise MissingDependency(f"matplotlib absent : {exc}") from exc
+    mpl.use("Agg")
+    mpl.rcParams["mathtext.fontset"] = "stix"
+    mpl.rcParams["mathtext.default"] = "it"
+    _MPL_READY = True
+
+
+def png_width_inches(data: bytes, max_inches: float = MAX_IMAGE_INCHES) -> float:
+    width = 200
+    if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n":
+        width = int.from_bytes(data[16:20], "big")
+    return min(max(width / float(MATH_DPI), 0.35), max_inches)
+
+
+def png_box_pt(data: bytes, max_inches: float = MAX_IMAGE_INCHES) -> tuple[float, float]:
+    """Taille CSS en points : meme metrique que Word (pixels / MATH_DPI)."""
+    w_px, h_px = _png_size(data)
+    w_in = png_width_inches(data, max_inches)
+    aspect = (h_px / w_px) if w_px else 1.0
+    return w_in * 72.0, w_in * aspect * 72.0
+
+
+def normalize_tex(tex: str) -> str:
+    """mathtext refuse les retours a la ligne et ignore \\cfrac / AMS."""
+    text = tex.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[ \t]*\n[ \t]*", " ", text)
+    text = re.sub(r" {2,}", " ", text).strip()
+    text = re.sub(r"\\cfrac\b", r"\\frac", text)
+    return text
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    return 1, 1
+
+
+def _open_rgba(data: bytes):
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(data))
+    if image.mode != "RGBA":
+        image = image.convert("RGBA")
+    return image
+
+
+def _png_bytes(image) -> bytes:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _hstack_pngs(blobs: list[bytes], gap_px: int = 8) -> bytes:
+    from PIL import Image
+
+    images = [_open_rgba(blob) for blob in blobs if blob]
+    if not images:
+        raise ValueError("aucune image a assembler")
+    if len(images) == 1:
+        return _png_bytes(images[0])
+    height = max(im.height for im in images)
+    width = sum(im.width for im in images) + gap_px * (len(images) - 1)
+    canvas = Image.new("RGBA", (width, height), (255, 255, 255, 0))
+    x = 0
+    for im in images:
+        canvas.paste(im, (x, (height - im.height) // 2), im)
+        x += im.width + gap_px
+    return _png_bytes(canvas)
+
+
+def _grid_pngs(rows: list[list[bytes]], col_gap: int = 10, row_gap: int = 4) -> bytes:
+    from PIL import Image
+
+    if not rows:
+        raise ValueError("matrice vide")
+    width_cols = max(len(row) for row in rows)
+    padded = [list(row) + [b""] * (width_cols - len(row)) for row in rows]
+    opened: list[list] = []
+    col_w = [0] * width_cols
+    row_h = [0] * len(padded)
+    for r, row in enumerate(padded):
+        opened_row = []
+        for c, blob in enumerate(row):
+            im = _open_rgba(blob) if blob else Image.new("RGBA", (1, 1), (255, 255, 255, 0))
+            opened_row.append(im)
+            col_w[c] = max(col_w[c], im.width)
+            row_h[r] = max(row_h[r], im.height)
+        opened.append(opened_row)
+    width = sum(col_w) + col_gap * max(width_cols - 1, 0)
+    height = sum(row_h) + row_gap * max(len(opened) - 1, 0)
+    canvas = Image.new("RGBA", (max(width, 1), max(height, 1)), (255, 255, 255, 0))
+    y = 0
+    for r, row in enumerate(opened):
+        x = 0
+        for c, im in enumerate(row):
+            canvas.paste(
+                im,
+                (x + (col_w[c] - im.width) // 2, y + (row_h[r] - im.height) // 2),
+                im,
+            )
+            x += col_w[c] + col_gap
+        y += row_h[r] + row_gap
+    return _png_bytes(canvas)
+
+
+def _delimiter_png(char: str, height_px: int) -> bytes:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    h_in = max(height_px / float(MATH_DPI), 0.28)
+    w_in = max(h_in * 0.22, 0.10)
+    fig = Figure(figsize=(w_in, h_in), dpi=MATH_DPI)
+    FigureCanvasAgg(fig)
+    fig.patch.set_facecolor("white")
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+    ax.text(
+        0.5,
+        0.5,
+        char,
+        fontsize=max(10, h_in * 72 * 0.88),
+        ha="center",
+        va="center",
+        color="black",
+    )
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=MATH_DPI, facecolor="white")
+    return buf.getvalue()
+
+
+def _split_tex_rows(body: str) -> list[str]:
+    parts = re.split(r"\\\\", body)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _math_to_png(body: str, *, display: bool) -> bytes:
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.mathtext import math_to_image
+
+    chunk = body.strip()
+    chunk = re.sub(r"\\right\.", "", chunk).strip()
+    if not chunk:
+        raise ValueError("fragment TeX vide")
+    math = rf"${chunk}$"
+    buf = io.BytesIO()
+    prop = FontProperties(size=14 if display else 11)
+    math_to_image(math, buf, dpi=MATH_DPI, format="png", prop=prop)
+    data = buf.getvalue()
+    if len(data) < 32:
+        raise ValueError("PNG mathtext vide")
+    return data
+
+
+def _strip_unmatched_delims(chunk: str) -> str:
+    """Ote \\left / \\right orphelins qui entouraient un environnement deja extrait."""
+    chunk = chunk.strip(" ,")
+    chunk = re.sub(r"\\left\s*\\?\{", "", chunk)
+    chunk = re.sub(r"\\right\s*\\?\.?", "", chunk)
+    chunk = re.sub(r"\\left\s*", "", chunk)
+    chunk = re.sub(r"\\right\s*", "", chunk)
+    return chunk.strip(" ,")
+
+
+def _render_env_png(
+    env: str,
+    body: str,
+    *,
+    display: bool,
+    left: str | None = None,
+    right: str | None = None,
+) -> bytes:
+    rows = _split_tex_rows(body)
+    cells = [re.split(r"&", row) for row in rows]
+    png_rows: list[list[bytes]] = []
+    for row in cells:
+        png_rows.append(
+            [_math_to_png(cell.strip() or r"\;", display=False) for cell in row]
+        )
+    grid = _grid_pngs(png_rows)
+    default_l, default_r = _MATH_DELIMS.get(env, ("", ""))
+    if left is None:
+        left = default_l
+    if right is None:
+        right = default_r
+    _, height = _png_size(grid)
+    parts: list[bytes] = []
+    if left:
+        parts.append(_delimiter_png(left, height))
+    parts.append(grid)
+    if right:
+        parts.append(_delimiter_png(right, height))
+    return _hstack_pngs(parts)
+
+
+def _render_tex_with_envs(body: str, *, display: bool) -> bytes:
+    parts: list[bytes] = []
+    pos = 0
+    for match in _MATH_ENV_RE.finditer(body):
+        raw_chunk = body[pos : match.start()]
+        brace = bool(re.search(r"\\left\s*\\?\{", raw_chunk))
+        chunk = _strip_unmatched_delims(raw_chunk)
+        if chunk:
+            parts.append(_math_to_png(chunk, display=display))
+        left = "{" if brace and match.group(1) in {"aligned", "align", "align*"} else None
+        parts.append(
+            _render_env_png(
+                match.group(1), match.group(2), display=display, left=left
+            )
+        )
+        pos = match.end()
+    if pos < len(body):
+        chunk = _strip_unmatched_delims(body[pos:])
+        if chunk:
+            parts.append(_math_to_png(chunk, display=display))
+    if not parts:
+        raise ValueError("environnement mathématique vide")
+    return _hstack_pngs(parts)
+
+
+def render_mathtext_png(tex: str, *, display: bool) -> bytes:
+    """Compose un fragment TeX. Leve ValueError si mathtext refuse la formule."""
+    _ensure_mathtext()
+    body = normalize_tex(tex)
+    if _MATH_ENV_RE.search(body):
+        return _render_tex_with_envs(body, display=display)
+    return _math_to_png(body, display=display)
+
+
+def try_render_math(tex: str, display: bool) -> bytes | None:
+    try:
+        return render_mathtext_png(tex, display=display)
+    except MissingDependency:
+        raise
+    except Exception as exc:
+        log.warning("formule non composee : %s (%s)", tex.replace("\n", " ")[:80], exc)
+        return None
+
+
+def needs_layout_math(tex: str) -> bool:
+    return bool(LAYOUT_MATH_RE.search(tex))
+
+
+def materialize_math(text: str) -> tuple[str, list[bytes]]:
+    """Rasterise $$ / \\[ \\] et les $…$ avec layout. Le .md source n'est pas reecrit."""
+    store: list[bytes] = []
+
+    def repl(match: re.Match[str]) -> str:
+        display = match.group(1) is not None or match.group(2) is not None
+        inner = next(g for g in match.groups() if g is not None)
+        if not display and not needs_layout_math(inner):
+            return match.group(0)
+        png = try_render_math(inner, display)
+        if png is None:
+            return decode_tex(inner)
+        idx = len(store)
+        store.append(png)
+        if display:
+            return f"\n\n![]({MATH_SRC_PREFIX}{idx})\n\n"
+        return f"@@MATH:{idx}@@"
+
+    pieces: list[str] = []
+    for index, fence in enumerate(FENCE_RE.split(text)):
+        if index % 2 == 1:
+            pieces.append(fence)
+            continue
+        inner: list[str] = []
+        for j, chunk in enumerate(INLINE_CODE_RE.split(fence)):
+            inner.append(chunk if j % 2 == 1 else MATH_SPAN_RE.sub(repl, chunk))
+        pieces.append("".join(inner))
+    return "".join(pieces), store
+
+
+def bind_math_images(blocks: list[Block], store: list[bytes]) -> None:
+    for block in blocks:
+        if block.kind != "image" or not block.src.startswith(MATH_SRC_PREFIX):
+            continue
+        try:
+            idx = int(block.src.split(":", 1)[1])
+        except ValueError:
+            continue
+        if 0 <= idx < len(store):
+            block.image_bytes = store[idx]
+            block.text = ""
+
+
+def collect_math_indices(blocks: list[Block]) -> set[int]:
+    found: set[int] = set()
+
+    def scan(value: str) -> None:
+        for match in MATH_INLINE_RE.finditer(value or ""):
+            found.add(int(match.group(1)))
+
+    for block in blocks:
+        scan(block.text)
+        scan(block.src)
+        if block.src.startswith(MATH_SRC_PREFIX):
+            try:
+                found.add(int(block.src.split(":", 1)[1]))
+            except ValueError:
+                pass
+        for item in block.items or []:
+            scan(item)
+        for row in block.rows or []:
+            for cell in row:
+                scan(cell)
+    return found
+
+
 # --------------------------------------------------------------------------- #
 # Analyse du Markdown : une seule fois, pour les trois sorties
 # --------------------------------------------------------------------------- #
@@ -111,6 +675,7 @@ class Block:
     rows: list[list[str]] | None = None
     language: str = ""
     src: str = ""
+    image_bytes: bytes | None = None
 
 
 def parse_markdown(text: str, strip_anchors: bool) -> list[Block]:
@@ -322,7 +887,7 @@ def image_width_inches(path: Path, max_inches: float = MAX_IMAGE_INCHES) -> floa
 # --------------------------------------------------------------------------- #
 # Markdown -> DOCX
 # --------------------------------------------------------------------------- #
-def add_runs(paragraph, text: str) -> None:
+def _add_styled_runs(paragraph, text: str) -> None:
     for style, chunk in inline_tokens(text):
         run = paragraph.add_run(chunk)
         if style == "b":
@@ -331,6 +896,31 @@ def add_runs(paragraph, text: str) -> None:
             run.italic = True
         elif style == "code":
             run.font.name = "Consolas"
+
+
+def add_runs(paragraph, text: str, math_store: list[bytes] | None = None) -> None:
+    parts = MATH_INLINE_RE.split(text)
+    if len(parts) == 1:
+        _add_styled_runs(paragraph, text)
+        return
+    from docx.shared import Inches
+
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            idx = int(part)
+            if math_store is None or not (0 <= idx < len(math_store)):
+                paragraph.add_run("[formule]")
+                continue
+            data = math_store[idx]
+            try:
+                paragraph.add_run().add_picture(
+                    io.BytesIO(data), width=Inches(png_width_inches(data))
+                )
+            except Exception as exc:
+                log.warning("formule inline non inseree : %s", exc)
+                paragraph.add_run("[formule]")
+        elif part:
+            _add_styled_runs(paragraph, part)
 
 
 def style_or_none(document, *names: str):
@@ -348,6 +938,7 @@ def write_docx(
     reference: Path | None,
     md_path: Path | None = None,
     cwd: Path | None = None,
+    math_store: list[bytes] | None = None,
 ) -> None:
     try:
         import docx
@@ -386,7 +977,7 @@ def write_docx(
         if block.kind == "heading":
             document.add_heading(block.text, level=min(block.level, 6))
         elif block.kind == "para":
-            add_runs(document.add_paragraph(), block.text)
+            add_runs(document.add_paragraph(), block.text, math_store)
         elif block.kind in ("list", "olist"):
             style = bullet_style if block.kind == "list" else number_style
             for item in block.items or []:
@@ -397,7 +988,7 @@ def write_docx(
                 )
                 if not style:
                     paragraph.add_run("- " if block.kind == "list" else "* ")
-                add_runs(paragraph, item)
+                add_runs(paragraph, item, math_store)
         elif block.kind == "table" and block.rows:
             rows = block.rows
             width = max(len(r) for r in rows)
@@ -409,7 +1000,11 @@ def write_docx(
                     cell = table.cell(r, c)
                     cell.text = ""
                     value = row[c] if c < len(row) else ""
-                    add_runs(cell.paragraphs[0], value.replace("\\|", "|"))
+                    add_runs(
+                        cell.paragraphs[0],
+                        value.replace("\\|", "|"),
+                        math_store,
+                    )
                     if r == 0:
                         for run in cell.paragraphs[0].runs:
                             run.bold = True
@@ -431,7 +1026,7 @@ def write_docx(
             )
             if not quote_style:
                 paragraph.paragraph_format.left_indent = Pt(24)
-            add_runs(paragraph, block.text)
+            add_runs(paragraph, block.text, math_store)
         elif block.kind == "anchor":
             paragraph = document.add_paragraph()
             run = paragraph.add_run(block.text)
@@ -439,20 +1034,34 @@ def write_docx(
             run.font.size = Pt(8)
             paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         elif block.kind == "image":
-            path = resolve_image(block.src, md_path, cwd)
-            if path is None:
-                log.warning("image introuvable : %s", block.src)
-                paragraph = document.add_paragraph()
-                run = paragraph.add_run(f"[image introuvable: {block.src}]")
-                run.italic = True
-            else:
+            if block.image_bytes:
                 try:
-                    document.add_picture(str(path), width=Inches(image_width_inches(path)))
+                    document.add_picture(
+                        io.BytesIO(block.image_bytes),
+                        width=Inches(png_width_inches(block.image_bytes)),
+                    )
                 except Exception as exc:
-                    log.warning("image non inseree %s : %s", path.name, exc)
+                    log.warning("formule non inseree : %s", exc)
                     paragraph = document.add_paragraph()
-                    run = paragraph.add_run(f"[image non inseree: {block.src}]")
+                    run = paragraph.add_run("[formule non inseree]")
                     run.italic = True
+            else:
+                path = resolve_image(block.src, md_path, cwd)
+                if path is None:
+                    log.warning("image introuvable : %s", block.src)
+                    paragraph = document.add_paragraph()
+                    run = paragraph.add_run(f"[image introuvable: {block.src}]")
+                    run.italic = True
+                else:
+                    try:
+                        document.add_picture(
+                            str(path), width=Inches(image_width_inches(path))
+                        )
+                    except Exception as exc:
+                        log.warning("image non inseree %s : %s", path.name, exc)
+                        paragraph = document.add_paragraph()
+                        run = paragraph.add_run(f"[image non inseree: {block.src}]")
+                        run.italic = True
             if block.text:
                 caption = document.add_paragraph()
                 run = caption.add_run(block.text)
@@ -471,6 +1080,13 @@ def write_docx(
 # --------------------------------------------------------------------------- #
 # Markdown -> HTML -> PDF, par l'API Story de PyMuPDF
 # --------------------------------------------------------------------------- #
+@dataclass
+class StoryImg:
+    name: str
+    width_pt: float = 0.0
+    height_pt: float = 0.0
+
+
 DEFAULT_CSS = """
 body { font-family: sans-serif; font-size: 10pt; line-height: 1.35; }
 h1 { font-size: 18pt; margin: 0 0 8pt 0; }
@@ -487,11 +1103,28 @@ blockquote { margin: 0 0 6pt 12pt; font-style: italic; color: #444444; }
 .anchor { font-size: 7.5pt; font-style: italic; color: #777777; text-align: right; }
 .caption { font-size: 9pt; font-style: italic; text-align: center; color: #444444; margin: 0 0 10pt 0; }
 img { max-width: 100%; height: auto; display: block; margin: 6pt auto; }
+img.math-display { display: block; margin: 4pt auto; max-width: 100%; }
+img.math-inline { display: inline; vertical-align: middle; margin: 0 1pt; }
 hr { border: 0; border-top: 0.5pt solid #999999; }
 """
 
 
-def inline_html(text: str) -> str:
+def _story_img_tag(img: StoryImg, alt: str, css: str) -> str:
+    class_attr = f' class="{css}"' if css else ""
+    alt_attr = _html.escape(alt)
+    src = _html.escape(img.name)
+    if img.width_pt > 0 and img.height_pt > 0:
+        width = max(1, int(round(img.width_pt)))
+        height = max(1, int(round(img.height_pt)))
+        # MuPDF Story : 1 px d'attribut = 1 pt. On passe donc la taille Word.
+        return (
+            f'<img{class_attr} src="{src}" alt="{alt_attr}" '
+            f'width="{width}" height="{height}"/>'
+        )
+    return f'<img{class_attr} src="{src}" alt="{alt_attr}"/>'
+
+
+def _styled_html(text: str) -> str:
     out = []
     for style, chunk in inline_tokens(text):
         escaped = _html.escape(chunk)
@@ -506,22 +1139,46 @@ def inline_html(text: str) -> str:
     return "".join(out)
 
 
+def inline_html(text: str, math_hrefs: dict[int, StoryImg] | None = None) -> str:
+    hrefs = math_hrefs or {}
+    parts = MATH_INLINE_RE.split(text)
+    if len(parts) == 1:
+        return _styled_html(text)
+    out: list[str] = []
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            img = hrefs.get(int(part))
+            if img:
+                out.append(_story_img_tag(img, "formule", "math-inline"))
+            else:
+                out.append("[formule]")
+        elif part:
+            out.append(_styled_html(part))
+    return "".join(out)
+
+
 def blocks_to_html(
-    blocks: list[Block], title: str, image_hrefs: dict[int, str] | None = None
+    blocks: list[Block],
+    title: str,
+    image_hrefs: dict[int, StoryImg] | None = None,
+    math_hrefs: dict[int, StoryImg] | None = None,
 ) -> str:
     parts: list[str] = []
     hrefs = image_hrefs or {}
+    maths = math_hrefs or {}
     if title:
         parts.append(f"<h1>{_html.escape(title)}</h1>")
     for index, block in enumerate(blocks):
         if block.kind == "heading":
             tag = f"h{min(block.level, 6)}"
-            parts.append(f"<{tag}>{inline_html(block.text)}</{tag}>")
+            parts.append(f"<{tag}>{inline_html(block.text, maths)}</{tag}>")
         elif block.kind == "para":
-            parts.append(f"<p>{inline_html(block.text)}</p>")
+            parts.append(f"<p>{inline_html(block.text, maths)}</p>")
         elif block.kind in ("list", "olist"):
             tag = "ul" if block.kind == "list" else "ol"
-            items = "".join(f"<li>{inline_html(i)}</li>" for i in block.items or [])
+            items = "".join(
+                f"<li>{inline_html(i, maths)}</li>" for i in block.items or []
+            )
             parts.append(f"<{tag}>{items}</{tag}>")
         elif block.kind == "table" and block.rows:
             rows = block.rows
@@ -530,7 +1187,7 @@ def blocks_to_html(
             def cells(row: list[str], tag: str) -> str:
                 padded = list(row) + [""] * (width - len(row))
                 return "".join(
-                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'))}</{tag}>"
+                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths)}</{tag}>"
                     for c in padded
                 )
 
@@ -540,16 +1197,17 @@ def blocks_to_html(
         elif block.kind == "code":
             parts.append(f"<pre>{_html.escape(block.text)}</pre>")
         elif block.kind == "quote":
-            parts.append(f"<blockquote>{inline_html(block.text)}</blockquote>")
+            parts.append(f"<blockquote>{inline_html(block.text, maths)}</blockquote>")
         elif block.kind == "anchor":
             parts.append(f"<p class='anchor'>{_html.escape(block.text)}</p>")
         elif block.kind == "image":
-            alt = _html.escape(block.text or "")
-            href = hrefs.get(index)
-            if href:
-                parts.append(f'<p><img src="{_html.escape(href)}" alt="{alt}"/></p>')
+            alt = block.text or "formule"
+            img = hrefs.get(index)
+            css = "math-display" if block.image_bytes else ""
+            if img:
+                parts.append(f"<p>{_story_img_tag(img, alt, css)}</p>")
                 if block.text:
-                    parts.append(f'<p class="caption">{alt}</p>')
+                    parts.append(f'<p class="caption">{_html.escape(alt)}</p>')
             else:
                 parts.append(
                     f"<p><i>[image introuvable: {_html.escape(block.src)}]</i></p>"
@@ -566,6 +1224,7 @@ def write_pdf(
     css: str | None,
     md_path: Path | None = None,
     cwd: Path | None = None,
+    math_store: list[bytes] | None = None,
 ) -> None:
     try:
         import pymupdf
@@ -574,10 +1233,38 @@ def write_pdf(
 
     cwd = cwd or Path.cwd()
     archive = pymupdf.Archive()
-    hrefs: dict[int, str] = {}
+    hrefs: dict[int, StoryImg] = {}
+    math_hrefs: dict[int, StoryImg] = {}
     embedded = 0
+    store = math_store or []
+
+    def story_img(name: str, data: bytes) -> StoryImg:
+        width_pt, height_pt = png_box_pt(data)
+        return StoryImg(name, width_pt, height_pt)
+
+    for idx in sorted(collect_math_indices(blocks)):
+        if not (0 <= idx < len(store)):
+            continue
+        embedded += 1
+        name = f"math{idx}.png"
+        archive.add(store[idx], name)
+        math_hrefs[idx] = story_img(name, store[idx])
     for index, block in enumerate(blocks):
         if block.kind != "image":
+            continue
+        if block.image_bytes:
+            if block.src.startswith(MATH_SRC_PREFIX):
+                try:
+                    math_idx = int(block.src.split(":", 1)[1])
+                except ValueError:
+                    math_idx = -1
+                if math_idx in math_hrefs:
+                    hrefs[index] = math_hrefs[math_idx]
+                    continue
+            embedded += 1
+            name = f"img{embedded}.png"
+            archive.add(block.image_bytes, name)
+            hrefs[index] = story_img(name, block.image_bytes)
             continue
         path = resolve_image(block.src, md_path, cwd)
         if path is None:
@@ -586,10 +1273,11 @@ def write_pdf(
         embedded += 1
         suffix = path.suffix.lower() if path.suffix.lower() in IMAGE_EXT else ".png"
         name = f"img{embedded}{suffix}"
-        archive.add(path.read_bytes(), name)
-        hrefs[index] = name
+        data = path.read_bytes()
+        archive.add(data, name)
+        hrefs[index] = StoryImg(name)
 
-    html = blocks_to_html(blocks, title, hrefs)
+    html = blocks_to_html(blocks, title, hrefs, math_hrefs)
     story_kw: dict[str, Any] = {"html": html, "user_css": css or DEFAULT_CSS}
     if embedded:
         story_kw["archive"] = archive
@@ -814,8 +1502,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if opts.format in ("docx", "pdf"):
-            text = read_utf8(source)
+            raw = read_utf8(source)
+            text, math_store = materialize_math(raw)
+            text = unescape_latex_markdown(text)
             blocks = parse_markdown(text, strip_anchors=opts.strip_anchors)
+            bind_math_images(blocks, math_store)
             if not blocks:
                 log.error("aucun contenu exploitable dans %s", source)
                 return 5
@@ -831,11 +1522,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             if opts.format == "docx":
                 reference = Path(opts.reference) if opts.reference else None
                 write_docx(
-                    blocks, target, opts.title, reference, source, Path.cwd()
+                    blocks,
+                    target,
+                    opts.title,
+                    reference,
+                    source,
+                    Path.cwd(),
+                    math_store,
                 )
             else:
                 css = Path(opts.css).read_text(encoding="utf-8") if opts.css else None
-                write_pdf(blocks, target, opts.title, css, source, Path.cwd())
+                write_pdf(
+                    blocks,
+                    target,
+                    opts.title,
+                    css,
+                    source,
+                    Path.cwd(),
+                    math_store,
+                )
         else:
             sheets = load_table_input(source, opts.sheet)
             write_xlsx(sheets, target)

@@ -8,8 +8,9 @@ description: >-
   dans ces fichiers", or refers to any .pdf .docx .xlsx .xls .pptx .csv file.
   Also use when a read_file call on a document returned binary noise or was
   denied. Also use when the user says "rends la page 4", "schéma page 12",
-  "vision sur cette page", "convertis les pages 3 et 4", or needs a full PDF
-  page as PNG because the extract Markdown cannot show a figure. NEVER write
+  "vision sur cette page", "convertis les pages 3 et 4", "analyse la figure 2",
+  or needs a full PDF page as PNG because the extract Markdown cannot show a
+  figure. A figure number is NOT a PDF page number. NEVER write
   your own parser with pymupdf, fitz, pdfplumber, python-docx, openpyxl,
   python-pptx, markitdown or pandas.read_excel.
 ---
@@ -29,14 +30,21 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
    `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
    `$AGENT_LAB_HOME` est une variable d'environnement. Ne code jamais un chemin en dur.
 3. **Page entière pour vision** — seulement si le Markdown d'extrait ne suffit
-   pas (schéma, figure) **et** que l'utilisateur a cité des numéros de page :
-   `doc_render_pages(file="sources/nom.pdf", pages="4")`. `pages` est
-   obligatoire. Si aucun numéro n'est dans le prompt : STOP et demande. Jamais
-   `all`, jamais `*`, jamais un PDF entier, jamais tout `sources/`. Le PNG va
-   dans `extracts/nom.pdf.p4.png`. `plan` insère `extracts/…` dans `NOTES.md`
+   pas (schéma, figure). Deux arguments, à ne pas confondre :
+   - **page PDF** citée (« page 4 », « p.12 ») →
+     `doc_render_pages(file="sources/nom.pdf", pages="4")`. `pages` est un
+     index de feuille, jamais un numéro de figure.
+   - **figure / tableau / schéma / diagramme / graphique** sans numéro de page (« figure 2 »,
+     « fig. 2 », « tableau 3 », « schéma 1 », « diagramme 4 », « graphique 5 ») →
+     `doc_render_pages(file="sources/nom.pdf", figure="2")` ou
+     `figure="tableau 3"`. Interdit : `pages="2"`. Le tool localise la légende
+     dans l'extrait ou le PDF, puis rasterise **cette** feuille.
+   Si ni page ni figure n'est nommée : STOP et demande. Jamais `all`, jamais
+   `*`, jamais un PDF entier, jamais tout `sources/`. Le PNG va dans
+   `extracts/nom.pdf.pN.png`. `plan` insère `extracts/…` dans `NOTES.md`
    et `../extracts/…` dans `output/*.md` / `analysis/*.md`.
    Tu ne réécris **pas** `extracts/*.pdf.md`. Repli CLI :
-   `python "$AGENT_LAB_HOME/scripts/render_pages.py" --file sources/nom.pdf --pages 4 --root .`
+   `python "$AGENT_LAB_HOME/scripts/render_pages.py" --file sources/nom.pdf --figure 2 --root .`
 4. Il n'y a pas d'étape 4. Applique le contrat d'échec.
 
 ## Lire le résultat, pas le binaire

@@ -936,6 +936,47 @@ def extract_one(
     return res
 
 
+def _fs_name_key(name: str) -> str:
+    """Cle de comparaison de nom de fichier : NFC, et casse ignoree sous NTFS."""
+    key = unicodedata.normalize("NFC", name)
+    if os.name == "nt":
+        return key.casefold()
+    return key
+
+
+def existing_file(path: Path) -> Path | None:
+    """is_file() rate sur Windows si le chemin est NFC et le disque NFD, ou
+    l'inverse (U+00E9 vs U+0065+U+0301). glob d'un IDE et --file d'un agent
+    n'utilisent pas toujours la meme forme."""
+    if path.is_file():
+        return path.resolve()
+    parent = path.parent
+    if not parent.is_dir():
+        return None
+    wanted = _fs_name_key(path.name)
+    matches = [
+        child
+        for child in parent.iterdir()
+        if child.is_file() and _fs_name_key(child.name) == wanted
+    ]
+    if len(matches) == 1:
+        return matches[0].resolve()
+    return None
+
+
+def resolve_input_file(raw: str, root: Path, in_dir: Path) -> Path | None:
+    """Les modeles passent souvent le nom seul (measures.xlsx) au lieu de
+    sources/measures.xlsx. --file est documente relatif a --root ; on accepte
+    aussi un chemin relatif a --in s'il n'existe pas a la racine."""
+    candidate = Path(raw)
+    if candidate.is_absolute():
+        return existing_file(candidate)
+    found = existing_file(root / raw)
+    if found is not None:
+        return found
+    return existing_file(in_dir / raw)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="extract.py",
@@ -945,7 +986,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--in", dest="in_dir", default="sources", help="repertoire source")
     ap.add_argument("--out", dest="out_dir", default="extracts", help="repertoire cible")
     ap.add_argument("--root", default=".", help="racine de l'affaire")
-    ap.add_argument("--file", action="append", default=[], help="un seul fichier (repetable)")
+    ap.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        help="un fichier, relatif a --root (sources/a.pdf) ou nom seul dans --in",
+    )
     ap.add_argument("--force", action="store_true", help="reextraire meme si inchange")
     ap.add_argument(
         "--layout",
@@ -986,12 +1032,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if opts.file:
         files = []
         for raw in opts.file:
-            candidate = Path(raw)
-            candidate = candidate if candidate.is_absolute() else (root / raw)
-            if not candidate.is_file():
-                log.error("fichier absent : %s", candidate)
+            candidate = resolve_input_file(raw, root, in_dir)
+            if candidate is None:
+                tried = Path(raw) if Path(raw).is_absolute() else f"{root / raw} ou {in_dir / raw}"
+                log.error("fichier absent : %s", tried)
                 return 2
-            files.append(candidate.resolve())
+            files.append(candidate)
     else:
         files = iter_sources(in_dir)
 
@@ -1081,9 +1127,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 def emit(report: dict[str, Any], opts: argparse.Namespace) -> None:
     if not opts.json_report:
         return
-    text = json.dumps(report, ensure_ascii=False, indent=2)
+    text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if opts.json_report == "-":
-        print(text)
+        # Windows cp1252 stdout casse un nom comme Presentation_EP_BBM.pdf.
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
     else:
         Path(opts.json_report).write_text(text, encoding="utf-8")
 

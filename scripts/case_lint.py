@@ -277,7 +277,10 @@ def check_extracts(root: Path, report: Report) -> None:
 
 
 def check_stray_binaries(root: Path, report: Report) -> None:
-    binary = {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt"}
+    binary = {
+        ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt",
+        ".png", ".jpg", ".jpeg", ".webp", ".gif",
+    }
     for path in root.iterdir():
         if path.is_file() and path.suffix.lower() in binary:
             report.add(

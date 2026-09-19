@@ -126,9 +126,11 @@ la moins chère est `Copy-Item` vers un chemin inventé, puis un faux succès.
 Le défaut est `sources/images/` : un nom seul n'alourdit pas la racine de
 `sources/`.
 
-`doc_render_pages` est la neuvième : une page PDF trop large à capturer. Elle
-rasterise **uniquement** les pages nommées dans le prompt vers
+`doc_render_pages` est la neuvième : une page PDF trop large à capturer, ou une
+figure dont l'utilisateur n'a pas donné la feuille. Elle rasterise vers
 `extracts/<pdf>.pN.png`. Ce n'est pas un second ingest : `extracts/*.pdf.md`
-reste le produit de pymupdf4llm. `pages` est obligatoire ; `all` / `*` sont
-refusés. Après succès : `NOTES.md` reçoit `extracts/…`, `output/*.md` reçoit
-`../extracts/…`. La vision se fait dans le chat, pas en réécrivant l'extrait.
+reste le produit de pymupdf4llm. `pages` est un index de feuille PDF ; `figure`
+localise une légende dans l'extrait ou le PDF. « Figure 2 » n'est pas la page 2 :
+passer `figure='2'`, jamais `pages='2'`. `all` / `*` sont refusés. Après succès :
+`NOTES.md` reçoit `extracts/…`, `output/*.md` reçoit `../extracts/…`. La vision
+se fait dans le chat, pas en réécrivant l'extrait.

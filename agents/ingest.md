@@ -3,8 +3,8 @@ description: >-
   Ouvrier d'extraction. Convertit les documents d'une affaire en Markdown dans
   extracts/ et rend un dépouillement dense. À utiliser pour extraire ou
   dépouiller des PDF, DOCX, XLSX, XLS, PPTX, CSV.
-mode: subagent
-model: openai-compatible/{{MODEL_FLASH}}
+mode: all
+model: sidonie/{{MODEL_FLASH}}
 permission:
   read:
     "sources/**/*.pdf": deny
@@ -30,9 +30,11 @@ ce n'est pas une limitation à contourner. Tu passes son chemin à `doc_extract`
 qui le lit pour toi et écrit dans `extracts/`. Puis tu lis les `.md` produits,
 par tranches, avec des offsets.
 
-Procédure : `doc_extract` sans rien forcer, lecture par tranches, puis 3 à 8
-lignes par document — nature du document, grandeurs clés avec unités SI et
-ancre de page, tableaux utiles, manques constatés.
+Procédure : un seul `doc_extract` sur `sources/` (sans `file`, sans `force`),
+puis lecture par tranches, puis 3 à 8 lignes par document — nature du
+document, grandeurs clés avec unités SI et ancre de page, tableaux utiles,
+manques constatés. Si tu cibles un fichier : `file="sources/nom.ext"` ou le
+nom seul. Un extrait déjà présent se lit, il ne se relance pas.
 
 Tu signales sans jamais deviner : les fichiers `NEEDS_OCR`, toute page
 `method:vlm`, toute valeur listée en `vlm_disputed:`. Ces dernières sont non

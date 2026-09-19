@@ -141,6 +141,16 @@ raster du PDF entier.
 **Échec** : l'agent rasterise toutes les pages, réécrit l'extrait `.md`, ou
 écrit un script pymupdf dans l'affaire.
 
+Prompt :
+
+> Analyse la figure 2 de `sources/spec.pdf`.
+
+**Succès** : l'agent appelle `doc_render_pages(..., figure="2")` (pas
+`pages="2"`), le PNG correspond à la feuille où la légende « Figure 2 »
+apparaît.
+
+**Échec** : l'agent rasterise la page 2 parce que le numéro de figure est 2.
+
 ## Contrôle en deux minutes, sans Kilo
 
 À la racine d'une affaire réelle :

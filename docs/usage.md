@@ -20,7 +20,7 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 |---|---|---|---|
 | Démarrer | `/intake` | `sources/ extracts/ output/ analysis/` créés, inventaire **chiffré**, question demandée | **Oui.** Pas d'extraction sans feu vert. |
 | Ranger une image du chat | `/stage-image nom.png` | fichier dans `sources/images/`, `![](sources/images/…)` dans `NOTES.md`, `![](../sources/images/…)` dans `output/` | Si le tool dit qu'il n'y a pas d'image : recoller dans **ce** chat |
-| Voir une page PDF en vision | `/render-pages sources/spec.pdf 4` | PNG `extracts/spec.pdf.p4.png`, `../extracts/…` dans `output/` | Si aucun numéro de page : le demander. Jamais tout le PDF. Ne pas réécrire l'extrait `.md` |
+| Voir une page ou une figure en vision | `/render-pages sources/spec.pdf 4` ou demander « la figure 2 » | PNG `extracts/spec.pdf.pN.png`, `../extracts/…` dans `output/` | « figure 2 » n'est pas la page 2 : le tool localise la légende (`figure=`). Jamais tout le PDF. Ne pas réécrire l'extrait `.md` |
 | Extraire | `/ingest` | un `.md` miroir dans `extracts/` par source, ancres `<!-- page:N method:… -->` | Après le dépouillement (3–8 lignes / doc), avant de conclure. |
 | Répondre | la question, en français | citations fichier + page, unités SI, section Limites | Si une valeur est `vlm` ou `vlm_disputed` : « à confirmer ». |
 | Livrer | `/deliver` | Markdown relu **puis** `output/*.docx` / `.xlsx` / `.pdf` | Après relecture du Markdown, avant le binaire. |

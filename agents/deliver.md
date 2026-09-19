@@ -4,7 +4,7 @@ description: >-
   d'un Markdown validé. À utiliser pour sortir un Word, un Excel, un PV ou un
   rapport PDF.
 mode: all
-model: openai-compatible/{{MODEL_FLASH}}
+model: sidonie/{{MODEL_FLASH}}
 permission:
   read:
     "sources/**/*.pdf": deny
@@ -36,6 +36,12 @@ source. Une valeur non vérifiée qui entre sans marque dans un PV devient
 indistinguable d'une mesure : c'est le défaut le plus coûteux de la chaîne.
 
 Si le Markdown a déjà un titre de niveau 1, ne passe pas `title=`.
+
+Symboles : Unicode (`→`, `Ω`, `µ`, `°`, `±`) pour l'inline. Une équation
+empilée (`\frac`, `\sum` borné, `\sqrt` imbriqué) se rédige en `$$…$$` dans
+le Markdown ; `write_office` la rasterise. Jamais `\begin{align}`, jamais un
+PNG de formule écrit dans l'affaire, jamais matplotlib dans `analysis/`.
+L'aplatisseur Unicode rattrape encore `$120\ \Omega$` si le modèle en laisse.
 
 Les images `![alt](chemin)` sont embarquées. Dans `output/*.md`, le chemin
 est `../sources/images/…` ou `../extracts/…`. `doc_write_*` retrouve aussi un

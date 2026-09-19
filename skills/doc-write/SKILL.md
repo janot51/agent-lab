@@ -37,7 +37,12 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 Titres `#` à `######`, paragraphes, listes à puces et numérotées, tableaux à
 barres verticales, blocs de code encadrés, citations `>`, règles horizontales,
 images `![alt](chemin)`, et en ligne `**gras**`, `*italique*`, `` `code` ``,
-`[lien](url)`.
+`[lien](url)`. Symboles inline en Unicode (`→`, `Ω`, `µ`, `°`, `±`), pas
+`$\rightarrow$`. Une formule display (fraction, somme bornée) s'écrit en
+`$$…$$` et reste dans le `.md` : `doc_write_*` la rasterise, tu n'écris
+aucun PNG. Interdit : `\begin{align}`, `\begin{matrix}`, matplotlib ou un
+script de rendu dans l'affaire. Les fences `` ``` `` gardent le TeX brut.
+`doc_write_*` aplatit quand même les `$…$` simples à l'export.
 
 Dans `output/*.md`, un lien image se écrit `../sources/images/nom.png` ou
 `../extracts/fichier.pdf.p4.png` — jamais `sources/…` (le prévisualiseur
