@@ -102,7 +102,10 @@ citations `>`, règles `---`, images `![alt](chemin)`, gras / italique / `code` 
 racine de l'affaire. Les symboles LaTeX simples (`$\rightarrow$`, `$120\ \Omega$`)
 sont aplatis en Unicode à l'export, hors blocs de code. Les `$$…$$` (et les
 `$…$` qui contiennent `\frac`, `\sum`, `\sqrt`) sont rasterisés par matplotlib
-mathtext en PNG embarqués ; le `.md` n'est pas réécrit. Les ancres `<!-- page:N method:… -->` deviennent une marque
+mathtext en PNG embarqués ; le `.md` n'est pas réécrit. Les fences `mermaid`
+sont rasterisés de la même façon (Playwright + `mermaid.min.js` vendorié,
+Edge / Chrome / Chromium local). Un diagramme illisible reste du texte
+monospace, l'export continue. Les ancres `<!-- page:N method:… -->` deviennent une marque
 de provenance discrète, ou disparaissent avec `strip_anchors=true` (livrable
 externe).
 

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import sys
+import zlib
 from pathlib import Path
+from struct import pack
+
+import pytest
 
 from conftest import HOME, run_script
 
@@ -392,6 +396,119 @@ def test_pdf_math_uses_word_point_size(tmp_path: Path):
         assert abs(width - expected_w) < 12, f"{width:.1f} vs {expected_w:.1f} pt"
     finally:
         document.close()
+
+
+def _tiny_png() -> bytes:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return pack(">I", len(data)) + tag + data + pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + b"\xff\xff\xff" * 8 for _ in range(8))))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _with_mermaid_renderer(fn):
+    previous = wo._MERMAID_RENDERER
+    wo._MERMAID_RENDERER = fn
+    try:
+        yield
+    finally:
+        wo._MERMAID_RENDERER = previous
+
+
+MERMAID_MD = (
+    "# Note\n\n"
+    "```mermaid\n"
+    "flowchart LR\n"
+    "  A[Debut] --> B[Fin]\n"
+    "```\n"
+)
+
+
+def test_rasterize_skips_non_mermaid_fence():
+    blocks = wo.parse_markdown("```python\nprint(1)\n```\n", strip_anchors=True)
+    for _ in _with_mermaid_renderer(lambda src: (_ for _ in ()).throw(AssertionError(src))):
+        wo.rasterize_mermaid(blocks)
+    assert blocks[0].kind == "code"
+    assert blocks[0].language == "python"
+    assert "print(1)" in blocks[0].text
+
+
+def test_docx_and_pdf_embed_mocked_mermaid(tmp_path: Path):
+    import docx
+    import pymupdf
+
+    md = tmp_path / "note.md"
+    md.write_text(MERMAID_MD, encoding="utf-8")
+    png = _tiny_png()
+    blocks = wo.parse_markdown(md.read_text(encoding="utf-8"), strip_anchors=True)
+    for _ in _with_mermaid_renderer(lambda src: png):
+        wo.rasterize_mermaid(blocks)
+    assert any(b.kind == "image" and b.image_bytes == png for b in blocks)
+    docx_out = tmp_path / "note.docx"
+    pdf_out = tmp_path / "note.pdf"
+    wo.write_docx(blocks, docx_out, "", None, md, tmp_path, [])
+    wo.write_pdf(blocks, pdf_out, "", None, md, tmp_path, [])
+    texts = "\n".join(p.text for p in docx.Document(str(docx_out)).paragraphs)
+    assert "flowchart" not in texts
+    assert docx.Document(str(docx_out)).inline_shapes
+    document = pymupdf.open(str(pdf_out))
+    try:
+        images = [img for page in document for img in page.get_images()]
+        pdf_text = "\n".join(page.get_text() for page in document)
+    finally:
+        document.close()
+    assert images, "aucune image mermaid dans le PDF"
+    assert "flowchart" not in pdf_text
+
+
+def test_mermaid_renderer_failure_keeps_fence(tmp_path: Path):
+    import docx
+
+    md = tmp_path / "note.md"
+    md.write_text(MERMAID_MD, encoding="utf-8")
+    blocks = wo.parse_markdown(md.read_text(encoding="utf-8"), strip_anchors=True)
+
+    def boom(_src: str) -> bytes | None:
+        raise RuntimeError("rendu mermaid casse")
+
+    for _ in _with_mermaid_renderer(boom):
+        wo.rasterize_mermaid(blocks)
+    assert any(b.kind == "code" and "flowchart" in b.text for b in blocks)
+    out = tmp_path / "note.docx"
+    wo.write_docx(blocks, out, "", None, md, tmp_path, [])
+    texts = "\n".join(p.text for p in docx.Document(str(out)).paragraphs)
+    assert "flowchart" in texts
+    assert "Debut" in texts
+
+
+def test_mermaid_real_flowchart_embeds(tmp_path: Path):
+    import docx
+    import pymupdf
+
+    pytest.importorskip("playwright")
+    if wo.probe_mermaid_browser() is None or not wo.MERMAID_JS.is_file():
+        pytest.skip("navigateur mermaid absent")
+    md = tmp_path / "note.md"
+    md.write_text(MERMAID_MD, encoding="utf-8")
+    docx_out = tmp_path / "note.docx"
+    pdf_out = tmp_path / "note.pdf"
+    assert write("docx", ["--in", str(md), "--out", str(docx_out)], tmp_path).returncode == 0
+    assert write("pdf", ["--in", str(md), "--out", str(pdf_out)], tmp_path).returncode == 0
+    texts = "\n".join(p.text for p in docx.Document(str(docx_out)).paragraphs)
+    assert "flowchart" not in texts
+    assert docx.Document(str(docx_out)).inline_shapes
+    document = pymupdf.open(str(pdf_out))
+    try:
+        images = [img for page in document for img in page.get_images()]
+        pdf_text = "\n".join(page.get_text() for page in document)
+    finally:
+        document.close()
+    assert images
+    assert "flowchart" not in pdf_text
 
 
 def test_align_fallback_does_not_fail(tmp_path: Path):

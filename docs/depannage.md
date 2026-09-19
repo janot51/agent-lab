@@ -30,6 +30,7 @@ bloquent pas.
 | Word sans charte | Pas de `templates/reference.docx` | Y déposer le gabarit maison, régénérer |
 | Word / PDF plein de `$\rightarrow$` / `\Omega` | LaTeX recopié par le modèle, non compilé | Régénérer : l'inline simple s'aplatit en Unicode. Dans le `.md`, écrire `→` et `Ω` |
 | Formule display illisible / TeX brut dans Word | `$$` absent, ou `\begin{align}` | Une équation par `$$…$$`. Pas d'alignement AMS. Relancer `doc_write_*` |
+| Mermaid en texte brut dans Word / PDF | Playwright ou navigateur absent, ou diagramme invalide | `doctor.py` (NOTE Navigateur Mermaid). Correctif : `"$env:AGENT_LAB_HOME\.venv\Scripts\python.exe" -m playwright install chromium`. Derriere un proxy TLS d'entreprise : `$env:NODE_TLS_REJECT_UNAUTHORIZED=0`. Relancer `doc_write_*`. Le `.md` garde le fence. |
 | Modèle qui n'enchaîne pas / n'appelle pas les tools | Mauvais Model ID, thinking allumé sur Flash | Vérifier `MODEL_FLASH` vs `MODEL_QWEN_THINK` dans `kilo.jsonc` |
 | `plan` ne raisonne pas | Un seul ID Qwen côté gateway | Demander `MODEL_QWEN_THINK` distinct à l'admin |
 | `pymupdf4llm` refuse de s'importer | Versions désappariées | `pip install --force-reinstall pymupdf pymupdf4llm` |

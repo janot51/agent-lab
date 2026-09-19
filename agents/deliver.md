@@ -44,6 +44,8 @@ empilée (`\frac`, `\sum` borné, `\sqrt` imbriqué) se rédige en `$$…$$` dan
 le Markdown ; `write_office` la rasterise. Jamais `\begin{align}`, jamais un
 PNG de formule écrit dans l'affaire, jamais matplotlib dans `analysis/`.
 L'aplatisseur Unicode rattrape encore `$120\ \Omega$` si le modèle en laisse.
+Un diagramme s'écrit en fence `mermaid` dans le Markdown ; `write_office` le
+rasterise. Jamais un PNG mermaid écrit dans l'affaire.
 
 Les images `![alt](chemin)` sont embarquées. Dans `output/*.md`, le chemin
 est `../sources/images/…` ou `../extracts/…`. `doc_write_*` retrouve aussi un

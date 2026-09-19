@@ -102,6 +102,7 @@ DEPENDENCIES = (
     ("yaml", "frontmatter des agents"),
     ("jsonschema", "validation de la config"),
     ("matplotlib", "formules display -> PNG"),
+    ("playwright", "diagrammes mermaid -> PNG"),
     ("requests", "client REST wiki Confluence"),
     ("bs4", "HTML storage Confluence"),
 )
@@ -169,6 +170,36 @@ def check_onnx_models(doc: Doctor) -> None:
         )
     except Exception as exc:
         doc.add("Modeles de mise en page ONNX embarques", False, str(exc), critical=False)
+
+
+def check_mermaid(doc: Doctor) -> None:
+    js = HOME / "scripts" / "vendor" / "mermaid.min.js"
+    size = js.stat().st_size if js.is_file() else 0
+    doc.add(
+        "mermaid.min.js vendorise",
+        js.is_file() and size > 100_000,
+        f"{size // 1024} Ko" if js.is_file() else "absent",
+        fix="git pull, depot incomplet",
+    )
+    scripts = str(HOME / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    try:
+        import write_office as wo
+
+        channel = wo.probe_mermaid_browser()
+    except Exception as exc:
+        channel = None
+        detail = str(exc)
+    else:
+        detail = channel or "aucun (msedge / chrome / chromium)"
+    doc.add(
+        "Navigateur Mermaid",
+        bool(channel),
+        detail,
+        fix=f'"{venv_python()}" -m playwright install chromium   (si TLS d entreprise : $env:NODE_TLS_REJECT_UNAUTHORIZED=0)',
+        critical=False,
+    )
 
 
 def check_home(doc: Doctor) -> None:
@@ -482,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
     check_dependencies(doc)
     check_pymupdf_pairing(doc)
     check_onnx_models(doc)
+    check_mermaid(doc)
     check_home(doc)
     check_scripts(doc)
     check_templates(doc)

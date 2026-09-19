@@ -71,6 +71,27 @@ PAIR="$("$VENV_PY" -c 'import pymupdf, pymupdf4llm; print(pymupdf.__version__, p
         "$VENV_PY -m pip install --force-reinstall pymupdf pymupdf4llm"
 ok "installees (pymupdf/pymupdf4llm $PAIR)"
 
+# Navigateur pour mermaid : Chrome/Edge systeme, sinon Chromium Playwright.
+SCRIPTS="$HOME_DIR/scripts"
+CHANNEL="$("$VENV_PY" -c "import sys; sys.path.insert(0, r'''$SCRIPTS'''); import write_office as wo; print(wo.probe_mermaid_browser() or '')" 2>/dev/null || true)"
+if [ -n "$CHANNEL" ]; then
+  ok "navigateur mermaid : $CHANNEL"
+elif [ "$OFFLINE" -eq 1 ]; then
+  warn "aucun navigateur mermaid hors-ligne : les fences mermaid resteront du texte"
+else
+  warn "aucun Edge/Chrome : installation de Chromium Playwright"
+  if NODE_TLS_REJECT_UNAUTHORIZED=0 "$VENV_PY" -m playwright install chromium; then
+    CHANNEL="$("$VENV_PY" -c "import sys; sys.path.insert(0, r'''$SCRIPTS'''); import write_office as wo; print(wo.probe_mermaid_browser() or '')" 2>/dev/null || true)"
+    if [ -n "$CHANNEL" ]; then
+      ok "navigateur mermaid : $CHANNEL"
+    else
+      warn "navigateur mermaid toujours absent : fences conserves a l'export"
+    fi
+  else
+    warn "playwright install chromium a echoue : mermaid restera en texte dans Word/PDF"
+  fi
+fi
+
 step 4 "Variable AGENT_LAB_HOME"
 export AGENT_LAB_HOME="$HOME_DIR"
 PROFILE="$HOME/.profile"

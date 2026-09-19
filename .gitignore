@@ -4,6 +4,6 @@ __pycache__/
 .pytest_cache/
 tests/fixtures/generated/
 config/build/
-vendor/
+/vendor/
 .env
 *.log

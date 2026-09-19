@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-agent-lab :: write_office.py  v2.2.2
+agent-lab :: write_office.py  v2.3.0
 
 Production de livrables. Seul point d'ecriture de format binaire de toute la
 chaine : un agent n'ecrit jamais lui-meme un .docx, il appelle ceci.
 
-Trois sorties, aucune dependance systeme :
+Trois sorties, aucun service distant :
   docx  Markdown -> Word, avec gabarit de styles maison optionnel
   xlsx  JSON ou CSV -> classeur, entetes figees et formats numeriques
   pdf   Markdown -> PDF via l'API Story de PyMuPDF (plus besoin de LibreOffice)
@@ -19,8 +19,11 @@ Les fragments LaTeX simples (`$\\rightarrow$`, `$120\\ \\Omega$`) sont aplatis e
 Unicode (→, 120 Ω) hors blocs de code. Les formules display (`$$…$$`, `\\[…\\]`)
 et les inline avec layout (`\\frac`, `\\sum`, …) sont rasterisees via matplotlib
 mathtext (backend Agg, jamais usetex) en PNG embarques, sans ecrire de fichier.
-Les commentaires d'ancrage `<!-- page:12 method:native -->` produits par
-extract.py sont reconnus et convertis en marque de provenance discrete, ou
+Les fences mermaid / mmd sont rasterises via Playwright et le mermaid.min.js
+vendorise (Edge / Chrome / Chromium local, aucun CDN). Echec
+d'un diagramme : le fence est conserve, l'export continue. Le .md n'est pas
+reecrit. Les commentaires d'ancrage `<!-- page:12 method:native -->` produits
+par extract.py sont reconnus et convertis en marque de provenance discrete, ou
 supprimes avec --strip-anchors.
 
 Usage
@@ -63,12 +66,13 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 TOOL = "agent-lab/write_office.py"
-VERSION = "2.2.2"
+VERSION = "2.3.0"
 
 log = logging.getLogger("write_office")
 
@@ -84,6 +88,12 @@ MAX_IMAGE_INCHES = 6.2
 MATH_DPI = 200
 MATH_SRC_PREFIX = "agent-lab-math:"
 MATH_INLINE_RE = re.compile(r"@@MATH:(\d+)@@")
+MERMAID_JS = Path(__file__).resolve().parent / "vendor" / "mermaid.min.js"
+MERMAID_LANGS = frozenset({"mermaid", "mmd"})
+MERMAID_TIMEOUT_MS = 15_000
+MERMAID_LAUNCH_MS = 8_000
+# Tests : assigner un callable (source) -> PNG | None pour eviter Playwright.
+_MERMAID_RENDERER: Callable[[str], bytes | None] | None = None
 LAYOUT_MATH_RE = re.compile(
     r"\\(frac|dfrac|tfrac|cfrac|sum|prod|int|iint|iiint|oint|sqrt|overline|binom)\b"
     r"|\\begin\s*\{"
@@ -811,6 +821,163 @@ def parse_markdown(text: str, strip_anchors: bool) -> list[Block]:
     return blocks
 
 
+def mermaid_language(language: str) -> bool:
+    parts = (language or "").strip().split()
+    return bool(parts) and parts[0].lower() in MERMAID_LANGS
+
+
+def _apply_mermaid_png(block: Block, png: bytes) -> None:
+    block.kind = "image"
+    block.text = ""
+    block.language = ""
+    block.src = "agent-lab-mermaid"
+    block.image_bytes = png
+
+
+def probe_mermaid_browser() -> str | None:
+    """Nom du canal Playwright qui demarre, ou None."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return None
+    try:
+        with sync_playwright() as playwright:
+            browser, channel = _launch_mermaid_browser(playwright)
+            if browser is None:
+                return None
+            browser.close()
+            return channel
+    except Exception:
+        return None
+
+
+def _launch_mermaid_browser(playwright: Any) -> tuple[Any, str | None]:
+    last: Exception | None = None
+    # Chrome systeme pend souvent derriere un SSO d'entreprise : on le
+    # tente en dernier. Edge d'abord, puis le Chromium Playwright.
+    attempts: list[tuple[str, dict[str, Any]]] = [
+        ("msedge", {"channel": "msedge"}),
+        ("chromium", {}),
+        ("chrome", {"channel": "chrome"}),
+    ]
+    for name, extra in attempts:
+        try:
+            return (
+                playwright.chromium.launch(
+                    headless=True, timeout=MERMAID_LAUNCH_MS, **extra
+                ),
+                name,
+            )
+        except Exception as exc:
+            last = exc
+            log.debug("canal mermaid %s indisponible : %s", name, exc)
+    log.debug("aucun navigateur mermaid : %s", last)
+    return None, None
+
+
+def _render_mermaid_png(page: Any, source: str) -> bytes | None:
+    page.evaluate(
+        """async (source) => {
+            const root = document.getElementById('graph');
+            root.replaceChildren();
+            const id = 'mmd-' + Math.random().toString(36).slice(2, 10);
+            const { svg } = await mermaid.render(id, source);
+            root.innerHTML = svg;
+            if (!root.querySelector('svg')) {
+                throw new Error('svg absent');
+            }
+        }""",
+        source,
+    )
+    return page.locator("#graph").screenshot(type="png", omit_background=False)
+
+
+def rasterize_mermaid(blocks: list[Block]) -> None:
+    """Remplace les fences mermaid par des PNG en memoire. Le .md n'est pas reecrit."""
+    targets = [
+        block
+        for block in blocks
+        if block.kind == "code" and mermaid_language(block.language)
+    ]
+    if not targets:
+        return
+
+    renderer = _MERMAID_RENDERER
+    if renderer is not None:
+        for block in targets:
+            try:
+                png = renderer(block.text)
+            except Exception as exc:
+                log.warning("diagramme mermaid non compose : %s", exc)
+                continue
+            if png:
+                _apply_mermaid_png(block, png)
+            else:
+                log.warning("diagramme mermaid non compose, fence conserve")
+        return
+
+    if not MERMAID_JS.is_file():
+        log.warning("mermaid.min.js absent : fences conserves (%s)", MERMAID_JS)
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        log.warning("playwright absent : fences mermaid conserves")
+        return
+
+    try:
+        with sync_playwright() as playwright:
+            browser, channel = _launch_mermaid_browser(playwright)
+            if browser is None:
+                log.warning("aucun navigateur mermaid : fences conserves")
+                return
+            log.info("rendu mermaid via %s", channel)
+            try:
+                context = browser.new_context(
+                    device_scale_factor=2,
+                    viewport={"width": 1400, "height": 900},
+                )
+                page = context.new_page()
+                page.set_default_timeout(MERMAID_TIMEOUT_MS)
+                page.set_content(
+                    "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
+                    "<body style='margin:0;padding:16px;background:#fff;'>"
+                    "<div id='graph'></div></body></html>",
+                    wait_until="load",
+                )
+                page.add_script_tag(path=str(MERMAID_JS))
+                page.wait_for_function(
+                    "() => window.mermaid && typeof window.mermaid.render === 'function'"
+                )
+                page.evaluate(
+                    """() => mermaid.initialize({
+                        startOnLoad: false,
+                        theme: 'neutral',
+                        securityLevel: 'strict',
+                        fontFamily: 'Arial, sans-serif'
+                    })"""
+                )
+                for block in targets:
+                    source = (block.text or "").strip()
+                    if not source:
+                        log.warning("fence mermaid vide, ignore")
+                        continue
+                    try:
+                        png = _render_mermaid_png(page, source)
+                    except Exception as exc:
+                        log.warning(
+                            "diagramme mermaid non compose : %s",
+                            str(exc).replace("\n", " ")[:120],
+                        )
+                        continue
+                    if png:
+                        _apply_mermaid_png(block, png)
+            finally:
+                browser.close()
+    except Exception as exc:
+        log.warning("rendu mermaid impossible : %s", exc)
+
+
 def inline_tokens(text: str) -> list[tuple[str, str]]:
     """Decoupe une ligne en (style, texte). style dans '', 'b', 'i', 'code'."""
     out: list[tuple[str, str]] = []
@@ -1507,6 +1674,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             text = unescape_latex_markdown(text)
             blocks = parse_markdown(text, strip_anchors=opts.strip_anchors)
             bind_math_images(blocks, math_store)
+            rasterize_mermaid(blocks)
             if not blocks:
                 log.error("aucun contenu exploitable dans %s", source)
                 return 5

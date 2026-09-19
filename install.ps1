@@ -110,6 +110,26 @@ if ($LASTEXITCODE -ne 0) {
 }
 Ok "installees (pymupdf/pymupdf4llm $pair)"
 
+# Navigateur pour mermaid : Edge/Chrome systeme, sinon Chromium Playwright.
+$scripts = Join-Path $Home_ 'scripts'
+$channel = & $VenvPy -c "import sys; sys.path.insert(0, r'''$scripts'''); import write_office as wo; print(wo.probe_mermaid_browser() or '')"
+if ($channel) {
+    Ok "navigateur mermaid : $channel"
+} elseif ($Offline) {
+    Warn "aucun navigateur mermaid hors-ligne : les fences mermaid resteront du texte"
+} else {
+    Warn "aucun Edge/Chrome : installation de Chromium Playwright"
+    $env:NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    & $VenvPy -m playwright install chromium
+    if ($LASTEXITCODE -ne 0) {
+        Warn "playwright install chromium a echoue : mermaid restera en texte dans Word/PDF"
+    } else {
+        $channel = & $VenvPy -c "import sys; sys.path.insert(0, r'''$scripts'''); import write_office as wo; print(wo.probe_mermaid_browser() or '')"
+        if ($channel) { Ok "navigateur mermaid : $channel" }
+        else { Warn "navigateur mermaid toujours absent : fences conserves a l'export" }
+    }
+}
+
 # --------------------------------------------------------------------------- #
 Step 4 "Variable AGENT_LAB_HOME"
 $current = [Environment]::GetEnvironmentVariable('AGENT_LAB_HOME', 'User')

@@ -1,0 +1,4 @@
+mermaid.min.js 11.6.0
+Source : https://cdn.jsdelivr.net/npm/mermaid@11.6.0/dist/mermaid.min.js
+Licence MIT : MERMAID.LICENSE.txt
+Ne pas servir depuis un CDN a l'execution : ce fichier est la copie hors-ligne.

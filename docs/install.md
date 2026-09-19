@@ -9,7 +9,9 @@ la première fois, 5 minutes ensuite.
 - Python **3.11+** (wheels 3.12 et 3.13). Sur ce dépôt, 3.12.6 a servi aux tests
 - git, pip, VS Code, extension **Kilo Code**
 - Accès PyPI, ou un dossier `vendor/` de wheels (mode hors-ligne)
-- Aucune dépendance système : pas de LibreOffice, pas de Tesseract, pas de GPU
+- Aucune dépendance Office : pas de LibreOffice, pas de Tesseract, pas de GPU.
+  Mermaid utilise Edge ou Chrome s'ils sont déjà là ; sinon l'installeur pose
+  Chromium Playwright.
 
 Dépôt privé : [https://github.com/janot51/agent-lab](https://github.com/janot51/agent-lab).
 Il te faut un compte autorisé (`gh auth login` si le clone HTTPS échoue).
