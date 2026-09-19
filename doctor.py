@@ -102,6 +102,8 @@ DEPENDENCIES = (
     ("yaml", "frontmatter des agents"),
     ("jsonschema", "validation de la config"),
     ("matplotlib", "formules display -> PNG"),
+    ("requests", "client REST wiki Confluence"),
+    ("bs4", "HTML storage Confluence"),
 )
 
 
@@ -186,7 +188,7 @@ def check_home(doc: Doctor) -> None:
 
 
 def check_scripts(doc: Doctor) -> None:
-    for name in ("extract.py", "write_office.py", "case_lint.py"):
+    for name in ("extract.py", "write_office.py", "case_lint.py", "wiki.py"):
         script = HOME / "scripts" / name
         if not script.is_file():
             doc.add(f"Script {name}", False, "absent", fix="git pull, depot incomplet")
@@ -351,6 +353,9 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "doc_write_docx",
         "doc_write_pdf",
         "doc_write_xlsx",
+        "wiki_search",
+        "wiki_get",
+        "wiki_stage",
     }
     doc.add(
         "Handshake MCP et liste des tools",
@@ -405,6 +410,42 @@ def check_gateway(doc: Doctor) -> None:
         )
 
 
+def check_wiki(doc: Doctor) -> None:
+    """Optionnel : toolbox utilisable sans token Confluence."""
+    script = HOME / "scripts" / "wiki.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "diagnose"],
+        cwd=str(HOME),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=40,
+        env={**os.environ, "AGENT_LAB_HOME": str(HOME)},
+    )
+    out = (result.stdout or result.stderr or "").strip()
+    line = (out.splitlines() or ["aucune sortie"])[-1][:200]
+    if result.returncode == 4:
+        doc.add(
+            "Wiki Confluence ATHENA-XIFU",
+            False,
+            "non configure : CONFLUENCE_USER / TOKEN absents (optionnel)",
+            fix=(
+                f'Renseigner CONFLUENCE_USER et CONFLUENCE_TOKEN dans "{HOME / ".env"}" '
+                "(compte personnel, lecture seule). Jamais dans l'affaire."
+            ),
+            critical=False,
+        )
+        return
+    doc.add(
+        "Wiki Confluence ATHENA-XIFU",
+        result.returncode == 0,
+        line if result.returncode == 0 else (out.splitlines() or [line])[0][:200],
+        fix=f'"{venv_python()}" "{script}" diagnose',
+        critical=False,
+    )
+
+
 def run_self_test(doc: Doctor) -> None:
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"],
@@ -448,6 +489,7 @@ def main(argv: list[str] | None = None) -> int:
     check_generated_config(doc)
     check_mcp_handshake(doc)
     check_gateway(doc)
+    check_wiki(doc)
     if args.self_test:
         run_self_test(doc)
 

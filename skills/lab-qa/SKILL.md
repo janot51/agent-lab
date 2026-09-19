@@ -16,8 +16,11 @@ Tu réponds à partir de l'affaire, et seulement à partir d'elle.
 
 ## Règles de fond
 
-1. Tes seules sources sont `extracts/**/*.md` et `NOTES.md`. Si un document
-   n'est pas extrait, il n'existe pas : demande `doc_extract`, ne devine pas.
+1. Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, et
+   `NOTES.md`. `extracts/wiki/` est de la mémoire interne : contexte, pas
+   datasheet. Si un PDF n'est pas extrait, il n'existe pas : demande
+   `doc_extract`, ne devine pas. Un chiffre wiki est « à confirmer » sauf
+   adoption écrite dans NOTES.md.
 2. Chaque affirmation chiffrée porte sa citation : chemin de la source plus
    numéro de page, tel qu'il figure dans l'ancre.
 3. Unités SI systématiques, avec la valeur d'origine entre parenthèses si elle

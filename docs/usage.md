@@ -11,7 +11,7 @@ La toolbox est globale (`AGENT_LAB_HOME`). L'affaire ne contient que des donnée
 et des livrables. Si tu ouvres `agent-lab`, l'agent travaillera sur le code de
 la toolbox au lieu des PDF.
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 9 tools.
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 12 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ## Déroulement
@@ -21,6 +21,7 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 | Démarrer | `/intake` | `sources/ extracts/ output/ analysis/` créés, inventaire **chiffré**, question demandée | **Oui.** Pas d'extraction sans feu vert. |
 | Ranger une image du chat | `/stage-image nom.png` | fichier dans `sources/images/`, `![](sources/images/…)` dans `NOTES.md`, `![](../sources/images/…)` dans `output/` | Si le tool dit qu'il n'y a pas d'image : recoller dans **ce** chat |
 | Voir une page ou une figure en vision | `/render-pages sources/spec.pdf 4` ou demander « la figure 2 » | PNG `extracts/spec.pdf.pN.png`, `../extracts/…` dans `output/` | « figure 2 » n'est pas la page 2 : le tool localise la légende (`figure=`). Jamais tout le PDF. Ne pas réécrire l'extrait `.md` |
+| Chercher une procédure interne | `/wiki qualification photodiode` | liste complète, titres en liens cliquables, noms de PJ | Wiki = mémoire. Ne pas filtrer. `wiki_stage` seulement après ton choix. PJ : ouvrir le lien. |
 | Extraire | `/ingest` | un `.md` miroir dans `extracts/` par source, ancres `<!-- page:N method:… -->` | Après le dépouillement (3–8 lignes / doc), avant de conclure. |
 | Répondre | la question, en français | citations fichier + page, unités SI, section Limites | Si une valeur est `vlm` ou `vlm_disputed` : « à confirmer ». |
 | Livrer | `/deliver` | Markdown relu **puis** `output/*.docx` / `.xlsx` / `.pdf` | Après relecture du Markdown, avant le binaire. |
@@ -33,7 +34,8 @@ Si les commandes `/` n'apparaissent pas, coller [premiere-session.md](premiere-s
 ```
 sources/            originaux, jamais modifiés, jamais lus à la main par l'agent
 sources/images/     captures et schémas collés (via `/stage-image`)
-extracts/           seule base de citation (Markdown + .meta.json) ; PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits
+extracts/           seule base de citation de **preuve** (Markdown + .meta.json) ; PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits
+extracts/wiki/      mémoire Confluence ancrée (`layer: wiki`) — contexte, pas mesure
 output/      livrables
 analysis/    scripts de calcul uniquement (numpy, csv, pas pymupdf)
 NOTES.md     question, décisions datées, contradictions

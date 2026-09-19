@@ -12,7 +12,10 @@
         "doc_inventory",
         "doc_extract",
         "case_lint",
-        "case_init"
+        "case_init",
+        "wiki_search",
+        "wiki_get",
+        "wiki_stage"
       ]
     }
   }

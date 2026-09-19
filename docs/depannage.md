@@ -12,13 +12,16 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 9 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 12 tools ; ouvrir le dossier **affaire** |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
-| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore le 9e tool |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 12 tools |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
 | Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |
 | L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` ou `figure="2"`. `/render-pages`. Jamais un dump |
+| Wiki `WIKI FAILED` / 401 | Token absent, périmé, ou compte sans droit ATHENA-XIFU | `wiki.py diagnose`. Compte **personnel**. Fallback : export PDF dans `sources/` |
+| L'agent cite le wiki comme une mesure | Skill wiki non chargée, ou `wiki_stage` sauté | Chiffre wiki = « à confirmer ». Ancrer, NOTES.md « mémoire » |
+| L'agent télécharge des PJ Confluence | Hors contrat v1 | URL + noms seulement. Cherry-pick manuel |
 | L'agent rend la page 2 pour « figure 2 » | Confusion figure / page | `figure="2"` (légende localisée). `pages` = index de feuille PDF seulement |
 | Colonnes de datasheet entrelacées | Page routée en `layout` | `doc_extract(file=..., layout="off")` sur ce fichier |
 | Tableau sans filets illisible | Page restée en `native` | `doc_extract(file=..., layout="on")` |
@@ -45,6 +48,7 @@ Jamais un script dans l'affaire. Depuis la racine de l'affaire :
 ```powershell
 $py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
 & $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+& $py "$env:AGENT_LAB_HOME\scripts\wiki.py" search --query "qualification"
 & $py "$env:AGENT_LAB_HOME\scripts\case_lint.py"
 & $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in extracts\pv.md --out output\pv.docx
 ```

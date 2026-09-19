@@ -45,6 +45,8 @@ Ce qui n'a pas sa place ici :
 - Worktree / Agent Manager : une affaire n'a pas de branches
 - Base vectorielle au jour 1 : 30–300 pages extraites tiennent en contexte.
   Au-delà d'environ 800 pages, un index **par fichier** + grep, pas Chroma
+- Confluence comme cerveau / RAG : le wiki est une étagère (`wiki_search` /
+  `wiki_get` / `wiki_stage` → `extracts/wiki/`). Mémoire, pas preuve.
 - Orchestrator Kilo déprécié, Gateway Kilo cloud, OCR SaaS
 
 ## Les verrous, du structurel au déclaratif
@@ -54,7 +56,7 @@ Ce qui n'a pas sa place ici :
    chemins et les passer à `doc_extract` (processus MCP, hors permissions agent)
 1. Tools MCP visibles — l'alternative est dans le schéma
 2. `edit: deny` sur `*.py` hors `analysis/`
-3. `bash` allowlist : `extract.py` / `write_office.py` / `stage_image.py` / `render_pages.py` / `analysis/*` seulement
+3. `bash` allowlist : `extract.py` / `write_office.py` / `stage_image.py` / `render_pages.py` / `wiki.py` / `analysis/*` seulement
 4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup
 5. Contrats d'échec dans les skills — « STOP et remonte », pas « accomplis »
 6. Descriptions de skills bilingues, bourrées d'extensions et de verbes

@@ -79,6 +79,9 @@ async def run(case: Path) -> int:
                 "doc_write_docx",
                 "doc_write_pdf",
                 "doc_write_xlsx",
+                "wiki_get",
+                "wiki_search",
+                "wiki_stage",
             }
             missing = expected - set(names)
             if missing:

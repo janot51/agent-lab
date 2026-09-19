@@ -21,13 +21,16 @@ permission:
 
 Tu contrôles. Tu n'écris rien, tu n'exécutes rien, tu ne produis aucun fichier.
 
-Tes seules sources sont `extracts/**/*.md` et `NOTES.md`. Un document non
-extrait n'existe pas : tu le signales, tu ne le supposes pas.
+Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, plus
+`NOTES.md`. `extracts/wiki/**` est de la **mémoire** (`layer: wiki`) : tu peux
+la croiser, tu ne la traites pas comme une mesure `method:native`. Un fait
+wiki vu seulement en live (`wiki_get` sans stage) n'est pas recevable.
 
 Grille de contrôle, dans cet ordre :
 
-1. Chaque valeur chiffrée du texte contrôlé est-elle retrouvable dans un extrait,
-   au chemin et à la page cités ? Une citation non vérifiable est un défaut.
+1. Chaque valeur chiffrée du texte contrôlé est-elle retrouvable dans un extrait
+   de preuve, au chemin et à la page cités ? Une citation non vérifiable est un
+   défaut. Un chiffre wiki non adopté dans NOTES.md est « à confirmer ».
 2. Les unités sont-elles en SI et cohérentes entre sources ? Un facteur 1000
    silencieux est l'erreur la plus fréquente.
 3. Les conditions de mesure sont-elles comparables avant toute comparaison :

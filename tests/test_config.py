@@ -123,11 +123,12 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki"} <= set(commands)
     assert commands["ingest"]["agent"] == "ingest"
     assert commands["qa"]["agent"] == "qa"
     assert commands["stage-image"]["agent"] == "plan"
     assert commands["render-pages"]["agent"] == "plan"
+    assert commands["wiki"]["agent"] == "plan"
     for name, command in commands.items():
         assert command["template"].strip(), f"/{name} sans template"
 
@@ -158,6 +159,21 @@ def test_plan_renders_named_pdf_pages_via_mcp():
     assert "*render_pages.py*" in bash
     assert "figure='2'" in bash
     assert "figure=" in text or 'figure="' in text
+
+
+def test_plan_searches_wiki_via_mcp():
+    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    assert "wiki_search" in text
+    assert "wiki_stage" in text
+    assert "extracts/wiki/" in text
+    assert "[titre](url)" in text
+    skill = (HOME / "skills" / "wiki" / "SKILL.md").read_text(encoding="utf-8")
+    assert "cherche dans Confluence" in skill
+    assert "TELLE QUELLE" in skill
+    assert "wiki_create" in skill
+    bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
+    assert "*wiki.py*" in bash
+    assert 'CONFLUENCE_TOKEN' not in bash
 
 
 def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):

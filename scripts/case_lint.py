@@ -262,8 +262,9 @@ def check_extracts(root: Path, report: Report) -> None:
                 fix="Reextraire via `doc_extract` pour obtenir un extrait trace.",
             )
         if sources.is_dir():
-            # extracts/a/b.pdf.md doit correspondre a sources/a/b.pdf
             stem = path.relative_to(extracts).as_posix()
+            if stem.startswith("wiki/"):
+                continue
             if stem.endswith(".md") and not (sources / stem[:-3]).exists():
                 orphans += 1
     if orphans:

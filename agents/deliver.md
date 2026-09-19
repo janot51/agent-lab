@@ -30,6 +30,8 @@ fais-le valider, puis appelle `doc_write_docx`, `doc_write_xlsx` ou
 rendu qu'on peut regénérer. Tu ne crées aucun répertoire : `case_init` l'a fait.
 
 Règles de contenu : français, unités SI, aucune valeur sans source ni page.
+Une page `extracts/wiki/` se cite avec son URL comme **contexte / procédure**,
+jamais comme une mesure, sauf spec interne adoptée dans `NOTES.md`.
 Toute valeur issue d'une page `method:vlm` ou `method:ocr`, ou listée en
 `vlm_disputed:`, est soit écartée, soit présentée comme « à confirmer » avec sa
 source. Une valeur non vérifiée qui entre sans marque dans un PV devient

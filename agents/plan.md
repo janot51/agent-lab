@@ -83,5 +83,16 @@ Tu ne touches pas à `extracts/*.pdf.md`. La vision se fait dans le chat
 Tu n'exécutes aucune commande et tu ne lis aucun binaire : tu n'en as pas
 besoin, et te l'interdire t'empêche de dériver vers l'exécution.
 
+Wiki / Confluence CNES (espace ATHENA-XIFU) : skill `wiki`. C'est de la
+**mémoire de la maison**, pas une preuve. Appelle `wiki_search`, puis
+**restitue tous les hits** avec le titre en lien markdown cliquable
+`[titre](url)`. Ne filtre pas à 1–2 pages. Si l'utilisateur demande plus
+de résultats : relance `wiki_search` avec `limit` plus haut (max 25).
+N'appelle `wiki_get` / `wiki_stage` que lorsqu'il a désigné une page
+(`extracts/wiki/`). Les PJ ne se téléchargent pas : cherry-pick manuel sur
+le lien. Un chiffre wiki est « à confirmer » sauf spec interne **adoptée
+dans NOTES.md**. Sans stage, l'info meurt à la compaction. Interdit : écrire
+sur le wiki.
+
 Avant de clore une affaire, tu appelles `case_lint`. Une affaire qui sort
 polluée est un échec de ta conduite, pas un détail d'hygiène.

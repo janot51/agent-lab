@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: agent_lab_doc.py  v2.1.0
+agent-lab :: agent_lab_doc.py  v2.2.0
 
 Facade MCP sur les scripts de la toolbox. Sa raison d'etre est une seule
 phrase : un script global reste INVISIBLE dans le schema de tools d'un agent,
@@ -63,7 +63,10 @@ server = MCPServer(
         "file and pages (PDF sheet index) OR figure (caption number). "
         "A figure/table number is NOT a page: 'figure 2' -> figure='2', never "
         "pages='2'. Never all. Do not rewrite extracts/*.pdf.md. "
-        "Start with doc_inventory, then doc_extract, then read the Markdown in extracts/."
+        "Start with doc_inventory, then doc_extract, then read the Markdown in extracts/. "
+        "Confluence/wiki is CONTEXT not evidence: wiki_search (no body), wiki_get "
+        "(truncated), wiki_stage (extracts/wiki/). Never treat a wiki number as a "
+        "measurement unless NOTES.md adopts that internal spec. Never wiki_create."
     ),
 )
 
@@ -740,6 +743,87 @@ def case_init(case_dir: str = "", case_name: str = "") -> str:
     else:
         lines.append("Prochaine etape : doc_inventory.")
     return "\n".join(lines)
+
+
+WIKI_REMEDY = (
+    "renseigner CONFLUENCE_USER et CONFLUENCE_TOKEN dans "
+    "$AGENT_LAB_HOME/.env (compte personnel, lecture seule), puis "
+    "python $AGENT_LAB_HOME/scripts/wiki.py diagnose. "
+    "N'ecris PAS de client Confluence dans l'affaire. "
+    "Wiki = contexte, pas une preuve."
+)
+
+
+@server.tool(
+    description=(
+        "Search the company Confluence wiki (read-only, allowlisted spaces, "
+        "default ATHENA-XIFU). Returns a numbered list of hits WITHOUT body: "
+        "each title is a markdown link [title](url), plus date, author, "
+        "attachment names. Default limit=8, max 25. If the user asks for more "
+        "results, raise limit (do not filter the list). NEVER summarize down "
+        "to 1-2 pages. NEVER call wiki_get until the user picks a page. "
+        "Not a datasheet. Recherche wiki CNES / Confluence / ATHENA-XIFU / X-IFU."
+    )
+)
+def wiki_search(query: str, space: str = "", limit: str = "8", case_dir: str = "") -> str:
+    """Hits wiki sans corps, bornes a l'allowlist."""
+    root = resolve_case(case_dir)
+    if not (query or "").strip():
+        return fail(2, "query vide", "passer query='...' (question ou mots-cles)")
+    args = ["search", "--query", query.strip()]
+    if space.strip():
+        args += ["--space", space.strip()]
+    if limit.strip():
+        args += ["--limit", limit.strip()]
+    code, stdout, stderr = run_script("wiki.py", args, root)
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, WIKI_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Read one Confluence wiki page (truncated). Header has produced_by, "
+        "title, space, version, date, author, URL, attachment names. Body is "
+        "context, not a measurement. Use wiki_stage to keep it in the case. "
+        "Lire une page wiki CNES par id ou URL. Pas de telechargement de PJ."
+    )
+)
+def wiki_get(page_id: str, max_chars: str = "4000", case_dir: str = "") -> str:
+    """Corps wiki tronque + URL + liste de PJ."""
+    root = resolve_case(case_dir)
+    if not (page_id or "").strip():
+        return fail(2, "page_id vide", "passer page_id numerique ou URL Confluence")
+    args = ["get", "--page-id", page_id.strip()]
+    if max_chars.strip():
+        args += ["--max-chars", max_chars.strip()]
+    code, stdout, stderr = run_script("wiki.py", args, root)
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, WIKI_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Save a Confluence wiki page into extracts/wiki/<space>/ as dated "
+        "Markdown (layer: wiki). Journal: extracts/wiki/_index.json. Then cite "
+        "it as house memory, not as a datasheet, unless NOTES.md adopts it. "
+        "Ancrer une page wiki dans l'affaire. Lecture seule, pas d'ecriture wiki."
+    )
+)
+def wiki_stage(page_id: str, case_dir: str = "") -> str:
+    """Materialise extracts/wiki/<espace>/<id>_<slug>.md."""
+    root = resolve_case(case_dir)
+    if not (page_id or "").strip():
+        return fail(2, "page_id vide", "passer page_id numerique ou URL Confluence")
+    code, stdout, stderr = run_script(
+        "wiki.py",
+        ["stage", "--page-id", page_id.strip(), "--root", "."],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, WIKI_REMEDY)
+    return stdout.strip()
 
 
 if __name__ == "__main__":

@@ -65,17 +65,25 @@ se règle dans le template de chat. Demande à l'administrateur **deux Model IDs
 | Consommateur | Lit `.env` ? | Sinon |
 |---|---|---|
 | `config/detect_kilo.py` (`--build` / `--apply`) | **Oui**, après les variables d'environnement | Placeholders `A-RENSEIGNER-*` |
-| `doctor.py` | Non, processus seulement | `setx` / profil shell |
+| `doctor.py` | Non pour le gateway ; `.env` via `wiki.py diagnose` pour Confluence | `setx` / profil shell |
 | `extract.py` (tier VLM) | Non, processus seulement | variables utilisateur, ou bloc `environment` du MCP |
+| `wiki.py` | **Oui** (env processus d'abord, puis `$AGENT_LAB_HOME/.env`) | le token n'est **jamais** cuit dans `kilo.jsonc` |
 | Kilo, après `--apply` | Non | les Model IDs sont **cuits** dans `kilo.jsonc` |
 
-Conséquence : remplir `.env` **puis** `.\install.ps1 -ApplyConfig`. Un `.env`
-édité plus tard ne change rien tant que tu ne relances pas `--apply`.
+Conséquence : remplir `.env` **puis** `.\install.ps1 -ApplyConfig` pour le
+gateway. Un `.env` édité plus tard ne change pas `kilo.jsonc` tant que tu ne
+relances pas `--apply`. Exception : le token Confluence, lu à chaque appel
+par `wiki.py`.
 
 Le tier VLM d'extraction (scans) est indépendant du provider Kilo. Pour
 l'activer, `LAB_GATEWAY_URL`, `LAB_LLM_API_KEY` et `LAB_MODEL_VISION` doivent
 être visibles du **processus MCP** (variables utilisateur aujourd'hui). Le
 laisser éteint est le défaut, et c'est correct.
+
+Wiki Confluence (optionnel) : `CONFLUENCE_USER` et `CONFLUENCE_TOKEN` dans
+`.env` (compte personnel). Pas besoin de `--apply` pour le token : `wiki.py`
+le relit. Ensuite `python scripts/wiki.py diagnose`. Si l'admin refuse le
+token « outil IA », exporter la page en PDF dans `sources/` puis `doc_extract`.
 
 ## Brancher Kilo
 
@@ -97,7 +105,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `agent-lab-doc` → 9 tools
+1. Panneau Kilo → MCP `agent-lab-doc` → 12 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

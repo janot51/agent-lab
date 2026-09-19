@@ -19,8 +19,11 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
+| `wiki_search` | `query`, `space?` (allowlist, défaut `ATHENA-XIFU`), `limit?` (défaut 8, max 25) | Hits **sans corps** : titre en lien markdown `[titre](url)`, date, auteur, noms de PJ. Restituer la liste entière. Lecture seule |
+| `wiki_get` | `page_id` (id ou URL), `max_chars?` (4000) | Corps tronqué + en-tête `produced_by`. Contexte, pas mesure |
+| `wiki_stage` | `page_id` | `extracts/wiki/<espace>/<id>_<slug>.md` + journal `_index.json` |
 
-Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` : les noms stables sont
+Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` ni `wiki_create` : les noms stables sont
 ceux du tableau.
 
 ## Commandes `/`
@@ -36,6 +39,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/lint` | `plan` | `case_lint`, verdict non adouci |
 | `/stage-image` | `plan` | Dernière image du chat → `sources/images/`, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier |
 | `/render-pages` | `plan` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2 |
+| `/wiki` | `plan` | Chercher dans Confluence ATHENA-XIFU. Liste complète, titres en liens markdown. `wiki_get` / `wiki_stage` seulement après ton choix |
 
 ## Skills
 
@@ -45,6 +49,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `doc-read` | « lis ce PDF », extensions binaires, `read_file` qui a renvoyé du bruit |
 | `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF » |
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |
+| `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
 
 Le routeur ne lit que le `description` du frontmatter tant que la skill n'est
 pas chargée. Ne pas l'adoucir.
@@ -60,9 +65,14 @@ pas chargée. Ne pas l'adoucir.
 | `MODEL_FLASH` | ID Flash (ingest, deliver) | `detect_kilo` → cuit dans `kilo.jsonc` |
 | `MODEL_QWEN` | ID Qwen sans thinking | idem |
 | `MODEL_QWEN_THINK` | ID Qwen avec thinking | idem |
+| `CONFLUENCE_USER` / `CONFLUENCE_TOKEN` | Compte personnel, lecture seule | `wiki.py` (env puis `.env`) |
+| `CONFLUENCE_BASE_URL` | Défaut `https://confluence.cnes.fr` | `wiki.py` |
+| `CONFLUENCE_SPACES` | Allowlist, défaut `ATHENA-XIFU` | `wiki.py` refuse tout autre espace |
+| `CONFLUENCE_VERIFY_SSL` | Défaut `false` (instance CNES) | `wiki.py` |
 
-`.env` : mémo + source pour `detect_kilo.py`. Pas un `dotenv` chargé par les
-scripts d'extraction. Détail : [install.md](install.md).
+`.env` : mémo + source pour `detect_kilo.py`. Exception : `wiki.py` relit `.env`
+à chaque appel, pour ne jamais cuire le token dans `kilo.jsonc`. Détail :
+[install.md](install.md).
 
 ## JSON d'un classeur
 
@@ -116,6 +126,10 @@ $py $AGENT_LAB_HOME/scripts/write_office.py xlsx --in data.json --out output/dat
 $py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf
 $py $AGENT_LAB_HOME/scripts/case_lint.py
 $py $AGENT_LAB_HOME/scripts/case_lint.py --strict --json
+$py $AGENT_LAB_HOME/scripts/wiki.py diagnose
+$py $AGENT_LAB_HOME/scripts/wiki.py search --query "qualification"
+$py $AGENT_LAB_HOME/scripts/wiki.py get --page-id 123
+$py $AGENT_LAB_HOME/scripts/wiki.py stage --page-id 123 --root .
 $py $AGENT_LAB_HOME/doctor.py
 $py $AGENT_LAB_HOME/config/detect_kilo.py --build
 $py $AGENT_LAB_HOME/config/detect_kilo.py --apply

@@ -80,7 +80,7 @@
     "qa": {
       "description": "Controler un livrable contre les extraits",
       "agent": "qa",
-      "template": "Utilise la skill lab-qa. Controle le texte ci-dessous contre extracts/ uniquement : valeurs retrouvables a la page citee, unites SI coherentes, conditions de mesure comparables, valeurs method:vlm ou vlm_disputed marquees a confirmer, contradictions instruites, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
+      "template": "Utilise la skill lab-qa. Controle le texte ci-dessous contre les extraits de preuve (extracts/ miroir de sources/) et NOTES.md. extracts/wiki/ est de la memoire, pas une mesure. Valeurs retrouvables a la page citee, unites SI coherentes, conditions de mesure comparables, valeurs method:vlm ou vlm_disputed marquees a confirmer, chiffres wiki a confirmer sauf spec adoptee dans NOTES.md, contradictions instruites, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
     },
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
@@ -101,6 +101,11 @@
       "description": "Rasteriser une page PDF ou une figure vers PNG dans extracts/",
       "agent": "plan",
       "template": "L'utilisateur veut une page PDF ou une figure en PNG pour la vision. Appelle UNIQUEMENT doc_render_pages. file est obligatoire. Deux cas, a ne pas confondre : (1) PAGE PDF citee (page 4, p.12, pages 3-5) → pages='4' (index de feuille, 1-based). (2) FIGURE / TABLEAU / SCHEMA / DIAGRAMME / GRAPHIQUE sans numero de page (figure 2, fig. 2, tableau 3, schema 1, diagramme 4, graphique 5) → figure='2' ou figure='tableau 3' ou figure='diagramme 4' ou figure='graphique 5'. Interdit : copier le numero de figure dans pages ; 'figure 2' n'est PAS pages='2'. Si ni page ni figure : STOP et demande. Pas all, pas *, pas un PDF entier. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Joindre le PNG au chat via @ Add Image pour la vision.\n\n$ARGUMENTS"
+    },
+    "wiki": {
+      "description": "Chercher dans le wiki Confluence ATHENA-XIFU (memoire, pas preuve)",
+      "agent": "plan",
+      "template": "Utilise la skill wiki. Confluence = contexte / procedure, pas une datasheet. Appelle wiki_search(query=$ARGUMENTS). Restitue TOUS les hits dans le chat, chaque titre en lien markdown [titre](url) cliquable. Ne filtre pas a 1-2 pages. Si l'utilisateur demande plus de resultats : relancer avec limit plus haut (max 25), pas un resume. N'appelle wiki_get ni wiki_stage tant qu'il n'a pas designe une page. PJ non telechargees : cherry-pick manuel sur le lien. Un chiffre wiki est a confirmer sauf spec interne adoptee dans NOTES.md. Interdit : ecrire sur le wiki, sortir de l'allowlist, traiter le wiki comme method:native.\n\n$ARGUMENTS"
     }
   },
 
@@ -137,6 +142,7 @@
       "*case_lint.py*": "allow",
       "*stage_image.py*": "allow",
       "*render_pages.py*": "allow",
+      "*wiki.py*": "allow",
       "python analysis/*": "allow",
       "python -c*": "deny",
       "python -c *": "deny",
