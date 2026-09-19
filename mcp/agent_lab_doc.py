@@ -2,7 +2,7 @@
 """
 agent-lab :: agent_lab_doc.py  v2.0.0
 
-Facade MCP sur les trois scripts de la toolbox. Sa raison d'etre est une seule
+Facade MCP sur les scripts de la toolbox. Sa raison d'etre est une seule
 phrase : un script global reste INVISIBLE dans le schema de tools d'un agent,
 donc le modele prefere reecrire un parser plutot que de se souvenir du script.
 Un tool MCP, lui, est dans le schema a chaque tour.
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,10 +55,13 @@ server = MCPServer(
     name="agent-lab-doc",
     instructions=(
         "Document I/O for engineering case folders. ALWAYS use these tools to read "
-        "or write PDF, DOCX, XLSX, XLS, PPTX, CSV and ODS files. Never write your "
-        "own parser: no pymupdf, fitz, pdfplumber, python-docx, openpyxl or pptx "
-        "code inside a case folder. Start with doc_inventory, then doc_extract, "
-        "then read the produced Markdown in extracts/."
+        "or write PDF, DOCX, XLSX, XLS, PPTX, CSV, ODS and chat images. Never write "
+        "your own parser: no pymupdf, fitz, pdfplumber, python-docx, openpyxl or pptx "
+        "code inside a case folder. To save a chat screenshot into sources/, call "
+        "doc_stage_image — never Copy-Item, never write_file. To rasterize named PDF "
+        "pages into extracts/*.pdf.pN.png for vision, call doc_render_pages with "
+        "file and pages (required, never all). Do not rewrite extracts/*.pdf.md. "
+        "Start with doc_inventory, then doc_extract, then read the Markdown in extracts/."
     ),
 )
 
@@ -82,6 +86,7 @@ def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
         encoding="utf-8",
         errors="replace",
         timeout=3600,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
     )
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
@@ -120,11 +125,34 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         root,
     )
     if code == 3:
-        return (
-            f"Aucune source trouvee dans {root / subdir}.\n"
-            "Verifie que les documents sont bien dans `sources/`, ou passe "
-            "subdir='.' si l'affaire n'est pas encore normalisee."
-        )
+        stray_docs = [
+            p.name
+            for p in root.iterdir()
+            if p.is_file()
+            and p.suffix.lower() in {".pdf", ".docx", ".xlsx", ".pptx", ".xls", ".doc"}
+        ]
+        stray_images = [
+            p.name
+            for p in root.iterdir()
+            if p.is_file()
+            and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+        ]
+        lines = [
+            f"Aucune source trouvee dans {root / subdir}.",
+            "Les documents doivent etre dans `sources/` avant l'inventaire.",
+        ]
+        if stray_docs:
+            lines.append("A ranger dans sources/ : " + ", ".join(stray_docs))
+        if stray_images:
+            lines.append("A ranger dans sources/images/ : " + ", ".join(stray_images))
+        if stray_docs or stray_images:
+            lines.append(
+                "Je ne deplace rien sans accord. Apres deplacement, relancer "
+                "doc_inventory (tool name: doc_inventory, not agent-lab-doc_doc_inventory)."
+            )
+        else:
+            lines.append("subdir='.' seulement si les originaux sont deja a la racine.")
+        return "\n".join(lines)
     if code != 0 or not stdout.strip():
         return fail(code, stderr, "verifier le chemin, puis relancer doc_inventory")
 
@@ -164,7 +192,11 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         "extraction method recorded per page. THIS IS THE ONLY WAY to read a "
         "binary document. Idempotent: unchanged files are skipped. Lire un PDF, "
         "un Word, un Excel, un PowerPoint d'une affaire et le convertir en "
-        "Markdown exploitable."
+        "Markdown exploitable. "
+        "file is optional. Prefer a path from the case root: sources/foo.pdf. "
+        "A bare name foo.pdf is looked up in subdir (default sources/). "
+        "If extracts/ already has the .md, READ THAT FILE instead of re-extracting. "
+        "Do not retry with force=true when the error is 'fichier absent'."
     )
 )
 def doc_extract(
@@ -177,7 +209,7 @@ def doc_extract(
     vlm_verify: bool = False,
     vlm_max_pages: int = 20,
 ) -> str:
-    """Extraction vers extracts/. `file` cible un seul document si besoin."""
+    """Extraction vers extracts/. `file` : `sources/a.pdf` ou le nom seul dans `subdir`."""
     root = resolve_case(case_dir)
     if layout not in ("auto", "on", "off"):
         return "Argument invalide : layout doit valoir 'auto', 'on' ou 'off'."
@@ -208,6 +240,13 @@ def doc_extract(
     if code == 3:
         return (
             f"Aucune source dans {root / subdir}. Verifie le rangement des documents."
+        )
+    if code == 2:
+        return fail(
+            code,
+            stderr,
+            "file='sources/<nom>' (relatif a la racine de l'affaire). "
+            "Un nom seul est aussi accepte. Ne pas relancer avec force=true.",
         )
     if not stdout.strip():
         return fail(code, stderr, "relancer doc_extract avec force=true")
@@ -266,12 +305,87 @@ def doc_extract(
 # --------------------------------------------------------------------------- #
 # Ecriture
 # --------------------------------------------------------------------------- #
+CASE_ASSET_LINK_RE = re.compile(
+    r"(!?\[[^\]]*\]\()(?!\.\./)((?:sources|extracts)/[^)]+)\)"
+)
+
+
+def relativize_case_links(text: str, markdown_path: str) -> str:
+    """Un lien sources/… est ancre a la racine. Dans output/*.md il faut ../."""
+    posix = markdown_path.replace("\\", "/").lstrip("./")
+    parts = [p for p in posix.split("/") if p and p != "."]
+    depth = max(len(parts) - 1, 0)
+    if depth == 0:
+        return text
+    prefix = "../" * depth
+
+    def repl(match: re.Match[str]) -> str:
+        return f"{match.group(1)}{prefix}{match.group(2)})"
+
+    return CASE_ASSET_LINK_RE.sub(repl, text)
+
+
+def stage_markdown(
+    root: Path,
+    markdown_path: str,
+    markdown: str,
+    out_path: str,
+) -> tuple[str, str]:
+    """Prepare a Markdown input for write_office.py.
+
+    `plan` n'a souvent pas l'outil write (edit deny hors NOTES/output).
+    Le modele doit pouvoir passer le texte deja valide dans `markdown=`.
+    Retourne (chemin relatif, message d'erreur). Erreur vide = ok.
+    """
+    content = markdown or ""
+    path = (markdown_path or "").strip().replace("\\", "/")
+    if path.startswith("extracts/") or "/extracts/" in f"/{path}":
+        return (
+            "",
+            "Un brouillon de livrable ne va pas dans extracts/. "
+            "Passe le Markdown dans l'argument markdown=, out_path sous output/.",
+        )
+    if content.strip():
+        if not path:
+            stem = Path(out_path or "output/livrable.docx").stem or "livrable"
+            path = f"output/{stem}.md"
+        dest = (root / path).resolve()
+        try:
+            dest.relative_to(root.resolve())
+        except ValueError:
+            return "", f"chemin hors affaire : {path}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(relativize_case_links(content, path), encoding="utf-8")
+        return path, ""
+    if not path:
+        return (
+            "",
+            "Fournir markdown= (texte du PV deja montre a l'utilisateur) "
+            "ou markdown_path sous output/. Ne pas chercher extracts/pv.md.",
+        )
+    source = root / path
+    if not source.is_file():
+        return (
+            "",
+            f"entree introuvable : {source}. "
+            "Passe le contenu dans markdown=. Ne cree pas extracts/pv.md.",
+        )
+    existing = source.read_text(encoding="utf-8-sig")
+    fixed = relativize_case_links(existing, path)
+    if fixed != existing:
+        source.write_text(fixed, encoding="utf-8")
+    return path, ""
+
+
 def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
     code, _, stderr = run_script("write_office.py", [kind, *args], root)
     if code != 0:
         remedy = {
             4: "installer la toolbox : pip install -r requirements.txt",
-            5: "verifier le fichier d'entree et son format",
+            5: (
+                "si le .md n'existe pas, passer le texte dans markdown= "
+                "(plan n'a pas l'outil write). Ne pas creer extracts/pv.md."
+            ),
             6: "verifier les droits d'ecriture sur output/",
         }.get(code, "relire le message d'erreur ci-dessus")
         return fail(code, stderr, remedy)
@@ -288,21 +402,27 @@ def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
     description=(
         "Write a Word .docx deliverable from a Markdown file. Supports headings, "
         "lists, pipe tables, code blocks, quotes and a corporate style template. "
-        "THIS IS THE ONLY WAY to produce a .docx. Produire un livrable Word a "
-        "partir d'un Markdown."
+        "THIS IS THE ONLY WAY to produce a .docx. After the user validates the "
+        "Markdown in chat, call this tool with markdown=<that text> and "
+        "out_path=output/<name>.docx. Do not read extracts/pv.md. Do not mkdir. "
+        "markdown_path is optional if markdown is provided."
     )
 )
 def doc_write_docx(
-    markdown_path: str,
     out_path: str,
+    markdown_path: str = "",
+    markdown: str = "",
     title: str = "",
     reference: str = "",
     strip_anchors: bool = False,
     case_dir: str = "",
 ) -> str:
-    """Markdown -> DOCX dans output/."""
+    """Markdown -> DOCX dans output/. `markdown` = texte deja valide (preferable)."""
     root = resolve_case(case_dir)
-    args = ["--in", markdown_path, "--out", out_path]
+    source, error = stage_markdown(root, markdown_path, markdown, out_path)
+    if error:
+        return fail(5, error, "passer markdown=<texte du PV>, out_path=output/pv.docx")
+    args = ["--in", source, "--out", out_path]
     if title:
         args += ["--title", title]
     if reference:
@@ -318,7 +438,8 @@ def doc_write_docx(
     description=(
         "Write an Excel .xlsx deliverable from a JSON spec or a CSV file. Numbers "
         "stored as text are converted back to real numbers, headers are frozen. "
-        "THIS IS THE ONLY WAY to produce a .xlsx. Produire un classeur Excel."
+        "THIS IS THE ONLY WAY to produce a .xlsx. Produire un classeur Excel "
+        "dans output/ (jamais extracts/). Do not mkdir."
     )
 )
 def doc_write_xlsx(
@@ -335,25 +456,167 @@ def doc_write_xlsx(
 @server.tool(
     description=(
         "Write a PDF deliverable from a Markdown file, fully locally, without "
-        "LibreOffice or any external service. Produire un PDF a partir d'un "
-        "Markdown, en local."
+        "LibreOffice or any external service. After the user validates Markdown "
+        "in chat, pass it as markdown= with out_path under output/. "
+        "Do not use extracts/pv.md."
     )
 )
 def doc_write_pdf(
-    markdown_path: str,
     out_path: str,
+    markdown_path: str = "",
+    markdown: str = "",
     title: str = "",
     strip_anchors: bool = False,
     case_dir: str = "",
 ) -> str:
     """Markdown -> PDF dans output/."""
     root = resolve_case(case_dir)
-    args = ["--in", markdown_path, "--out", out_path]
+    source, error = stage_markdown(root, markdown_path, markdown, out_path)
+    if error:
+        return fail(5, error, "passer markdown=<texte>, out_path=output/x.pdf")
+    args = ["--in", source, "--out", out_path]
     if title:
         args += ["--title", title]
     if strip_anchors:
         args.append("--strip-anchors")
     return _write("pdf", args, root, out_path)
+
+
+# --------------------------------------------------------------------------- #
+# Sources : image du chat Kilo
+# --------------------------------------------------------------------------- #
+@server.tool(
+    description=(
+        "Save the latest image pasted in the Kilo chat into sources/ so it can be "
+        "referenced from NOTES.md. THIS IS THE ONLY WAY to persist a chat image: "
+        "the bytes live in kilo.db, not on a disk path the agent can copy. Use when "
+        "the user says 'sauvegarde cette image', 'enregistre la capture', 'mets "
+        "l'image du chat dans sources', 'save this screenshot to sources', or wants "
+        "a Markdown image link. dest is required (sources/images/nom.png or just "
+        "nom.png; a bare name or sources/nom.png lands in sources/images/). "
+        "Do not pass base64. Do not use Copy-Item, bash, or write_file: sources/ is "
+        "denied and the chat binary is not a file. src_path only if the file already "
+        "exists on disk. Sauver une image du chat Kilo dans sources/images/."
+    )
+)
+def doc_stage_image(
+    dest: str,
+    src_path: str = "",
+    force: bool = False,
+    case_dir: str = "",
+) -> str:
+    """Ecrit une image dans sources/. Defaut : derniere piece jointe du chat Kilo."""
+    root = resolve_case(case_dir)
+    args = ["--dest", dest, "--root", ".", "--json-report", "-"]
+    if src_path:
+        args += ["--src", src_path]
+    if force:
+        args.append("--force")
+    code, stdout, stderr = run_script("stage_image.py", args, root)
+    if code == 0 and stdout.strip():
+        try:
+            report = json.loads(stdout)
+        except json.JSONDecodeError:
+            return stdout.strip()
+        return (
+            f"{'Deja presente' if report.get('status') == 'skipped' else 'Image posee'} "
+            f": {report.get('dest')} ({report.get('bytes', 0)} octets, via "
+            f"{report.get('source')}).\n"
+            f"Reference Markdown (NOTES.md) : {report.get('markdown')}\n"
+            f"Reference Markdown (output/ ou analysis/) : "
+            f"{report.get('markdown_from_output')}\n"
+            "NOTES.md : premiere ligne. output/*.md ou analysis/*.md : seconde "
+            "ligne (../sources/images/...). Ne pas relire le PNG avec read_file, "
+            "ne pas reessayer en bash."
+        )
+    remedy = {
+        2: "dest='sources/images/<nom>.png' (ou le nom seul). Pas de chemin absolu.",
+        3: (
+            "coller l'image dans le chat Kilo de CETTE affaire (Shift+glisser "
+            "ou @ Add Image), puis relancer doc_stage_image. Sinon deposer le "
+            "fichier a la main dans sources/images/."
+        ),
+        4: "ouvrir Kilo dans le dossier affaire, ou passer src_path vers un fichier disque.",
+        5: "choisir un autre nom, ou force=true seulement pour ecraser.",
+        6: "dest doit etre sous sources/ (defaut sources/images/), image < 20 Mo.",
+    }.get(code, "relire le message d'erreur")
+    return fail(code, stderr or stdout, remedy)
+
+
+# --------------------------------------------------------------------------- #
+# Pages PDF -> PNG (vision ciblee)
+# --------------------------------------------------------------------------- #
+@server.tool(
+    description=(
+        "Rasterize ONLY the PDF pages the user named in the prompt into PNG files "
+        "under extracts/ (mirror: sources/spec.pdf page 4 -> extracts/spec.pdf.p4.png). "
+        "THIS IS NOT a second ingest and NOT MinerU/RAG: pymupdf4llm extracts stay "
+        "the citable Markdown. pages is REQUIRED (e.g. '4' or '3-5,8'). Never all, "
+        "never *, never a whole PDF, never all of sources/. Max 8 pages per call. "
+        "After success, insert the returned Markdown image links into NOTES.md. "
+        "Do NOT rewrite extracts/*.pdf.md. Do not Copy-Item, do not write_file, "
+        "do not screenshot via bash. Use when the user says 'rends la page 4', "
+        "'schema page 12', 'vision sur cette page', 'convertis les pages 3 et 4', "
+        "or needs a full page the extract Markdown cannot show. "
+        "Rasteriser des pages PDF nommees vers PNG, pour vision dans le chat."
+    )
+)
+def doc_render_pages(
+    file: str,
+    pages: str,
+    dpi: int = 200,
+    force: bool = False,
+    case_dir: str = "",
+) -> str:
+    """Rasterise des pages citees d'un PDF de sources/ vers extracts/*.pdf.pN.png."""
+    root = resolve_case(case_dir)
+    args = [
+        "--file", file,
+        "--pages", pages,
+        "--root", ".",
+        "--dpi", str(dpi),
+        "--json-report", "-",
+    ]
+    if force:
+        args.append("--force")
+    code, stdout, stderr = run_script("render_pages.py", args, root)
+    if code == 0 and stdout.strip():
+        try:
+            report = json.loads(stdout)
+        except json.JSONDecodeError:
+            return stdout.strip()
+        lines = [
+            f"Pages rendues : {report.get('source')} @ {report.get('dpi')} dpi.",
+            "NOTES.md : coller markdown. output/*.md ou analysis/*.md : coller "
+            "markdown_from_output (../extracts/...). "
+            "Ne pas reecrire extracts/*.pdf.md. "
+            "Joindre le PNG au chat / sous-agent vision (@ Add Image), "
+            "ne pas le relire avec read_file.",
+        ]
+        for item in report.get("pages") or []:
+            label = (
+                "deja present" if item.get("status") == "skipped" else "ecrit"
+            )
+            lines.append(
+                f"- p{item.get('page')} {label} : {item.get('dest')} "
+                f"({item.get('width')}x{item.get('height')})"
+            )
+            lines.append(f"  NOTES.md : {item.get('markdown')}")
+            lines.append(f"  output/ : {item.get('markdown_from_output')}")
+        return "\n".join(lines)
+    remedy = {
+        2: (
+            "pages est obligatoire (ex. pages='4' ou '3-5,8'). "
+            "Pas all, pas *, pas un PDF entier. file='sources/<nom>.pdf' "
+            "ou le nom seul. Si le prompt n'a pas de numero : demander, "
+            "ne pas inventer une plage."
+        ),
+        3: "verifier le chemin sous sources/. Un nom seul est cherche dans sources/.",
+        4: "installer la toolbox : pip install -r requirements.txt",
+        5: "choisir d'autres pages, ou force=true seulement pour ecraser le PNG.",
+        6: "verifier les numeros de page (1-based, dans les bornes du PDF).",
+    }.get(code, "relire le message d'erreur")
+    return fail(code, stderr or stdout, remedy)
 
 
 # --------------------------------------------------------------------------- #
@@ -382,7 +645,8 @@ def case_lint(case_dir: str = "", strict: bool = False) -> str:
 
 @server.tool(
     description=(
-        "Normalise a case folder: create sources/, extracts/, output/, analysis/ "
+        "Normalise a case folder: create sources/, sources/images/, extracts/, "
+        "output/, analysis/ and drop the AGENTS.md and NOTES.md context templates "
         "and drop the AGENTS.md and NOTES.md context templates if missing. Run "
         "once when opening a new case. Normaliser un nouveau dossier d'affaire."
     )
@@ -391,7 +655,7 @@ def case_init(case_dir: str = "", case_name: str = "") -> str:
     """Cree la convention de repertoires et pose les gabarits de contexte."""
     root = resolve_case(case_dir)
     created, skipped = [], []
-    for name in ("sources", "extracts", "output", "analysis"):
+    for name in ("sources", "extracts", "output", "analysis", "sources/images"):
         target = root / name
         if target.is_dir():
             skipped.append(name + "/")
@@ -421,11 +685,13 @@ def case_init(case_dir: str = "", case_name: str = "") -> str:
         )
         created.append(destination)
 
-    stray = [
-        p.name
-        for p in root.iterdir()
-        if p.is_file()
-        and p.suffix.lower() in {".pdf", ".docx", ".xlsx", ".pptx", ".xls", ".doc"}
+    image_ext = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
+    doc_ext = {".pdf", ".docx", ".xlsx", ".pptx", ".xls", ".doc"}
+    stray_docs = [
+        p.name for p in root.iterdir() if p.is_file() and p.suffix.lower() in doc_ext
+    ]
+    stray_images = [
+        p.name for p in root.iterdir() if p.is_file() and p.suffix.lower() in image_ext
     ]
     lines = [f"Affaire '{name}' normalisee dans {root}."]
     if created:
@@ -434,13 +700,25 @@ def case_init(case_dir: str = "", case_name: str = "") -> str:
         lines.append("Deja present : " + ", ".join(skipped))
     for problem in problems:
         lines.append("ATTENTION : " + problem)
-    if stray:
+    if stray_docs or stray_images:
+        if stray_docs:
+            lines.append(
+                "A ranger dans sources/ : "
+                + ", ".join(stray_docs)
+                + " (je ne deplace rien sans ton accord)."
+            )
+        if stray_images:
+            lines.append(
+                "A ranger dans sources/images/ : "
+                + ", ".join(stray_images)
+                + " (je ne deplace rien sans ton accord)."
+            )
         lines.append(
-            "A ranger dans sources/ : "
-            + ", ".join(stray)
-            + " (je ne deplace rien sans ton accord)."
+            "Prochaine etape : attendre le feu vert pour deplacer, "
+            "puis doc_inventory. Ne pas inventorier une sources/ vide."
         )
-    lines.append("Prochaine etape : doc_inventory.")
+    else:
+        lines.append("Prochaine etape : doc_inventory.")
     return "\n".join(lines)
 
 

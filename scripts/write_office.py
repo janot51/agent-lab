@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: write_office.py  v2.0.0
+agent-lab :: write_office.py  v2.0.1
 
 Production de livrables. Seul point d'ecriture de format binaire de toute la
 chaine : un agent n'ecrit jamais lui-meme un .docx, il appelle ceci.
@@ -12,7 +12,9 @@ Trois sorties, aucune dependance systeme :
 
 Sous-ensemble Markdown reconnu : titres # a ######, paragraphes, listes a puces
 et numerotees, tableaux a barres verticales, blocs de code encadres, citations,
-regles horizontales, et en ligne **gras**, *italique*, `code`, [lien](url).
+regles horizontales, images `![alt](chemin)`, et en ligne **gras**, *italique*,
+`code`, [lien](url). Un `![…](sources/…)` dans output/*.md est resolu depuis la
+racine de l'affaire (CWD), pas seulement depuis le dossier du .md.
 Les commentaires d'ancrage `<!-- page:12 method:native -->` produits par
 extract.py sont reconnus et convertis en marque de provenance discrete, ou
 supprimes avec --strip-anchors.
@@ -61,14 +63,19 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 TOOL = "agent-lab/write_office.py"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 log = logging.getLogger("write_office")
 
 ANCHOR_RE = re.compile(r"<!--\s*page:(\d+)\s+method:([\w]+)([^>]*)-->")
-INLINE_RE = re.compile(
-    r"(\*\*.+?\*\*|__.+?__|\*[^*\n]+?\*|_[^_\n]+?_|`[^`\n]+?`|\[[^\]\n]+?\]\([^)\n]+?\))"
+IMAGE_LINE_RE = re.compile(
+    r"^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)\s*$"
 )
+INLINE_RE = re.compile(
+    r"(\*\*.+?\*\*|__.+?__|\*[^*\n]+?\*|_[^_\n]+?_|`[^`\n]+?`|!?\[[^\]\n]*\]\([^)\n]+?\))"
+)
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"}
+MAX_IMAGE_INCHES = 6.2
 
 
 def setup_logging(verbose: bool) -> None:
@@ -97,12 +104,13 @@ class InvalidInput(RuntimeError):
 # --------------------------------------------------------------------------- #
 @dataclass
 class Block:
-    kind: str                      # heading|para|list|olist|table|code|quote|rule|anchor
+    kind: str                      # heading|para|list|olist|table|code|quote|rule|anchor|image
     text: str = ""
     level: int = 0
     items: list[str] | None = None
     rows: list[list[str]] | None = None
     language: str = ""
+    src: str = ""
 
 
 def parse_markdown(text: str, strip_anchors: bool) -> list[Block]:
@@ -222,6 +230,15 @@ def parse_markdown(text: str, strip_anchors: bool) -> list[Block]:
             blocks.append(Block(kind, items=items))
             continue
 
+        image = IMAGE_LINE_RE.match(line)
+        if image:
+            flush_para()
+            blocks.append(
+                Block("image", text=image.group(1).strip(), src=image.group(2).strip())
+            )
+            index += 1
+            continue
+
         para.append(line)
         index += 1
 
@@ -246,12 +263,60 @@ def inline_tokens(text: str) -> list[tuple[str, str]]:
         elif part.startswith("`") and part.endswith("`"):
             out.append(("code", part[1:-1]))
         else:
-            link = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", part)
+            link = re.fullmatch(r"(!?)\[([^\]]*)\]\(([^)]+)\)", part)
             if link:
-                out.append(("", f"{link.group(1)} ({link.group(2)})"))
+                bang, label, href = link.groups()
+                if bang:
+                    out.append(("", label.strip() or href.strip()))
+                else:
+                    out.append(("", f"{label} ({href})"))
             else:
                 out.append(("", part))
     return out or [("", text)]
+
+
+def resolve_image(src: str, md_path: Path | None, cwd: Path) -> Path | None:
+    """Trouve le fichier image. Un lien `sources/…` dans output/*.md pointe
+    vers la racine de l'affaire, pas vers output/sources/."""
+    raw = (src or "").strip().strip("<>").replace("\\", "/")
+    if not raw or raw.startswith(("http://", "https://", "data:", "mailto:")):
+        return None
+    candidates: list[Path] = []
+    path = Path(raw)
+    if path.is_absolute() or (len(raw) >= 2 and raw[1] == ":"):
+        candidates.append(Path(raw))
+    else:
+        if md_path is not None:
+            here = md_path.parent
+            for _ in range(5):
+                candidates.append(here / raw)
+                if here.parent == here:
+                    break
+                here = here.parent
+        candidates.append(cwd / raw)
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        key = str(resolved).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        if resolved.is_file() and resolved.suffix.lower() in IMAGE_EXT:
+            return resolved
+    return None
+
+
+def image_width_inches(path: Path, max_inches: float = MAX_IMAGE_INCHES) -> float:
+    try:
+        import pymupdf
+
+        pix = pymupdf.Pixmap(str(path))
+        return min(max(pix.width / 96.0, 0.4), max_inches)
+    except Exception:
+        return max_inches
 
 
 # --------------------------------------------------------------------------- #
@@ -277,14 +342,20 @@ def style_or_none(document, *names: str):
 
 
 def write_docx(
-    blocks: list[Block], out: Path, title: str, reference: Path | None
+    blocks: list[Block],
+    out: Path,
+    title: str,
+    reference: Path | None,
+    md_path: Path | None = None,
+    cwd: Path | None = None,
 ) -> None:
     try:
         import docx
         from docx.enum.text import WD_ALIGN_PARAGRAPH
-        from docx.shared import Pt
+        from docx.shared import Inches, Pt
     except ImportError as exc:
         raise MissingDependency(f"python-docx absent : {exc}") from exc
+    cwd = cwd or Path.cwd()
 
     if reference is not None:
         if not reference.is_file():
@@ -367,6 +438,26 @@ def write_docx(
             run.italic = True
             run.font.size = Pt(8)
             paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        elif block.kind == "image":
+            path = resolve_image(block.src, md_path, cwd)
+            if path is None:
+                log.warning("image introuvable : %s", block.src)
+                paragraph = document.add_paragraph()
+                run = paragraph.add_run(f"[image introuvable: {block.src}]")
+                run.italic = True
+            else:
+                try:
+                    document.add_picture(str(path), width=Inches(image_width_inches(path)))
+                except Exception as exc:
+                    log.warning("image non inseree %s : %s", path.name, exc)
+                    paragraph = document.add_paragraph()
+                    run = paragraph.add_run(f"[image non inseree: {block.src}]")
+                    run.italic = True
+            if block.text:
+                caption = document.add_paragraph()
+                run = caption.add_run(block.text)
+                run.italic = True
+                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
         elif block.kind == "rule":
             document.add_paragraph("_" * 60)
 
@@ -394,6 +485,8 @@ th { background-color: #eeeeee; }
 pre { font-family: monospace; font-size: 8.5pt; background-color: #f4f4f4; padding: 4pt; }
 blockquote { margin: 0 0 6pt 12pt; font-style: italic; color: #444444; }
 .anchor { font-size: 7.5pt; font-style: italic; color: #777777; text-align: right; }
+.caption { font-size: 9pt; font-style: italic; text-align: center; color: #444444; margin: 0 0 10pt 0; }
+img { max-width: 100%; height: auto; display: block; margin: 6pt auto; }
 hr { border: 0; border-top: 0.5pt solid #999999; }
 """
 
@@ -413,11 +506,14 @@ def inline_html(text: str) -> str:
     return "".join(out)
 
 
-def blocks_to_html(blocks: list[Block], title: str) -> str:
+def blocks_to_html(
+    blocks: list[Block], title: str, image_hrefs: dict[int, str] | None = None
+) -> str:
     parts: list[str] = []
+    hrefs = image_hrefs or {}
     if title:
         parts.append(f"<h1>{_html.escape(title)}</h1>")
-    for block in blocks:
+    for index, block in enumerate(blocks):
         if block.kind == "heading":
             tag = f"h{min(block.level, 6)}"
             parts.append(f"<{tag}>{inline_html(block.text)}</{tag}>")
@@ -447,19 +543,57 @@ def blocks_to_html(blocks: list[Block], title: str) -> str:
             parts.append(f"<blockquote>{inline_html(block.text)}</blockquote>")
         elif block.kind == "anchor":
             parts.append(f"<p class='anchor'>{_html.escape(block.text)}</p>")
+        elif block.kind == "image":
+            alt = _html.escape(block.text or "")
+            href = hrefs.get(index)
+            if href:
+                parts.append(f'<p><img src="{_html.escape(href)}" alt="{alt}"/></p>')
+                if block.text:
+                    parts.append(f'<p class="caption">{alt}</p>')
+            else:
+                parts.append(
+                    f"<p><i>[image introuvable: {_html.escape(block.src)}]</i></p>"
+                )
         elif block.kind == "rule":
             parts.append("<hr/>")
     return "<html><body>" + "".join(parts) + "</body></html>"
 
 
-def write_pdf(blocks: list[Block], out: Path, title: str, css: str | None) -> None:
+def write_pdf(
+    blocks: list[Block],
+    out: Path,
+    title: str,
+    css: str | None,
+    md_path: Path | None = None,
+    cwd: Path | None = None,
+) -> None:
     try:
         import pymupdf
     except ImportError as exc:
         raise MissingDependency(f"pymupdf absent : {exc}") from exc
 
-    html = blocks_to_html(blocks, title)
-    story = pymupdf.Story(html=html, user_css=css or DEFAULT_CSS)
+    cwd = cwd or Path.cwd()
+    archive = pymupdf.Archive()
+    hrefs: dict[int, str] = {}
+    embedded = 0
+    for index, block in enumerate(blocks):
+        if block.kind != "image":
+            continue
+        path = resolve_image(block.src, md_path, cwd)
+        if path is None:
+            log.warning("image introuvable : %s", block.src)
+            continue
+        embedded += 1
+        suffix = path.suffix.lower() if path.suffix.lower() in IMAGE_EXT else ".png"
+        name = f"img{embedded}{suffix}"
+        archive.add(path.read_bytes(), name)
+        hrefs[index] = name
+
+    html = blocks_to_html(blocks, title, hrefs)
+    story_kw: dict[str, Any] = {"html": html, "user_css": css or DEFAULT_CSS}
+    if embedded:
+        story_kw["archive"] = archive
+    story = pymupdf.Story(**story_kw)
     page = pymupdf.paper_rect("a4")
     frame = page + (56, 56, -56, -56)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -696,10 +830,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 opts.title = ""
             if opts.format == "docx":
                 reference = Path(opts.reference) if opts.reference else None
-                write_docx(blocks, target, opts.title, reference)
+                write_docx(
+                    blocks, target, opts.title, reference, source, Path.cwd()
+                )
             else:
                 css = Path(opts.css).read_text(encoding="utf-8") if opts.css else None
-                write_pdf(blocks, target, opts.title, css)
+                write_pdf(blocks, target, opts.title, css, source, Path.cwd())
         else:
             sheets = load_table_input(source, opts.sheet)
             write_xlsx(sheets, target)

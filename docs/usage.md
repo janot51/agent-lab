@@ -11,7 +11,7 @@ La toolbox est globale (`AGENT_LAB_HOME`). L'affaire ne contient que des donnée
 et des livrables. Si tu ouvres `agent-lab`, l'agent travaillera sur le code de
 la toolbox au lieu des PDF.
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 7 tools.
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 9 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ## Déroulement
@@ -19,6 +19,8 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 | Tu veux | Tu tapes | Tu dois voir | Tu t'arrêtes |
 |---|---|---|---|
 | Démarrer | `/intake` | `sources/ extracts/ output/ analysis/` créés, inventaire **chiffré**, question demandée | **Oui.** Pas d'extraction sans feu vert. |
+| Ranger une image du chat | `/stage-image nom.png` | fichier dans `sources/images/`, `![](sources/images/…)` dans `NOTES.md`, `![](../sources/images/…)` dans `output/` | Si le tool dit qu'il n'y a pas d'image : recoller dans **ce** chat |
+| Voir une page PDF en vision | `/render-pages sources/spec.pdf 4` | PNG `extracts/spec.pdf.p4.png`, `../extracts/…` dans `output/` | Si aucun numéro de page : le demander. Jamais tout le PDF. Ne pas réécrire l'extrait `.md` |
 | Extraire | `/ingest` | un `.md` miroir dans `extracts/` par source, ancres `<!-- page:N method:… -->` | Après le dépouillement (3–8 lignes / doc), avant de conclure. |
 | Répondre | la question, en français | citations fichier + page, unités SI, section Limites | Si une valeur est `vlm` ou `vlm_disputed` : « à confirmer ». |
 | Livrer | `/deliver` | Markdown relu **puis** `output/*.docx` / `.xlsx` / `.pdf` | Après relecture du Markdown, avant le binaire. |
@@ -29,8 +31,9 @@ Si les commandes `/` n'apparaissent pas, coller [premiere-session.md](premiere-s
 ## Layout de l'affaire
 
 ```
-sources/     originaux, jamais modifiés, jamais lus à la main par l'agent
-extracts/    seule base de citation (Markdown + .meta.json)
+sources/            originaux, jamais modifiés, jamais lus à la main par l'agent
+sources/images/     captures et schémas collés (via `/stage-image`)
+extracts/           seule base de citation (Markdown + .meta.json) ; PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits
 output/      livrables
 analysis/    scripts de calcul uniquement (numpy, csv, pas pymupdf)
 NOTES.md     question, décisions datées, contradictions
@@ -77,4 +80,5 @@ conduite, pas un détail d'hygiène.
 
 - « Écris un script pour ouvrir ce PDF. »
 - Extraire toute l'affaire en `vlm=auto` « pour être sûr ».
+- Rasteriser tout un PDF (ou tout `sources/`) en images « pour la vision ».
 - Un livrable binaire avant d'avoir lu le Markdown.

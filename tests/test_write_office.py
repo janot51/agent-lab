@@ -134,3 +134,85 @@ def test_invalid_json_exits_5(tmp_path: Path):
     bad.write_text("{ceci n'est pas du json", encoding="utf-8")
     result = write("xlsx", ["--in", str(bad), "--out", str(tmp_path / "x.xlsx")], tmp_path)
     assert result.returncode == 5
+
+
+def test_parse_markdown_keeps_images_as_blocks():
+    import sys
+
+    sys.path.insert(0, str(HOME / "scripts"))
+    import write_office as wo  # noqa: E402
+
+    blocks = wo.parse_markdown(
+        "# Titre\n\n![trame](sources/frame.png)\n\nSuite.\n", False
+    )
+    assert [b.kind for b in blocks] == ["heading", "image", "para"]
+    assert blocks[1].src == "sources/frame.png"
+    assert blocks[1].text == "trame"
+
+
+PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def _note_with_image(tmp_path: Path, href: str) -> Path:
+    (tmp_path / "sources").mkdir(exist_ok=True)
+    (tmp_path / "output").mkdir(exist_ok=True)
+    (tmp_path / "sources" / "frame.png").write_bytes(PNG_1X1)
+    md = tmp_path / "output" / "note.md"
+    md.write_text(f"# Titre\n\n![trame]({href})\n\nSuite.\n", encoding="utf-8")
+    return md
+
+
+def test_docx_embeds_image_linked_from_case_root(tmp_path: Path):
+    """Le lien sources/… dans output/*.md doit trouver le PNG a la racine."""
+    import docx
+
+    md = _note_with_image(tmp_path, "sources/frame.png")
+    out = tmp_path / "output" / "note.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = docx.Document(str(out))
+    assert len(document.inline_shapes) == 1
+    texts = "\n".join(p.text for p in document.paragraphs)
+    assert "image introuvable" not in texts
+    assert "trame" in texts
+
+
+def test_docx_embeds_image_linked_from_output_relative(tmp_path: Path):
+    import docx
+
+    md = _note_with_image(tmp_path, "../sources/frame.png")
+    out = tmp_path / "output" / "note.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert len(docx.Document(str(out)).inline_shapes) == 1
+
+
+def test_pdf_embeds_image_linked_from_case_root(tmp_path: Path):
+    import pymupdf
+
+    md = _note_with_image(tmp_path, "sources/frame.png")
+    out = tmp_path / "output" / "note.pdf"
+    result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = pymupdf.open(str(out))
+    images = [img for page in document for img in page.get_images()]
+    document.close()
+    assert images, "aucune image embarquee dans le PDF"
+
+
+def test_missing_image_is_placeholder_not_failure(tmp_path: Path):
+    import docx
+
+    (tmp_path / "output").mkdir()
+    md = tmp_path / "output" / "note.md"
+    md.write_text("# Titre\n\n![x](sources/ghost.png)\n", encoding="utf-8")
+    out = tmp_path / "output" / "note.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = docx.Document(str(out))
+    texts = "\n".join(p.text for p in document.paragraphs)
+    assert "image introuvable" in texts
+    assert len(document.inline_shapes) == 0

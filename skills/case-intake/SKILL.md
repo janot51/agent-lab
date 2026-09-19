@@ -6,7 +6,10 @@ description: >-
   affaire", "prépare ce dossier", "range ce répertoire", "qu'est-ce qu'il y a
   dans ce dossier", "fais l'inventaire", "on démarre une nouvelle étude", or
   when the workspace contains PDF, DOCX, XLSX, XLS, PPTX or CSV files with no
-  sources/ extracts/ output/ layout yet. Creates the folder convention, drops
+  sources/ extracts/ output/ layout yet. Also use when the user pastes an image
+  in chat and says "sauvegarde cette image", "enregistre la capture", "mets
+  l'image du chat dans sources", "save this screenshot to sources", or wants
+  that image referenced from NOTES.md. Creates the folder convention, drops
   the AGENTS.md and NOTES.md context files, and reports real page, sheet and
   slide counts. Does NOT extract content.
 ---
@@ -27,12 +30,13 @@ exploitable et de dire ce qu'il contient, sans rien interpréter.
 
 ## Procédure
 
-1. Appelle `case_init`. Il crée `sources/`, `extracts/`, `output/`, `analysis/`
-   et pose `AGENTS.md` et `NOTES.md` s'ils manquent.
+1. Appelle `case_init`. Il crée `sources/`, `sources/images/`, `extracts/`,
+   `output/`, `analysis/` et pose `AGENTS.md` et `NOTES.md` s'ils manquent.
 2. Si `case_init` signale des documents à la racine, propose de les déplacer
-   dans `sources/` et attends la réponse.
-3. Appelle `doc_inventory`. Il rend, par fichier : chemin relatif, extension,
-   taille, nombre réel de pages / feuilles / diapositives, et `NEEDS_OCR`.
+   dans `sources/` et **arrête-toi**. N'appelle pas `doc_inventory` tant que
+   `sources/` est vide : un inventaire vide n'est pas une erreur d'encodage.
+3. Après le rangement, appelle `doc_inventory` (nom du tool : `doc_inventory`,
+   jamais `agent-lab-doc_doc_inventory`).
 4. Rapporte en français, de façon dense :
    - nombre de fichiers par type et volume total (pages, feuilles, diapos),
    - fichiers marqués `NEEDS_OCR`, nommés un par un,
@@ -44,6 +48,23 @@ exploitable et de dire ce qu'il contient, sans rien interpréter.
 7. Termine en proposant l'extraction : « J'extrais tout, ou seulement une
    partie ? »
 
+## Image collée dans le chat
+
+Kilo montre l'image au modèle ; les octets sont dans `kilo.db`, pas dans un
+fichier que bash pourrait copier. `sources/` est en `edit: deny`. Donc :
+
+1. Appelle `doc_stage_image(dest="sources/images/<nom-court>.png")`. Un nom seul
+   (`schema_alim.png`) suffit : le tool pose dans `sources/images/`. Ne passe
+   **pas** de base64.
+2. Interdit : `Copy-Item`, `write_file`, inventer un chemin, annoncer un succès
+   sans le retour du tool.
+3. Le tool rend deux lignes `![…](…)`. **Toi** tu colles `sources/images/…` dans
+   `NOTES.md`, et `../sources/images/…` dans `output/*.md` ou `analysis/*.md`. Un
+   lien `sources/…` depuis `output/` est cassé.
+4. Si le tool dit qu'il n'y a pas d'image : STOP. Demande de recoller l'image
+   dans **ce** chat (Shift+glisser ou `@` → Add Image), ou de déposer le
+   fichier à la main dans `sources/images/`. Ne contourne pas.
+
 ## Le couloir d'analyse
 
 `analysis/` existe pour le travail numérique : ajustements, moyennes, SNR,
@@ -53,7 +74,7 @@ d'analyse d'un parser déguisé.
 
 ## Contrat d'échec
 
-Si `case_init` ou `doc_inventory` ne répond pas, tu t'arrêtes et tu réponds :
+Si `case_init`, `doc_inventory` ou `doc_stage_image` ne répond pas, tu t'arrêtes et tu réponds :
 
 `OUTIL MANQUANT: MCP agent-lab-doc injoignable — correctif: vérifier la config MCP de Kilo, puis relancer`
 

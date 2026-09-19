@@ -15,16 +15,20 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 
 ## Procédure
 
-1. Rédige d'abord le livrable en **Markdown**, dans `extracts/` ou `output/`.
+1. Rédige d'abord le livrable en **Markdown**, uniquement dans `output/`.
+   Jamais dans `extracts/` : ce dossier n'appartient qu'à `doc_extract`.
    C'est ce Markdown que l'utilisateur relit et corrige : c'est la source de
-   vérité, le binaire n'est qu'un rendu.
+   vérité, le binaire n'est qu'un rendu. Ne crée aucun répertoire.
 2. Fais valider le plan et les chiffres avant de générer. Un livrable faux et
    bien mis en page est pire qu'un brouillon.
-3. Génère :
-   - `doc_write_docx(markdown_path, out_path)` pour un Word,
+3. Génère, **après** validation :
+   - `doc_write_docx(markdown=<texte validé>, out_path="output/x.docx")`
+     (`markdown_path` seulement si le `.md` existe déjà sous `output/`),
    - `doc_write_xlsx(data_path, out_path)` pour un classeur, depuis un `.json`
-     ou un `.csv`,
-   - `doc_write_pdf(markdown_path, out_path)` pour un PDF, entièrement local.
+     ou un `.csv` déjà dans `output/`,
+   - `doc_write_pdf(markdown=<texte validé>, out_path="output/x.pdf")`.
+   Ne cherche jamais `extracts/pv.md`. Si tu n'as pas l'outil write, `markdown=`
+   suffit : le MCP pose le fichier dans `output/`.
 4. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
 5. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
 
@@ -32,7 +36,13 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 
 Titres `#` à `######`, paragraphes, listes à puces et numérotées, tableaux à
 barres verticales, blocs de code encadrés, citations `>`, règles horizontales,
-et en ligne `**gras**`, `*italique*`, `` `code` ``, `[lien](url)`.
+images `![alt](chemin)`, et en ligne `**gras**`, `*italique*`, `` `code` ``,
+`[lien](url)`.
+
+Dans `output/*.md`, un lien image se écrit `../sources/images/nom.png` ou
+`../extracts/fichier.pdf.p4.png` — jamais `sources/…` (le prévisualiseur
+chercherait `output/sources/`). `doc_write_*` retrouve quand même le fichier
+depuis la racine de l'affaire, même si le lien racine a été laissé.
 
 Le gabarit de styles maison est appliqué automatiquement s'il existe. Ne passe
 `--reference` ou `reference=` que si l'utilisateur demande un autre gabarit.
@@ -74,10 +84,12 @@ dis-le à l'utilisateur.
 ## Règles dures
 
 1. Aucun code de génération Office dans l'affaire.
-2. Aucune écriture hors de `output/` pour un livrable.
+2. Aucune écriture hors de `output/` pour un livrable. `extracts/` est interdit.
 3. Aucun chiffre dans un livrable qui ne soit traçable à un extrait et à une page.
 4. Aucun appel à LibreOffice, pandoc ou un service en ligne : `doc_write_pdf`
    fait le PDF en local.
+5. Aucune délégation à `general` / `code` : `doc_write_docx` est dans le schéma
+   de tools, c'est lui qu'il faut appeler.
 
 ## Contrat d'échec
 

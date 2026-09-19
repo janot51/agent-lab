@@ -20,9 +20,9 @@ imprimable dans un livrable. Architecte : tu modifies `scripts/extract.py`.
 
 | Sortie | Entrée | Moteur |
 |---|---|---|
-| `.docx` | Markdown | python-docx, gabarit `templates/reference.docx` si présent |
+| `.docx` | Markdown | python-docx, gabarit `templates/reference.docx` si présent. Images `![alt](chemin)` embarquées ; `sources/…` résolu depuis la racine de l'affaire |
 | `.xlsx` | JSON spec ou CSV | openpyxl (écriture seulement) |
-| `.pdf` | Markdown | API Story de PyMuPDF, local, sans LibreOffice |
+| `.pdf` | Markdown | API Story de PyMuPDF, local, sans LibreOffice. Même résolution d'images que le DOCX |
 
 Un CSV d'affaire se lit. Un XLSX de livrable s'écrit. Les deux chemins ne
 partagent pas de bibliothèque, volontairement.
@@ -82,7 +82,18 @@ Escalade ciblée, jamais une affaire entière :
 - tableau cassé → `layout="on"` sur **ce** fichier
 - colonnes entrelacées → `layout="off"` sur **ce** fichier
 - page `NEEDS_OCR` → `vlm="auto", vlm_verify=true` si l'utilisateur accepte
-  l'envoi d'images au gateway
+  l'envoi d'images au gateway. Distinct de `doc_render_pages` : le VLM d'ingest
+  transcrit un scan **dans** l'extrait ; le PNG de page sert à voir la page
+  dans le chat, sans muter `extracts/*.pdf.md`.
+
+Une page trop visuelle pour le Markdown (schéma) se rasterise à la demande :
+
+```
+sources/fournisseur/lot2/spec.pdf  page 4
+  → extracts/fournisseur/lot2/spec.pdf.p4.png
+```
+
+`pages` est obligatoire. Ce n'est pas MinerU, pas un dump de l'affaire.
 
 Constater l'écart à l'œil :
 

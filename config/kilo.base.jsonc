@@ -60,6 +60,11 @@
   },
 
   // --- Commandes / : les rituels qu'on ne retape pas ---------------------
+  // Pas de `subtask: true` : en VS Code, une commande subtask vers un agent
+  // `mode: subagent` reste coincée sur « Starting / Delegating work » (l'invite
+  // de permission du fils n'est jamais affichée). ingest/deliver/qa sont en
+  // `mode: all` : /ingest tourne dans la session, plan peut encore déléguer
+  // via `task`.
   "command": {
     "intake": {
       "description": "Normaliser une nouvelle affaire et l'inventorier",
@@ -69,25 +74,32 @@
     "ingest": {
       "description": "Extraire toutes les sources vers extracts/",
       "agent": "ingest",
-      "subtask": true,
       "template": "Utilise la skill doc-read. Appelle doc_extract sur sources/, puis rends un depouillement de 3 a 8 lignes par document : nature, grandeurs cles avec unites SI et ancre de page, tableaux utiles, manques. Signale tout NEEDS_OCR, method:vlm et vlm_disputed comme non fiable."
     },
     "qa": {
       "description": "Controler un livrable contre les extraits",
       "agent": "qa",
-      "subtask": true,
       "template": "Utilise la skill lab-qa. Controle le texte ci-dessous contre extracts/ uniquement : valeurs retrouvables a la page citee, unites SI coherentes, conditions de mesure comparables, valeurs method:vlm ou vlm_disputed marquees a confirmer, contradictions instruites, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
     },
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
       "agent": "deliver",
-      "subtask": true,
-      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown, montre-le moi, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Aucune valeur sans source et page.\n\n$ARGUMENTS"
+      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown dans output/ (jamais extracts/), montre-le moi, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Aucune valeur sans source et page.\n\n$ARGUMENTS"
     },
     "lint": {
       "description": "Verifier qu'aucun parser n'a pollue l'affaire",
       "agent": "plan",
       "template": "Appelle case_lint et rends le verdict tel quel, sans l'adoucir. S'il y a une violation, propose la suppression des fichiers fautifs."
+    },
+    "stage-image": {
+      "description": "Enregistrer l'image du chat Kilo dans sources/images/",
+      "agent": "plan",
+      "template": "L'utilisateur veut sauver l'image du chat dans sources/images/. Appelle UNIQUEMENT doc_stage_image. Si $ARGUMENTS est un nom de fichier, dest=$ARGUMENTS (le tool pose dans sources/images/) ; sinon demande un nom court en snake_case puis appelle le tool. Interdit : bash, Copy-Item, write_file, inventer un chemin, annoncer un succes sans le retour du tool. Apres succes : coller markdown (sources/images/…) dans NOTES.md ; coller markdown_from_output (../sources/images/…) dans output/*.md ou analysis/*.md.\n\n$ARGUMENTS"
+    },
+    "render-pages": {
+      "description": "Rasteriser des pages PDF nommees vers PNG dans extracts/",
+      "agent": "plan",
+      "template": "L'utilisateur veut une ou des pages PDF en PNG pour la vision. Appelle UNIQUEMENT doc_render_pages. file et pages sont obligatoires. pages = uniquement les numeros cites dans $ARGUMENTS (ex. 4 ou 3-5,8). Si aucun numero n'est donne : STOP et demande, ne pas inventer une plage, ne pas rasteriser le PDF entier, jamais all ni *. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Joindre le PNG au chat via @ Add Image pour la vision.\n\n$ARGUMENTS"
     }
   },
 
@@ -122,8 +134,25 @@
       "*extract.py*": "allow",
       "*write_office.py*": "allow",
       "*case_lint.py*": "allow",
+      "*stage_image.py*": "allow",
+      "*render_pages.py*": "allow",
       "python analysis/*": "allow",
+      "python -c*": "deny",
+      "python -c *": "deny",
+      "python *": "deny",
+      "python3 *": "deny",
+      "pip *": "deny",
+      "pip3 *": "deny",
       "pip install*": "deny",
+      "powershell *": "deny",
+      "cmd *": "deny",
+      "pandoc *": "deny",
+      "*": "ask"
+    },
+    "task": {
+      "ingest": "allow",
+      "deliver": "allow",
+      "qa": "allow",
       "*": "ask"
     }
   }

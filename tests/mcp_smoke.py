@@ -5,7 +5,7 @@ agent-lab :: mcp_smoke.py
 Preuve de bout en bout de la facade MCP, par un VRAI client MCP sur stdio :
 handshake, liste des tools, puis le parcours complet d'une affaire.
 
-  case_init -> doc_inventory -> doc_extract -> doc_write_docx -> case_lint
+  case_init -> doc_inventory -> doc_extract -> doc_render_pages -> doc_write_docx -> case_lint
 
 C'est ce test qui repond a la question "le serveur repond-il vraiment ?", que
 ni la lecture du code ni un import ne peuvent trancher.
@@ -74,6 +74,8 @@ async def run(case: Path) -> int:
                 "case_lint",
                 "doc_extract",
                 "doc_inventory",
+                "doc_render_pages",
+                "doc_stage_image",
                 "doc_write_docx",
                 "doc_write_pdf",
                 "doc_write_xlsx",
@@ -93,6 +95,7 @@ async def run(case: Path) -> int:
                 "legacy.xls",
                 "report.docx",
                 "scan_nocopy.pdf",
+                "rapport_multipage.pdf",
             ):
                 shutil.copy(FIXTURES / name, case / "sources" / name)
 
@@ -121,6 +124,32 @@ async def run(case: Path) -> int:
             if any("vlm=" in line for line in routes.values()):
                 failures.append("un appel VLM a eu lieu alors que vlm='off'")
 
+            banner("doc_render_pages")
+            md_before = (case / "extracts" / "rapport_multipage.pdf.md").read_bytes()
+            out = text_of(
+                await session.call_tool(
+                    "doc_render_pages",
+                    {"file": "rapport_multipage.pdf", "pages": "2"},
+                )
+            )
+            print(out)
+            png = case / "extracts" / "rapport_multipage.pdf.p2.png"
+            if not png.is_file():
+                failures.append("doc_render_pages n'a pas ecrit le PNG")
+            if (case / "extracts" / "rapport_multipage.pdf.p1.png").exists():
+                failures.append("doc_render_pages a rasterise une page non demandee")
+            if (case / "extracts" / "rapport_multipage.pdf.md").read_bytes() != md_before:
+                failures.append("doc_render_pages a mute l'extrait Markdown")
+            refuse = text_of(
+                await session.call_tool(
+                    "doc_render_pages",
+                    {"file": "rapport_multipage.pdf", "pages": "all"},
+                )
+            )
+            print(refuse)
+            if "ECHEC" not in refuse:
+                failures.append("doc_render_pages accepte pages=all")
+
             banner("doc_extract (second appel : idempotence)")
             out = text_of(await session.call_tool("doc_extract", {}))
             print(out)
@@ -128,7 +157,7 @@ async def run(case: Path) -> int:
                 failures.append("doc_extract n'est pas idempotent via MCP")
 
             banner("doc_write_docx")
-            note = case / "extracts" / "synthese.md"
+            note = case / "output" / "synthese.md"
             note.write_text(
                 "# Synthese\n\nResponsivite max **0,612 A/W** a 905 nm.\n\n"
                 "| Lambda | R |\n|---|---|\n| 905 | 0,612 |\n",
@@ -139,7 +168,7 @@ async def run(case: Path) -> int:
                     await session.call_tool(
                         "doc_write_docx",
                         {
-                            "markdown_path": "extracts/synthese.md",
+                            "markdown_path": "output/synthese.md",
                             "out_path": "output/synthese.docx",
                         },
                     )

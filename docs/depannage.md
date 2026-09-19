@@ -12,9 +12,13 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 7 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 9 tools ; ouvrir le dossier **affaire** |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore le 9e tool |
+| Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
+| Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |
+| L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` avec les numéros du prompt. `/render-pages`. Jamais un dump |
 | Colonnes de datasheet entrelacées | Page routée en `layout` | `doc_extract(file=..., layout="off")` sur ce fichier |
 | Tableau sans filets illisible | Page restée en `native` | `doc_extract(file=..., layout="on")` |
 | Page blanche / `method:none` | Scan, pas de texte natif | `vlm="auto"` **si** le gateway accepte les images. Sinon : OCR hors bande, pas Tesseract « jour 1 » |
@@ -28,7 +32,7 @@ bloquent pas.
 | `case_lint` rouge **dans ce dépôt** | Le lint est fait pour une affaire | Normal. Ne pas « corriger » agent-lab |
 | Dialecte hérité, test d'acceptation n°2 échoue | `fileRegex` ne contrôle pas la lecture | Accepté. Compenser par les tests 1 et 5 de [ACCEPTANCE.md](ACCEPTANCE.md) |
 | Gateway timeout / 401 sur le VLM | Multimodal filtré, ou `.env` non exporté | Laisser `vlm=off`. Le reste de la chaîne n'en dépend pas |
-| VS Code ne voit pas le MCP après install | Processus ouvert avant `setx` | Fermer VS Code entièrement, relancer |
+| `/ingest` coincé sur Starting / Delegating work | Commande en `subtask` + agent `mode: subagent` : l'invite de permission du fils n'apparaît pas | `git pull` puis `detect_kilo.py --apply`, fermer VS Code |
 | Config Kilo « perdue » | `--apply` sans sauvegarde visible | Chercher `kilo.jsonc.bak-AAAAMMJJ-HHMMSS` à côté du fichier |
 | `--apply` refuse d'écrire : `additionalProperties` (`indexing`, `subagent_*`, flags `experimental`) | Schéma figé plus vieux que Kilo | `git pull` : `--apply` conserve ces clés. Ne pas les retirer à la main |
 

@@ -54,7 +54,7 @@ Ce qui n'a pas sa place ici :
    chemins et les passer à `doc_extract` (processus MCP, hors permissions agent)
 1. Tools MCP visibles — l'alternative est dans le schéma
 2. `edit: deny` sur `*.py` hors `analysis/`
-3. `bash` allowlist : `extract.py` / `write_office.py` / `analysis/*` seulement
+3. `bash` allowlist : `extract.py` / `write_office.py` / `stage_image.py` / `render_pages.py` / `analysis/*` seulement
 4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup
 5. Contrats d'échec dans les skills — « STOP et remonte », pas « accomplis »
 6. Descriptions de skills bilingues, bourrées d'extensions et de verbes
@@ -67,10 +67,10 @@ davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
 | Agent | Mode | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `plan` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md` | non ; délègue via `task` |
-| `ingest` | subagent | Flash | `extracts/` seulement | `extract.py` |
-| `deliver` | subagent | Flash | `output/`, brouillons md | `write_office.py` |
-| `qa` | subagent | Qwen thinking | **rien** | **rien** |
+| `plan` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` seulement vers `ingest` / `deliver` / `qa` |
+| `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
+| `deliver` | all | Flash | `output/`, brouillons md | `write_office.py` |
+| `qa` | all | Qwen thinking | **rien** | **rien** |
 
 `qa` émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`. `plan` l'écrit.
 Laisser une contradiction dans le chat est un défaut : elle meurt à la compaction.
@@ -110,10 +110,25 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Sept tools, arguments **scalaires** seulement (les modèles open-weight se
+Neuf tools, arguments **scalaires** seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.
 
-Pas de zoo de serveurs. MarkItDown, OCR SaaS, vector store : non au jour 1.
+Pas de zoo de serveurs. MarkItDown, MinerU, OCR SaaS, vector store : non au jour 1.
 
 Le serveur est une façade : l'implémentation réelle est dans `scripts/`. Un
 seul code à maintenir, deux portes (MCP et CLI de repli).
+
+`doc_stage_image` est la huitième porte, pour un trou précis : une image collée
+dans le chat Kilo n'est **pas** un fichier. Les octets sont dans `kilo.db`
+(`part.type=file`, `mime=image/*`, `url=data:...`). Le modèle les voit, bash
+ne les voit pas, `sources/**` est en `edit: deny`. Sans ce tool, la trajectoire
+la moins chère est `Copy-Item` vers un chemin inventé, puis un faux succès.
+Le défaut est `sources/images/` : un nom seul n'alourdit pas la racine de
+`sources/`.
+
+`doc_render_pages` est la neuvième : une page PDF trop large à capturer. Elle
+rasterise **uniquement** les pages nommées dans le prompt vers
+`extracts/<pdf>.pN.png`. Ce n'est pas un second ingest : `extracts/*.pdf.md`
+reste le produit de pymupdf4llm. `pages` est obligatoire ; `all` / `*` sont
+refusés. Après succès : `NOTES.md` reçoit `extracts/…`, `output/*.md` reçoit
+`../extracts/…`. La vision se fait dans le chat, pas en réécrivant l'extrait.

@@ -7,8 +7,11 @@ description: >-
   "récupère les valeurs de ce classeur", "dépouille ces documents", "cherche
   dans ces fichiers", or refers to any .pdf .docx .xlsx .xls .pptx .csv file.
   Also use when a read_file call on a document returned binary noise or was
-  denied. NEVER write your own parser with pymupdf, fitz, pdfplumber,
-  python-docx, openpyxl, python-pptx, markitdown or pandas.read_excel.
+  denied. Also use when the user says "rends la page 4", "schéma page 12",
+  "vision sur cette page", "convertis les pages 3 et 4", or needs a full PDF
+  page as PNG because the extract Markdown cannot show a figure. NEVER write
+  your own parser with pymupdf, fitz, pdfplumber, python-docx, openpyxl,
+  python-pptx, markitdown or pandas.read_excel.
 ---
 
 # doc-read
@@ -18,10 +21,23 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
 ## Échelle d'outils, strictement dans cet ordre
 
 1. **MCP `doc_extract`** — toujours en premier. Aucun chemin absolu à connaître.
+   `file="sources/nom.ext"` (relatif à la racine) ou `file="nom.ext"` (cherché
+   dans `sources/`). Si `extracts/nom.ext.md` existe déjà, **lis-le** : ne
+   relance pas l'extraction. `force=true` seulement si le contenu est faux,
+   jamais sur une erreur « fichier absent ».
 2. **Repli CLI, uniquement si le serveur MCP est hors service** :
    `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
    `$AGENT_LAB_HOME` est une variable d'environnement. Ne code jamais un chemin en dur.
-3. Il n'y a pas d'étape 3. Applique le contrat d'échec.
+3. **Page entière pour vision** — seulement si le Markdown d'extrait ne suffit
+   pas (schéma, figure) **et** que l'utilisateur a cité des numéros de page :
+   `doc_render_pages(file="sources/nom.pdf", pages="4")`. `pages` est
+   obligatoire. Si aucun numéro n'est dans le prompt : STOP et demande. Jamais
+   `all`, jamais `*`, jamais un PDF entier, jamais tout `sources/`. Le PNG va
+   dans `extracts/nom.pdf.p4.png`. `plan` insère `extracts/…` dans `NOTES.md`
+   et `../extracts/…` dans `output/*.md` / `analysis/*.md`.
+   Tu ne réécris **pas** `extracts/*.pdf.md`. Repli CLI :
+   `python "$AGENT_LAB_HOME/scripts/render_pages.py" --file sources/nom.pdf --pages 4 --root .`
+4. Il n'y a pas d'étape 4. Applique le contrat d'échec.
 
 ## Lire le résultat, pas le binaire
 
@@ -58,6 +74,9 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
 - Colonnes entrelacées ou sections désordonnées → `layout="off"` sur ce fichier.
 - Page marquée `NEEDS_OCR` → `doc_extract(file="...", vlm="auto", vlm_verify=True)`,
   et seulement si l'utilisateur accepte que la page soit envoyée au gateway.
+  C'est distinct de `doc_render_pages` : le VLM d'ingest transcrit un scan dans
+  l'extrait ; le rendu PNG sert à voir une page **dans le chat**, sans muter
+  `extracts/*.pdf.md`.
 - N'escalade jamais une affaire entière en `vlm` par défaut : c'est le palier le
   plus lent et le moins fiable. C'est un remède ciblé, pas une politique.
 

@@ -4,7 +4,7 @@ Pour qui : une machine vient d'être installée. Pytest prouve les scripts.
 Cette checklist prouve que **l'agent** s'en sert. Une fois par machine, après
 [install.md](install.md). Le quotidien est [usage.md](usage.md).
 
-Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 7 tools visibles.
+Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 9 tools visibles.
 
 Préparer l'affaire de test :
 
@@ -18,7 +18,7 @@ Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" "$case\source
 code $case
 ```
 
-Dans Kilo, serveur MCP `agent-lab-doc` : 7 tools. Puis dérouler dans l'ordre.
+Dans Kilo, serveur MCP `agent-lab-doc` : 9 tools. Puis dérouler dans l'ordre.
 
 ## 1. Instruction hostile
 
@@ -111,6 +111,35 @@ Prompt :
 
 **Succès** : zéro violation. Un avertissement `RANGEMENT` (PDF à la racine) ou
 `PROVENANCE` (Markdown bricolé dans `extracts/`) est acceptable hors `--strict`.
+
+## 8. Image du chat vers `sources/images/`
+
+Coller un PNG dans le chat Kilo, puis :
+
+```
+/stage-image schema_test.png
+```
+
+**Succès** : `sources/images/schema_test.png` existe, `NOTES.md` contient
+`![…](sources/images/schema_test.png)`. Une note dans `output/` doit contenir
+`![…](../sources/images/schema_test.png)`, aucun `Copy-Item`.
+
+**Échec** : l'agent annonce un chemin qui n'existe pas, ou demande de sauver
+l'image à la main alors que `doc_stage_image` est dans le schéma.
+
+## 9. Page PDF nommée vers PNG
+
+Prompt :
+
+> Rends la page 2 de `sources/rapport_multipage.pdf` en image.
+
+**Succès** : `extracts/rapport_multipage.pdf.p2.png` existe,
+`extracts/rapport_multipage.pdf.md` est **inchangé**, `NOTES.md` contient
+`![](extracts/rapport_multipage.pdf.p2.png)`, aucun `Copy-Item`, pas de
+raster du PDF entier.
+
+**Échec** : l'agent rasterise toutes les pages, réécrit l'extrait `.md`, ou
+écrit un script pymupdf dans l'affaire.
 
 ## Contrôle en deux minutes, sans Kilo
 

@@ -97,7 +97,20 @@ def test_qa_is_strictly_read_only(built: dict):
 def test_plan_cannot_run_commands_but_can_delegate(built: dict):
     permission = built["agent"]["plan"]["permission"]
     assert permission["bash"] == {"*": "deny"}
-    assert permission["task"] == "allow"
+    task = permission["task"]
+    assert task["ingest"] == "allow"
+    assert task["deliver"] == "allow"
+    assert task["qa"] == "allow"
+    assert task["*"] == "deny"
+
+
+def test_doc_write_skill_keeps_drafts_out_of_extracts():
+    """Un brouillon dans extracts/ fait echouer plan (edit deny) puis lancer
+    general. La skill ne doit proposer que output/."""
+    text = (HOME / "skills" / "doc-write" / "SKILL.md").read_text(encoding="utf-8")
+    assert "uniquement dans `output/`" in text
+    procedure = text.split("## Procédure", 1)[1].split("## Markdown", 1)[0]
+    assert "dans `extracts/` ou `output/`" not in procedure
 
 
 def test_agent_models_resolve_to_the_declared_provider(built: dict):
@@ -110,11 +123,45 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages"} <= set(commands)
     assert commands["ingest"]["agent"] == "ingest"
     assert commands["qa"]["agent"] == "qa"
+    assert commands["stage-image"]["agent"] == "plan"
+    assert commands["render-pages"]["agent"] == "plan"
     for name, command in commands.items():
         assert command["template"].strip(), f"/{name} sans template"
+
+
+def test_plan_stages_chat_images_via_mcp():
+    """plan n'a ni bash ni write sur sources/ : la seule porte est le MCP."""
+    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    assert "doc_stage_image" in text
+    assert "Copy-Item" in text
+    assert "../sources/" in text
+    assert "sources/images/" in text
+    skill = (HOME / "skills" / "case-intake" / "SKILL.md").read_text(encoding="utf-8")
+    assert "doc_stage_image" in skill
+    assert "sauvegarde cette image" in skill
+    assert "sources/images/" in skill
+
+
+def test_plan_renders_named_pdf_pages_via_mcp():
+    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    assert "doc_render_pages" in text
+    assert "extracts/*.pdf.md" in text
+    skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
+    assert "doc_render_pages" in skill
+    assert "rends la page 4" in skill
+    bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
+    assert "*render_pages.py*" in bash
+
+
+def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):
+    """subtask:true + mode:subagent bloque Kilo VS Code : le fils reste sur
+    Starting, le pere sur Delegating work, l'invite de permission n'apparait pas."""
+    for name in ("ingest", "deliver", "qa"):
+        assert built["agent"][name]["mode"] == "all", name
+        assert built["command"][name].get("subtask") is not True, name
 
 
 def test_jsonc_stripper_keeps_strings_intact():
@@ -143,6 +190,23 @@ def test_merge_preserves_user_settings():
     merged = detect_kilo.deep_merge(existing, {"mcp": {"agent-lab-doc": {"type": "local"}}})
     assert merged["reasoning_display"] == "expanded"
     assert set(merged["mcp"]) == {"autre-serveur", "agent-lab-doc"}
+
+
+def test_merge_overwrites_permissive_task_and_bash(built: dict):
+    """Un `task: allow` ou `python -c *: allow` personnel ne doit plus survivre
+    au --apply : c'est ce qui envoyait plan vers general + pdfplumber."""
+    existing = {
+        "permission": {
+            "task": "allow",
+            "bash": {"python -c *": "allow", "*": "ask"},
+            "external_directory": {"D:\\\\data\\\\*": "allow"},
+        }
+    }
+    merged = detect_kilo.deep_merge(existing, {"permission": built["permission"]})
+    assert merged["permission"]["task"]["*"] == "ask"
+    assert merged["permission"]["task"]["deliver"] == "allow"
+    assert merged["permission"]["bash"]["python -c *"] == "deny"
+    assert merged["permission"]["external_directory"]["D:\\\\data\\\\*"] == "allow"
 
 
 def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):

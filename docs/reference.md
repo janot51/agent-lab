@@ -10,10 +10,12 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 
 | Tool | Arguments | Fait |
 |---|---|---|
-| `case_init` | `case_name?` | Crée `sources/ extracts/ output/ analysis/`, pose `AGENTS.md` et `NOTES.md` s'ils manquent. Ne déplace rien. Signale les binaires égarés à la racine |
+| `case_init` | `case_name?` | Crée `sources/ sources/images/ extracts/ output/ analysis/`, pose `AGENTS.md` et `NOTES.md` s'ils manquent. Ne déplace rien. Signale les binaires égarés à la racine |
 | `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. N'extrait pas |
-| `doc_extract` | `subdir?`, `file?`, `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20` | Miroir Markdown + `.meta.json`. Idempotent |
-| `doc_write_docx` | `markdown_path`, `out_path`, `title?`, `reference?`, `strip_anchors?` | Word. Gabarit maison auto si `templates/reference.docx` existe |
+| `doc_extract` | `subdir?`, `file?` (`sources/a.pdf` ou nom seul dans `subdir`), `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20` | Miroir Markdown + `.meta.json`. Idempotent. `force` ne répare pas un chemin faux |
+| `doc_stage_image` | `dest` (`sources/images/nom.png` ou nom seul), `src_path?`, `force?` | Pose dans `sources/images/` la dernière image collée dans le chat Kilo (`kilo.db`). Un nom seul ou `sources/nom.png` y atterrit. Rend `markdown` (`sources/images/…` pour `NOTES.md`) et `markdown_from_output` (`../sources/images/…` pour `output/`). `src_path` seulement si le fichier est déjà sur disque. Pas de base64 |
+| `doc_render_pages` | `file` (`sources/a.pdf` ou nom seul), `pages` (obligatoire : `4` ou `3-5,8`), `dpi?` (200), `force?` | Rasterise les pages **citées** vers `extracts/<pdf>.pN.png`. Pas `all`, pas un PDF entier. N'écrit pas `extracts/*.pdf.md`. `markdown` pour `NOTES.md`, `markdown_from_output` (`../extracts/…`) pour `output/` |
+| `doc_write_docx` | `out_path`, `markdown?` (texte validé) ou `markdown_path?` sous `output/` | Word. Un brouillon dans `extracts/` est refusé |
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
@@ -28,16 +30,18 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | Commande | Agent | Effet |
 |---|---|---|
 | `/intake` | `plan` | Normaliser + inventorier, **sans** extraire |
-| `/ingest` | `ingest` (subtask) | Extraire `sources/` → `extracts/` |
-| `/qa` | `qa` (subtask) | Contrôle factuel, `$ARGUMENTS` = texte à vérifier |
-| `/deliver` | `deliver` (subtask) | Livrable dans `output/`, `$ARGUMENTS` = consigne |
+| `/ingest` | `ingest` | Extraire `sources/` → `extracts/` |
+| `/qa` | `qa` | Contrôle factuel, `$ARGUMENTS` = texte à vérifier |
+| `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
 | `/lint` | `plan` | `case_lint`, verdict non adouci |
+| `/stage-image` | `plan` | Dernière image du chat → `sources/images/`, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier |
+| `/render-pages` | `plan` | Pages PDF nommées → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + numéros |
 
 ## Skills
 
 | Skill | Déclenchée par |
 |---|---|
-| `case-intake` | « nouvelle affaire », « inventaire », dossier sans layout |
+| `case-intake` | « nouvelle affaire », « inventaire », dossier sans layout, « sauvegarde cette image » |
 | `doc-read` | « lis ce PDF », extensions binaires, `read_file` qui a renvoyé du bruit |
 | `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF » |
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |
@@ -83,9 +87,11 @@ devient `1064`.
 ## Markdown reconnu en écriture
 
 Titres `#`–`######`, paragraphes, listes, tableaux `|…|`, blocs de code,
-citations `>`, règles `---`, gras / italique / `code` / `[lien](url)`.
-Les ancres `<!-- page:N method:… -->` deviennent une marque de provenance
-discrète, ou disparaissent avec `strip_anchors=true` (livrable externe).
+citations `>`, règles `---`, images `![alt](chemin)`, gras / italique / `code` /
+`[lien](url)`. Un `![…](sources/…)` dans `output/*.md` est résolu depuis la
+racine de l'affaire. Les ancres `<!-- page:N method:… -->` deviennent une marque
+de provenance discrète, ou disparaissent avec `strip_anchors=true` (livrable
+externe).
 
 Si le Markdown commence par un `#`, ne pas passer `title=` : le titre serait
 dupliqué (`--title ignore` sur stderr).
@@ -99,6 +105,8 @@ $py $AGENT_LAB_HOME/scripts/extract.py --in sources --out extracts --root .
 $py $AGENT_LAB_HOME/scripts/extract.py --inventory-only --in sources --json-report -
 $py $AGENT_LAB_HOME/scripts/extract.py --file sources/a.pdf --in sources --out extracts --root . --force
 $py $AGENT_LAB_HOME/scripts/extract.py --layout on --vlm auto --vlm-verify --vlm-max-pages 20
+$py $AGENT_LAB_HOME/scripts/stage_image.py --dest sources/images/schema.png --root .
+$py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --pages 4 --root .
 $py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx
 $py $AGENT_LAB_HOME/scripts/write_office.py xlsx --in data.json --out output/data.xlsx
 $py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf
@@ -117,6 +125,14 @@ $py $AGENT_LAB_HOME/config/detect_kilo.py --apply
 `6` écriture impossible.
 
 `case_lint.py` : `0` propre, `1` violation, `2` usage, `3` pas une affaire.
+
+`stage_image.py` : `0` ok (ou déjà présent, même empreinte), `2` dest invalide,
+`3` aucune image dans le chat de l'affaire, `4` `kilo.db` introuvable, `5` dest
+existe avec un autre contenu, `6` hors `sources/` ou trop lourd.
+
+`render_pages.py` : `0` ok (ou déjà présent, même empreinte), `2` usage (`pages`
+manquant, `all`/`*`, pas un PDF, hors `sources/`), `3` fichier absent, `4`
+dépendance, `5` PNG existant avec un autre contenu, `6` pages hors bornes.
 
 `doctor.py` : `0` opérationnel (notes possibles), `1` au moins un contrôle critique.
 

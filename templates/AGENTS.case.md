@@ -5,17 +5,22 @@ des livrables. L'outillage est global et vit hors d'ici.
 
 ## Layout
 - `sources/` documents d'origine, jamais modifiés
-- `extracts/` Markdown produit par `doc_extract`, seule base de citation
-- `output/` livrables DOCX / XLSX / PDF
+- `sources/images/` captures et schémas collés dans le chat
+- `extracts/` Markdown produit par `doc_extract` uniquement, seule base de citation
+- `output/` brouillons Markdown de livrable et binaires DOCX / XLSX / PDF
 - `analysis/` scripts de calcul numérique uniquement
 - `NOTES.md` question, décisions, contradictions, points à confirmer
 
 ## Outillage
 Lecture et écriture de tout format binaire : tools MCP `agent-lab-doc`.
 `doc_inventory` → `doc_extract` → lire `extracts/` → `doc_write_docx` / `_xlsx` / `_pdf`.
+Image collée dans le chat → `doc_stage_image` vers `sources/images/`
+(jamais bash / `Copy-Item`).
+Page PDF nommée, pour vision → `doc_render_pages` (pages obligatoires, jamais
+tout le PDF). Lien dans `NOTES.md`. Ne pas réécrire `extracts/*.pdf.md`.
 Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
 `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
-Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte. Pas de `.doc` / `.ppt`.
+Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images. Pas de `.doc` / `.ppt`.
 
 ## Confiance dans les extraits
 Chaque page porte sa méthode : `<!-- page:12 method:native -->`.

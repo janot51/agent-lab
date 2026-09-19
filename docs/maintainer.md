@@ -7,6 +7,8 @@ release. Utilisateur : [usage.md](usage.md). Décisions : [harness.md](harness.m
 
 ```
 scripts/extract.py          I/O lecture, un seul moteur PDF
+scripts/stage_image.py      image du chat Kilo -> sources/images/
+scripts/render_pages.py     pages PDF nommees -> extracts/*.pdf.pN.png
 scripts/write_office.py     I/O écriture Office / PDF
 scripts/case_lint.py        politique anti-parser, exécutable
 mcp/agent_lab_doc.py        façade FastMCP / MCPServer 2.x, arguments scalaires
@@ -33,7 +35,7 @@ Les barrières historiques, dans l'ordre où elles ont été franchies :
 2. `extract.py` — ancres `method:`, miroir, idempotence
 3. `case_lint.py` — refuse un parser, accepte `analysis/fit.py`
 4. `write_office.py` — DOCX / XLSX / PDF ouvrables, nombres coercés
-5. MCP — handshake 7 tools, parcours `init → inventory → extract → write → lint`
+5. MCP — handshake 9 tools, parcours `init → inventory → extract → render-pages → write → lint`
 6. Config Kilo — `test_config.py` contre le schéma officiel
 7. Installeur + `doctor.py`
 
