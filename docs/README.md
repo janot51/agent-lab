@@ -13,6 +13,7 @@ Cette doc suit [Diátaxis](https://diataxis.fr/) : un type de page, un travail.
 | Comprendre `method:native` vs `vlm` | [extraction.md](extraction.md) | les deux |
 | Comprendre pourquoi il n'y a pas de parseur local | [harness.md](harness.md) | architecte |
 | Modifier le code, relancer les tests, figer Kilo | [maintainer.md](maintainer.md) | développeur |
+| Trancher une évolution des 90 jours | [evolutions.md](evolutions.md) | architecte |
 | Relire les décisions d'origine | [archive/](archive/) | historique |
 
 La source de vérité opérationnelle est le **code** de ce dépôt. En cas de

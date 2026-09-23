@@ -1,86 +1,236 @@
 # Conduire une affaire
 
-Pour qui : tu as VS Code + Kilo Code, la toolbox est déjà installée, tu as un
-paquet de documents et une question technique.
+Pour qui : la toolbox est déjà installée, tu as un paquet de documents et une
+question technique. Tu es l’ingénieur. L’assistant lit, croise, rédige. Tu
+relis, tu doutes, tu tranches.
 
-## Ouvrir le bon dossier
+Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
+dossier de l’affaire**.
 
-Ouvre **le dossier de l'affaire**, jamais `agent-lab`.
+---
 
-La toolbox est globale (`AGENT_LAB_HOME`). L'affaire ne contient que des données
-et des livrables. Si tu ouvres `agent-lab`, l'agent travaillera sur le code de
-la toolbox au lieu des PDF.
+## 1. Méthode
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 12 tools.
-Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
+### Ce que tu as dans les mains
 
-## Déroulement
+Un dossier client, jetable. Dedans :
 
-| Tu veux | Tu tapes | Tu dois voir | Tu t'arrêtes |
-|---|---|---|---|
-| Démarrer | `/intake` | `sources/ extracts/ output/ analysis/` créés, inventaire **chiffré**, question demandée | **Oui.** Pas d'extraction sans feu vert. |
-| Ranger une image du chat | `/stage-image nom.png` | fichier dans `sources/images/`, `![](sources/images/…)` dans `NOTES.md`, `![](../sources/images/…)` dans `output/` | Si le tool dit qu'il n'y a pas d'image : recoller dans **ce** chat |
-| Voir une page ou une figure en vision | `/render-pages sources/spec.pdf 4` ou demander « la figure 2 » | PNG `extracts/spec.pdf.pN.png`, `../extracts/…` dans `output/` | « figure 2 » n'est pas la page 2 : le tool localise la légende (`figure=`). Jamais tout le PDF. Ne pas réécrire l'extrait `.md` |
-| Chercher une procédure interne | `/wiki qualification photodiode` | liste complète, titres en liens cliquables, noms de PJ | Wiki = mémoire. Ne pas filtrer. `wiki_stage` seulement après ton choix. PJ : ouvrir le lien. |
-| Extraire | `/ingest` | un `.md` miroir dans `extracts/` par source, ancres `<!-- page:N method:… -->` | Après le dépouillement (3–8 lignes / doc), avant de conclure. |
-| Répondre | la question, en français | citations fichier + page, unités SI, section Limites | Si une valeur est `vlm` ou `vlm_disputed` : « à confirmer ». |
-| Livrer | `/deliver` | Markdown relu **puis** `output/*.docx` / `.xlsx` / `.pdf` | Après relecture du Markdown, avant le binaire. |
-| Clôturer | `/lint` | `AFFAIRE PROPRE`, code 0 | S'il y a une violation : supprimer le fichier, ne pas l'archiver. |
+| Dossier / fichier | Rôle |
+|---|---|
+| `sources/` | Originaux. Jamais modifiés. |
+| `sources/images/` | Captures et schémas, une fois rangés. |
+| `extracts/` | Miroir Markdown des originaux. **Seule base de citation** pour un chiffre. |
+| `extracts/wiki/` | Pages Confluence ancrées. Mémoire de la maison, pas une mesure. |
+| `output/` | Brouillons Markdown de livrable, puis Word / Excel / PDF. |
+| `analysis/` | Calcul numérique seulement. |
+| `NOTES.md` | Question, décisions datées, contradictions, valeurs à confirmer. |
+| `AGENTS.md` | Contrat du dossier. Posé au démarrage. Ne pas le vider. |
 
-Si les commandes `/` n'apparaissent pas, coller [premiere-session.md](premiere-session.md).
+Un PDF à la racine n’existe pas pour l’inventaire. Range-le dans `sources/`.
 
-## Layout de l'affaire
+### Où tu vis
+
+- **Explorateur** : le dossier, les originaux, les extraits.
+- **Sumatra, Excel, Word** : relire un chiffre dans l’original.
+- **Une discussion** ouverte **dans ce dossier** et laissée ouverte (terminal
+  Kilo, ou VS Code tant que le terminal n’est pas branché).
+- **`NOTES.md`** : ce qui doit survivre à la compaction du chat.
+
+VS Code n’est pas un bureau de lecture. C’est aujourd’hui la fenêtre où la
+discussion sait refuser d’ouvrir un PDF. Le jour où le terminal, lancé dans le
+dossier, fait la même chose, tu le fermes.
+
+### Les quatre arrêts
+
+1. Après l’**inventaire**. Tu écris la question. Rien n’est extrait tant que tu
+   n’as pas dit oui.
+2. Après le **dépouillement**. Trois à huit lignes par document. Tu ne conclus
+   pas encore.
+3. Après le **Markdown** du livrable. Tu le relis. Le Word, l’Excel ou le PDF
+   vient ensuite.
+4. Avant de **clore**. Le dossier ne contient aucun script qui ouvre un PDF, un
+   Word ou un classeur.
+
+Si tu ne t’arrêtes pas, l’assistant enchaîne extraction, réponse et
+improvisation.
+
+### Confiance dans un chiffre
+
+Tu relis l’original quand ça compte. L’extrait te dit seulement **comment** le
+chiffre a été lu. Détail des moteurs : [extraction.md](extraction.md).
+
+| Marque dans l’extrait | Dans un PV, un mail client, une spec |
+|---|---|
+| `native` ou `layout` | Oui, après un coup d’œil si le texte est lisible. |
+| `vlm` | Non, sauf « à confirmer » + source et page. |
+| `vlm_disputed` | Non. Tu listes les deux lectures. Tu ne moyennes pas. |
+| `none` / `NEEDS_OCR` | La page n’est pas lue. Tu le dis. Tu n’inventes pas. |
+
+Un chiffre wiki est du contexte, sauf spec interne **adoptée dans `NOTES.md`**.
+
+### La note
+
+Si ce n’est pas dans `NOTES.md`, ce n’est pas décidé. Le chat oublie.
+
+Tiens au moins :
+
+- **Question** — une ou deux phrases. Si elle est vide, l’affaire n’a pas de but.
+- **Décisions** — une ligne, datée.
+- **Contradictions** — grandeur, deux sources, retenu, motif.
+- **À confirmer** — tout `vlm` / `vlm_disputed` avant qu’il n’entre dans un livrable.
+- **Points ouverts** — mesure à refaire, document manquant, personne à relancer.
+
+### Captures et pages
+
+Une capture est un **fichier**. Outil Capture Windows → enregistrer dans
+`sources/images/` → citer depuis `NOTES.md`. Coller dans le chat n’est qu’un
+dépannage.
+
+Une page illisible en texte : tu nommes le PDF et le **numéro de page**.
+« Figure 2 » n’est pas la page 2. On ne rasterise jamais tout le PDF.
+
+### Calcul
+
+Un fit, une conversion d’unités : script dans `analysis/`, à partir des extraits
+(CSV / JSON), jamais `pandas.read_excel` ni pymupdf. Lire un classeur = extraire
+d’abord.
+
+### Ce que tu ne demandes jamais
+
+- « Écris un script pour ouvrir ce PDF. »
+- Extraire toute l’affaire en vision « pour être sûr ».
+- Convertir toutes les pages en images.
+- Un Word avant d’avoir lu le Markdown.
+- Traiter une page wiki comme une datasheet.
+
+---
+
+## 2. Outils
+
+Tu n’as pas à connaître les noms techniques. Ci-dessous, le geste, puis la
+phrase à coller si les commandes `/` n’apparaissent pas.
+
+Ouvre **le dossier de l’affaire**, pas `agent-lab`. Une seule discussion, un
+seul fil. Tu restes celui qui tranche : tu ne changes pas de rôle.
+
+Noms des tools et variables : [reference.md](reference.md). Si ça casse :
+[depannage.md](depannage.md).
+
+### Première fois dans ce dossier
+
+Dis :
+
+> Normalise cette affaire. Inventaire chiffré. Pose la question. N’extrais rien.
+
+Tu dois voir `sources/`, `extracts/`, `output/`, `analysis/`, `NOTES.md`,
+`AGENTS.md`, et un **tableau** : types, nombres, pages, fichiers sans texte.
+
+**Arrêt.** Écris la question dans `NOTES.md`. Puis : « oui, extrais. »
+
+Équivalent : `/intake`
+
+### Extraire
+
+> Extraire `sources/` vers `extracts/`. Trois à huit lignes par document. Ne conclus pas.
+
+Tu dois voir un `.md` miroir pour chaque source, par exemple :
 
 ```
-sources/            originaux, jamais modifiés, jamais lus à la main par l'agent
-sources/images/     captures et schémas collés (via `/stage-image`)
-extracts/           seule base de citation de **preuve** (Markdown + .meta.json) ; PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits
-extracts/wiki/      mémoire Confluence ancrée (`layer: wiki`) — contexte, pas mesure
-output/      livrables
-analysis/    scripts de calcul uniquement (numpy, csv, pas pymupdf)
-NOTES.md     question, décisions datées, contradictions
-AGENTS.md    contrat d'affaire (posé par case_init, ne pas vider)
+sources/fournisseur/spec.pdf
+  → extracts/fournisseur/spec.pdf.md
 ```
 
-Un PDF à la racine n'existe pas pour l'inventaire. Range-le dans `sources/`.
+**Arrêt.** Tu parcours les extraits. Tu relis l’original dans Sumatra / Excel
+pour les chiffres qui entreront dans un PV.
 
-## Lire un extrait
+Équivalent : `/ingest`
 
-Chaque page porte son niveau de confiance :
+### Poser la question
 
-| Ancre | Tu peux | Tu ne peux pas |
-|---|---|---|
-| `method:native` ou `layout` | citer la valeur | ignorer un charabia manifeste |
-| `method:none` / `NEEDS_OCR` | dire que la page n'est pas lue | inventer le contenu |
-| `method:vlm` | citer « à confirmer » | mettre le chiffre dans un PV client |
-| `vlm_disputed:` | lister les nombres divergents | moyennner ou choisir en silence |
+Dans le **même** fil, en français. Exige fichier + page + unité SI, et une
+section **Limites**.
 
-Détail : [extraction.md](extraction.md).
+Toute valeur `vlm` ou `vlm_disputed` : « à confirmer ». Recopie les
+contradictions dans `NOTES.md`.
 
-## Calcul numérique
+### Ranger une capture
 
-Un `.py` dans `analysis/` est légitime s'il n'importe **aucune** bibliothèque
-documentaire. Le lint le vérifie. Lire un Excel pour un fit = `doc_extract`
-puis `csv` / JSON, pas `pandas.read_excel`.
+Chemin normal : fichier déjà dans `sources/images/`, puis dans le fil :
 
-## Fin de session
+> Cite `sources/images/schema_banc.png` dans NOTES.md.
 
-```
-/lint
-```
+Dépannage, image collée dans **ce** chat :
 
-Hors Kilo, à la racine de l'affaire :
+> Range l’image du chat dans `sources/images/schema_banc.png`
+
+Équivalent : `/stage-image schema_banc.png`
+
+### Voir une page ou une figure
+
+> Rends la page 4 de `sources/spec.pdf`
+> Analyse la figure 2 de `sources/spec.pdf`
+
+Tu dois voir un PNG à côté de l’extrait, pas une réécriture de l’extrait.
+Plafond : quelques pages nommées, jamais `all`.
+
+Équivalent : `/render-pages sources/spec.pdf 4`
+
+### Wiki (Confluence)
+
+> Cherche dans le wiki : qualification photodiode
+
+Tu dois voir **toute** la liste, titres en liens, noms des pièces jointes. Tu
+ne filtres pas. Tu ouvres la PJ toi-même. Tu n’ancres une page dans
+`extracts/wiki/` qu’après l’avoir désignée.
+
+Équivalent : `/wiki qualification photodiode`
+
+### Livrer
+
+1. « Rédige le PV en Markdown dans `output/`. »
+2. **Tu relis.**
+3. « C’est bon, sors le Word / l’Excel / le PDF. »
+
+Le Markdown reste la source. Le binaire se régénère.
+
+Équivalent : `/deliver`
+
+### Clôturer
+
+> Contrôle d’hygiène. Verdict tel quel.
+
+Tu dois voir `AFFAIRE PROPRE`. Une violation `PARSER` ou `TOOLBOX_LOCALE` : tu
+**supprimes** le fichier fautif, tu ne l’archives pas.
+
+Équivalent : `/lint`
+
+Hors discussion, à la racine de l’affaire :
 
 ```powershell
 & $env:AGENT_LAB_HOME\.venv\Scripts\python.exe $env:AGENT_LAB_HOME\scripts\case_lint.py
 ```
 
-Code 0 = propre. Une violation `PARSER` ou `TOOLBOX_LOCALE` est un défaut de
-conduite, pas un détail d'hygiène.
+Code 0 = propre.
 
-## Ce que tu ne demandes jamais
+### Si les `/` n’apparaissent pas
 
-- « Écris un script pour ouvrir ce PDF. »
-- Extraire toute l'affaire en `vlm=auto` « pour être sûr ».
-- Rasteriser tout un PDF (ou tout `sources/`) en images « pour la vision ».
-- Un livrable binaire avant d'avoir lu le Markdown.
+Colle [premiere-session.md](premiere-session.md) tel quel, dossier d’affaire
+ouvert.
+
+### Si ça coince
+
+| Symptôme | Ce que tu fais |
+|---|---|
+| L’assistant écrit `parse_pdf.py` ou demande `pip install` | Arrête. Ouvre le **dossier affaire**, pas `agent-lab`. Relance. |
+| « Je n’ai pas d’outil pour lire le PDF » | Même chose. La lecture passe par l’extraction, pas par un script. |
+| Capture « sauvée » mais pas de fichier | Le collage n’était pas un fichier. Enregistre depuis l’outil Capture dans `sources/images/`. |
+| Chiffre bizarre dans un PV | Cherche `method:vlm` dans l’extrait. Si c’est le cas : « à confirmer », ou tu relis l’original. |
+| Discussion qui mélange tout | Recopie la décision dans `NOTES.md`. Reprends depuis la note, pas depuis le haut du chat. |
+
+### C’est une affaire réussie quand
+
+- Tu as passé le fond sans te souvenir d’un nom d’outil.
+- `NOTES.md` porte encore la question et les décisions le lendemain.
+- Aucun script d’ouverture de PDF / Word / Excel dans le dossier.
+- Aucun chiffre `vlm` imprimé comme une mesure.
+- Le Word que tu envoies est celui dont tu as relu le Markdown.

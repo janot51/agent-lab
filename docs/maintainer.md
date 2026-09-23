@@ -1,7 +1,8 @@
 # Mainteneur
 
 Pour qui : tu changes `scripts/`, le MCP, le schéma Kilo, ou tu prépares une
-release. Utilisateur : [usage.md](usage.md). Décisions : [harness.md](harness.md).
+release. Utilisateur : [usage.md](usage.md). Décisions de verrou :
+[harness.md](harness.md). File des 90 jours : [evolutions.md](evolutions.md).
 
 ## Arborescence utile
 
@@ -20,6 +21,7 @@ config/detect_kilo.py       diagnostic, build, apply
 config/modes.legacy.yaml    dialecte héritée seulement
 templates/                  AGENTS.md, NOTES.md ; reference.docx optionnel
 tests/                      pytest + mcp_smoke.py + probe_layout.py
+docs/evolutions.md          audit 2026-09-23, file 90 jours, pas la spec runtime
 docs/archive/               transcripts de conception, pas la spec
 ```
 

@@ -6,18 +6,20 @@ Tu ouvres un dossier de PDF, DOCX, XLSX, PPTX. Tu poses une question. L'agent
 extrait, croise, calcule, sort un Word / Excel / PDF. Il n'écrit **jamais** de
 parseur dans l'affaire : les mains vivent ici, une fois, pour toutes les affaires.
 
-Éditeur : **VS Code + Kilo Code**. Inférence : API entreprise OpenAI-compatible
-(DeepSeek Flash à l'exécution, Qwen au plan et au contrôle). Rien ne sort de
-ta machine et de ce gateway.
+Siège quotidien : **Explorateur + discussion dans le dossier d'affaire**.
+VS Code n'est que le châssis Kilo, le temps que le terminal porte les mêmes
+verrous. Inférence : API entreprise OpenAI-compatible (DeepSeek Flash à
+l'exécution, Qwen au plan et au contrôle). Rien ne sort de ta machine et de
+ce gateway.
 
 ## Deux portes d'entrée
 
 | Je suis… | Je commence ici |
 |---|---|
-| Devant une affaire, toolbox déjà posée | **[docs/usage.md](docs/usage.md)** — `/intake` → `/ingest` → question → `/deliver` → `/lint` |
+| Devant une affaire, toolbox déjà posée | **[docs/usage.md](docs/usage.md)** — inventaire, extraction, question, livrable, lint |
 | Sur une machine neuve | **[docs/install.md](docs/install.md)** — clone, `.\install.ps1 -SelfTest`, `.env`, `-ApplyConfig`, rouvrir VS Code |
 | En train de casser | **[docs/depannage.md](docs/depannage.md)** puis `doctor.py` |
-| En train de modifier le harness | **[docs/harness.md](docs/harness.md)** et **[docs/maintainer.md](docs/maintainer.md)** |
+| En train de modifier le harness | **[docs/harness.md](docs/harness.md)**, **[docs/evolutions.md](docs/evolutions.md)**, **[docs/maintainer.md](docs/maintainer.md)** |
 
 Index complet : [docs/README.md](docs/README.md).
 

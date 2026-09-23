@@ -1,7 +1,10 @@
 # Harness
 
 Pour qui : tu modifies permissions, skills, agents, ou tu te demandes pourquoi
-un modèle « intelligent » réécrit `parse_pdf.py`.
+un modèle « intelligent » réécrit `parse_pdf.py`. File des évolutions
+(poste, un fil, preuve) : [evolutions.md](evolutions.md). Le code gagne si
+cette page et [evolutions.md](evolutions.md) divergent — cette page décrit
+l’état **actuel** du harness, pas la cible 90 jours.
 
 ## Le problème n'est pas le modèle
 

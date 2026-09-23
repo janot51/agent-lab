@@ -1,7 +1,8 @@
 # Contrat de première session
 
 Pour qui : commandes `/` absentes, ou affaire neuve dont tu veux verrouiller
-le rythme. Coller tel quel dans Kilo, dossier d'affaire ouvert.
+le rythme. Coller tel quel dans Kilo, dossier d'affaire ouvert. Le quotidien
+est dans [usage.md](usage.md).
 
 Les points d'arrêt sont le produit. Un agent non interrompu après l'inventaire
 enchaîne extraction, réponse et improvisation.
