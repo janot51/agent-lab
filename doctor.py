@@ -387,6 +387,12 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "wiki_search",
         "wiki_get",
         "wiki_stage",
+        "wiki_unstage",
+        "mail_search",
+        "mail_get",
+        "mail_stage",
+        "mail_unstage",
+        "mail_export_attachment",
     }
     doc.add(
         "Handshake MCP et liste des tools",

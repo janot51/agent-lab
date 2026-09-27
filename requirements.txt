@@ -12,6 +12,8 @@ python-pptx>=1.0            # MIT   : lecture pptx
 matplotlib>=3.9,<4          # PSF   : mathtext -> PNG des $$…$$ (backend Agg, jamais usetex)
 playwright>=1.49,<2         # Apache-2 : raster mermaid -> PNG (Edge/Chrome/Chromium local)
 charset-normalizer>=3.3     # MIT   : detection d'encodage des fichiers texte
+libpff-python==20260926     # LGPL : lecture PST hors ligne, wheel cp312 win_amd64
+tzdata>=2024.1              # Apache-2 : fuseau Europe/Paris pour les jours civils, Windows n'en a pas
 requests>=2.31              # Apache-2 : client REST Confluence Server (wiki.py)
 beautifulsoup4>=4.12        # MIT   : HTML storage Confluence -> texte
 mcp>=1.9                    # MIT   : serveur MCP (facade des scripts)

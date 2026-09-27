@@ -56,8 +56,12 @@ Ce qui n'a pas sa place ici :
 - Worktree / Agent Manager : une affaire n'a pas de branches
 - Base vectorielle au jour 1 : 30–300 pages extraites tiennent en contexte.
   Au-delà d'environ 800 pages, un index **par fichier** + grep, pas Chroma
+- Index mail : FTS SQLite sous `%LOCALAPPDATA%`, hors affaire, sur les PST
+  de `MAIL_PST`. Pas une base vectorielle. Le dossier ne reçoit que les
+  messages stagés (`mail_search` / `mail_stage` → `extracts/mail/`,
+  retirés par `mail_unstage`)
 - Confluence comme cerveau / RAG : le wiki est une étagère (`wiki_search` /
-  `wiki_get` / `wiki_stage` → `extracts/wiki/`). Mémoire, pas preuve.
+  `wiki_get` / `wiki_stage` → `extracts/wiki/`, retirés par `wiki_unstage`). Mémoire, pas preuve.
 - Orchestrator Kilo déprécié, Gateway Kilo cloud, OCR SaaS
 
 ## Les verrous, du structurel au déclaratif
@@ -149,7 +153,9 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Quatorze tools, arguments **scalaires** seulement (les modèles open-weight se
+Quinze tools documentaires, plus cinq tools mail (`mail_search`,
+`mail_get`, `mail_stage`, `mail_unstage`, `mail_export_attachment`). Arguments **scalaires**
+seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.
 
 Pas de zoo de serveurs. MarkItDown, MinerU, OCR SaaS, vector store : non au jour 1.

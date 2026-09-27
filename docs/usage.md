@@ -7,7 +7,7 @@ relis, tu doutes, tu tranches.
 Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**.
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 14 tools.
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 20 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ---
@@ -208,6 +208,29 @@ ne filtres pas. Tu ouvres la PJ toi-même. Tu n’ancres une page dans
 `extracts/wiki/` qu’après l’avoir désignée.
 
 Équivalent : `/wiki qualification photodiode`
+
+### Mail (PST locaux)
+
+> Analyse le mail de Pierre d'aujourd'hui sur la carte EP
+
+Tu dois voir le corps du mail dans le chat, et la réponse à partir de ce
+corps. Rien n'est écrit dans `extracts/mail/` tant que tu n'as pas dit oui à
+l'ancrage. S'il y a plusieurs messages ce jour-là, tu vois la liste dans le chat, chaque
+sujet en lien. Le href est un chemin sans scheme, entre chevrons, qui commence par `/` et finit par `.txt`. Le clic ouvre cet aperçu dans l'éditeur, hors de l'affaire. Tu lis, puis
+tu désignes. Le corps n'est ouvert pour le travail qu'après ton choix. Un chiffre de
+mail reste « à confirmer ». Les pièces jointes sont nommées. Leurs fichiers
+n'entrent dans `sources/` que si tu le demandes, une fois le message ancré.
+
+La première fois, si l'index n'existe pas, la commande te le dit. Tu la lances
+toi-même, une fois :
+
+```powershell
+python "$env:AGENT_LAB_HOME/scripts/mail.py" index
+```
+
+`MAIL_PST` accepte au plus quatre fichiers. Le courrier encore sur le serveur se range dans un petit PST, une ou deux fois par jour. Les archives bougent plus rarement. Outlook fermé, la même commande relit seulement les fichiers dont la taille ou la date a changé. Elle se colle telle quelle dans le Planificateur de tâches. Une recherche continue sur les fichiers à jour. Un fichier en retard est nommé dans la réponse, et un message de ce fichier ne s'ouvre pas tant que son index n'a pas été relancé.
+
+Équivalent : `/mail le mail de Pierre d'aujourd'hui sur la carte EP`
 
 ### Relire un brouillon
 

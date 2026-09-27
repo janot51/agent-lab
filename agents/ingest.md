@@ -21,6 +21,7 @@ permission:
     "**/*.tif": deny
     "**/*.tiff": deny
     "**/*.bmp": deny
+    "**/*.pst": deny
   edit:
     "extracts/**/*.md": allow
     "extracts/**/*.json": allow

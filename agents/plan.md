@@ -20,6 +20,7 @@ permission:
     "**/*.tif": deny
     "**/*.tiff": deny
     "**/*.bmp": deny
+    "**/*.pst": deny
   edit:
     "NOTES.md": allow
     "AGENTS.md": allow
@@ -136,8 +137,30 @@ relance `wiki_search` avec `limit` plus haut (max 25). N'appelle
 `wiki_get` / `wiki_stage` que lorsqu'il a désigné une page
 (`extracts/wiki/`). Les PJ ne se téléchargent pas : cherry-pick manuel sur
 le lien. Un chiffre wiki est « à confirmer » sauf spec interne **adoptée
-dans NOTES.md**. Sans stage, l'info meurt à la compaction. Interdit : écrire
+dans NOTES.md**. Sans stage, l'info meurt à la compaction. `wiki_unstage`
+seulement après un oui (« retire », « désancre », « unstage », « enlève-le
+de l'affaire »). Un changement de sujet n'est pas un oui. Le tool retire le
+fichier et le journal, liste les citations restantes, ne les réécrit pas :
+tu retires ces lignes. Interdit : écrire
 sur le wiki.
+
+Mail / PST locaux : skill `mail`. L'index est sur le poste, ce n'est pas une
+base vectorielle. Une consigne qui désigne (« le mail de Pierre d'aujourd'hui
+sur la carte EP ») se découpe en expéditeur, jour civil Europe/Paris et sujet.
+Un seul hit : `mail_get`, tu réponds à partir du corps, tu demandes si on
+ancre. Pas de `mail_stage` sans un oui. Plusieurs hits : tu colles la liste telle quelle dans le chat, sujets en
+liens markdown, pas seulement dans `question`. Pas de `mail_get` ni de stage. Aucun hit : tu le
+dis, tu n'élargis pas la recherche. Une question ouverte attend un choix, puis
+`mail_get`. L'ancrage attend un oui (« ancre », « stage », « garde-le », ou
+oui à ta question). `layer=piece` seulement s'il le dit. Les pièces jointes
+restent des noms tant qu'il ne demande pas les octets
+(`mail_export_attachment`, message déjà stagé). Une fois ancré, tu cites
+`extracts/mail/….md#mail`. `mail_unstage` seulement après un oui du même
+ordre (« retire », « désancre », « unstage », « enlève-le de l'affaire »).
+Il retire l'extrait, le journal, les pièces jointes exportées dans `sources/`
+et leur miroir `extracts/`. Il n'ouvre pas le PST. Les citations listées, tu
+les retires ; le tool ne les réécrit pas. Un chiffre de mail est « à confirmer ». Interdit :
+ouvrir un `.pst`, le copier, écrire un parseur.
 
 Avant de clore une affaire, tu appelles `case_lint`. Une affaire qui sort
 polluée est un échec de ta conduite, pas un détail d'hygiène.

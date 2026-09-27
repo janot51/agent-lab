@@ -74,6 +74,8 @@ def test_lock_zero_is_present(built: dict):
     assert keys.index("*") < keys.index("**/*.png")
     for pattern in IMAGE_READ_DENY:
         assert read[pattern] == "deny"
+    assert read["**/*.pst"] == "deny"
+    assert keys.index("*") < keys.index("**/*.pst")
 
 
 def test_mcp_declaration_matches_schema_shape(built: dict):
@@ -111,9 +113,12 @@ def test_non_vision_agents_cannot_read_pixels(built: dict):
         assert keys.index("*") < keys.index("**/*.png")
         for pattern in IMAGE_READ_DENY:
             assert read[pattern] == "deny", name
+        assert read["**/*.pst"] == "deny", name
+        assert keys.index("*") < keys.index("**/*.pst")
     vision = built["agent"]["vision"]["permission"]["read"]
     assert vision["*"] == "allow"
     assert "**/*.png" not in vision
+    assert vision["**/*.pst"] == "deny"
 
 
 def test_bash_allowlist_requires_agent_lab_path(built: dict):
@@ -126,6 +131,7 @@ def test_bash_allowlist_requires_agent_lab_path(built: dict):
         "stage_image.py",
         "render_pages.py",
         "wiki.py",
+        "mail.py",
     ):
         key = f"*agent-lab*{script}*"
         assert bash[key] == "allow"
@@ -180,7 +186,7 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "vision"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "vision"} <= set(commands)
     assert commands["ingest"]["agent"] == "ingest"
     assert commands["qa"]["agent"] == "qa"
     assert "doc_check_citations" in commands["qa"]["template"]
@@ -195,6 +201,9 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     assert "SANS kind" in commands["stage-image"]["template"]
     assert commands["render-pages"]["agent"] == "plan"
     assert commands["wiki"]["agent"] == "plan"
+    assert commands["mail"]["agent"] == "plan"
+    assert "Europe/Paris" in commands["mail"]["template"]
+    assert "MAIL" in commands["qa"]["template"]
     for name, command in commands.items():
         assert command["template"].strip(), f"/{name} sans template"
 
@@ -250,6 +259,7 @@ def test_plan_searches_wiki_via_mcp():
     text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
     assert "wiki_search" in text
     assert "wiki_stage" in text
+    assert "wiki_unstage" in text
     assert "extracts/wiki/" in text
     assert "[titre](url)" in text
     assert "tool `question`" in text
@@ -261,6 +271,11 @@ def test_plan_searches_wiki_via_mcp():
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*wiki.py*" in bash
     assert 'CONFLUENCE_TOKEN' not in bash
+    mail = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    assert "mail_unstage" in mail
+    assert "enlève-le de l'affaire" in mail
+    assert "wiki_unstage seulement apres un oui" in bash
+    assert "mail_unstage seulement apres un oui" in bash
 
 
 def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):

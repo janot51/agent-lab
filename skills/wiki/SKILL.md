@@ -6,7 +6,7 @@ description: >-
   "cherche dans Confluence", "wiki CNES", "ATHENA-XIFU", "X-IFU", "on a déjà
   tranché ça quelque part ?", "quelle procédure s'applique", "spec interne",
   "mémoire d'affaire 2023", or needs an intranet page URL. Tools: wiki_search,
-  wiki_get, wiki_stage. Read-only. Never wiki_create, never download
+  wiki_get, wiki_stage, wiki_unstage. Read-only on Confluence. Never wiki_create, never download
   attachments, never treat a wiki number as a measurement unless NOTES.md
   adopts that internal spec.
 ---
@@ -47,7 +47,13 @@ versionnée **adoptée par écrit dans NOTES.md**.
    Sans stage, l'info meurt à la compaction. Après succès : une ligne dans
    `NOTES.md` (titre, date, URL, « mémoire, pas mesure »). N'adopte une
    spec chiffrée que si l'utilisateur le dit.
-4. **Repli CLI**, uniquement si le MCP est hors service :
+4. **`wiki_unstage(page_id="...")`** — seulement après un oui : « retire »,
+   « désancre », « unstage », « enlève-le de l'affaire ». Un changement de
+   sujet n'est pas un oui. Le tool retire le `.md` et la ligne du journal.
+   Il n'appelle pas Confluence. Il liste les citations restantes dans
+   `NOTES.md`, `output/` et `analysis/` sans les modifier : tu retires ces
+   lignes.
+5. **Repli CLI**, uniquement si le MCP est hors service :
    `python "$AGENT_LAB_HOME/scripts/wiki.py" search --query "..."`.
    Jamais un client REST improvisé dans l'affaire.
 
@@ -61,6 +67,7 @@ l'exporte dans `sources/` puis `/ingest`.
 - Télécharger ou parser une PJ Confluence
 - `wiki_create`, update, comment, label
 - Sortir de l'allowlist d'espaces
+- Désancrer sans un oui explicite
 - Citer un fait wiki **seulement** vu en live (sans `wiki_stage`) dans un livrable
 - Envoyer le contenu wiki hors du gateway d'entreprise
 - Résumer une search à 1–2 pages « les plus utiles »

@@ -1,0 +1,87 @@
+---
+name: mail
+description: >-
+  Search the local Outlook PST index and stage a chosen message into the case.
+  Use when the user says "mail", "outlook", "PST", "boîte mail", "inbox",
+  "analyser le mail de", "le mail de Pierre", "aujourd'hui", "hier",
+  "carte EP", "pièce jointe du mail", or asks to find a message by sender,
+  date and subject. Tools: mail_search, mail_get, mail_stage, mail_unstage,
+  mail_export_attachment. Read-only on the PST. Never write a PST parser,
+  never copy a PST, never treat a mail number as a measurement.
+---
+
+# mail
+
+Le PST reste hors de l'affaire. L'index est un fichier SQLite sur le poste.
+Ce n'est pas une base vectorielle. Aucun appel réseau depuis `mail.py`.
+
+| Couche | Où | Statut |
+|---|---|---|
+| Index | `%LOCALAPPDATA%\agent-lab\mail-index\` | recherche, pas une preuve |
+| Extrait | `extracts/mail/` | message désigné, plafond 100 |
+| Pièce jointe | `sources/` | seulement si on l'exporte |
+
+Un chiffre de mail atteste qu'on l'a écrit. Il n'atteste pas qu'une mesure est vraie. Il reste à confirmer tant que `NOTES.md` ne l'adopte pas.
+
+## Deux entrées
+
+### Consigne qui désigne un message
+
+« Analyser le mail de Pierre d'aujourd'hui sur la carte EP » désigne un message. Découpe avant l'appel :
+
+- personne → `sender` (ici `Pierre`), sous-chaîne du nom ou de l'adresse
+- moment → `after` et `before`. « Aujourd'hui » et « hier » sont des jours civils en Europe/Paris, pas des minuits UTC. Passe la date `YYYY-MM-DD` : le tool traduit le début de ce jour local en UTC. « Aujourd'hui » : `after` = ce jour, `before` = le lendemain. « Hier » : `after` = hier, `before` = aujourd'hui.
+- sujet → `query` (ici `carte EP`)
+
+Puis `mail_search(query="carte EP", sender="Pierre", after="YYYY-MM-DD", before="YYYY-MM-DD")`.
+
+Trois issues :
+
+- Un seul hit : `mail_get(id=...)`. Tu réponds à partir de ce corps. Tu poses les questions, tu travailles le mail dans le chat. Tu demandes si on l'ancre. Pas de `mail_stage` sans un oui. Les pièces jointes sont nommées. Leurs octets ne partent dans `sources/` que si la consigne le demande, et seulement une fois le message ancré (`mail_export_attachment`).
+- Plusieurs hits : la liste **telle quelle** dans le message de chat. Le sujet est un lien vers un aperçu `.txt`, hors de l'affaire. Le href est un chemin sans scheme, entre chevrons, qui commence par `/` et finit par `.txt` : `[sujet](</C:/…/id.txt>)`. Tu gardes ce href tel quel, chevrons compris. `file:///`, `vscode://`, `outlook:`, un `.md` et un chemin seul en code span ne s'ouvrent pas au clic. Tu ne réécris pas les lignes et tu ne retires pas les URL. Le tool `question` n'affiche que du texte brut : colle la liste dans le chat avant de l'appeler. Pas de `mail_get`, pas de stage. L'utilisateur ouvre le lien, puis choisit. Le choix ouvre `mail_get`. L'ancrage attend encore un oui.
+- Aucun hit : on le dit. On n'élargit pas la date ni l'expéditeur en silence.
+
+Un oui, c'est « ancre », « stage », « garde-le dans l'affaire », ou la réponse oui à ta question. « Analyse ce mail » n'est pas un oui. `layer=piece` seulement si l'utilisateur dit que ce mail est une pièce. Déjà ancré : le tool renvoie le chemin, tu lis le fichier, tu ne rappelles pas l'outil.
+
+### Question ouverte
+
+« Qu'est-ce qu'on a dit sur la carte EP » : `mail_search` d'abord. Liste entière dans le chat, sujets en liens, comme ci-dessus. Pas de `mail_get` ni `mail_stage` tant que l'utilisateur n'a pas désigné un message. Désigné : `mail_get`. Ancré seulement après un oui.
+
+## Échelle d'outils
+
+1. **`mail_search`** — toujours en premier. Défaut 8 hits, maximum 25.
+2. **`mail_get(id="...")`** — le message désigné, pour travailler dessus. Pas d'écriture. S'il est déjà sous `extracts/mail/`, tu lis ce fichier.
+3. **`mail_stage(id="...", layer="memoire")`** — seulement après un oui. Déjà ancré : le tool renvoie le chemin, tu lis le fichier, tu ne rappelles pas l'outil. Puis la ligne dans `NOTES.md`.
+4. **`mail_export_attachment(id="...", name="...")`** — seulement si le message est stagé et si l'utilisateur veut les octets. Puis `doc_extract` si ce fichier devient une pièce lue.
+5. **`mail_unstage(id="...")`** — seulement après un oui : « retire », « désancre », « unstage », « enlève-le de l'affaire ». Un changement de sujet n'est pas un oui. Le tool retire le `.md`, la ligne du journal, les pièces jointes que ce mail a exportées dans `sources/`, et leur miroir dans `extracts/` (`.md`, `.meta.json`, PNG de pages). Un fichier aussi lié à un autre mail ancré reste, le tool le dit. Une image `sources/images/` dont le parent est ce fichier reste, le tool la nomme. Il n'ouvre pas le PST. Il liste les citations restantes dans `NOTES.md`, `output/` et `analysis/` sans les modifier : tu retires ces lignes.
+
+Sans stage, l'info meurt à la compaction. Tant que le message n'est pas ancré, tu t'appuies sur `mail_get` dans cet échange. Une fois ancré, cite `extracts/mail/….md#mail`. Depuis `output/` : `../extracts/mail/….md#mail`.
+
+## Index
+
+`mail.py index` relit un PST seulement si sa taille ou sa date a changé. Les autres ne sont pas ouverts. Outlook doit être fermé : le fichier est verrouillé tant qu'il le tient.
+
+`MAIL_PST` dans `.env` : au plus quatre fichiers. Un chemin hors liste est refusé. Le courrier encore sur le serveur se range dans un petit PST, une ou deux fois par jour. Les archives bougent plus rarement. Tu lances l'index toi-même, ou une tâche planifiée lance la même commande. Tu ne lances pas l'index depuis le chat.
+
+```powershell
+python "$env:AGENT_LAB_HOME/scripts/mail.py" index
+```
+
+Trois issues :
+
+- Hits, puis un avis `INDEX PERIME` ou `INDEX ABSENT` : tu montres les hits, tu nommes les fichiers en retard, tu donnes la commande. Tu ne lances pas l'index. Tu n'élargis pas la date ni l'expéditeur. Si la question porte sur le courrier du jour et que ce fichier est dans l'avis, tu dis que ces messages ne sont pas dans ce résultat.
+- Erreur sans hit, aucun PST à jour : tu t'arrêtes et tu donnes la commande. Tu n'inventes pas un parseur.
+- `mail_get`, `mail_stage` ou `mail_export_attachment` répond `INDEX PERIME` pour ce message : tu t'arrêtes. Tu ne cherches pas un autre id du même fichier.
+
+## Interdits
+
+- Parser un `.pst` dans l'affaire, le copier, le monter dans Outlook
+- Écrire, déplacer, marquer lu, répondre, supprimer dans le PST
+- Traiter un chiffre de mail comme `method:native`
+- Stager ou désancrer sans un oui explicite
+- Exporter une pièce jointe d'un message qui n'est pas stagé
+- Envoyer le corpus entier hors du poste
+
+## Échec
+
+Après un essai : `MAIL FAILED: <erreur> — correctif: mail.py diagnose` puis tu t'arrêtes.

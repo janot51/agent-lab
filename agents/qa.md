@@ -20,6 +20,7 @@ permission:
     "**/*.tif": deny
     "**/*.tiff": deny
     "**/*.bmp": deny
+    "**/*.pst": deny
   edit:
     "*": deny
   bash:
@@ -36,8 +37,8 @@ fichier sous `output/`, puis poursuis la grille sur le texte collé.
 
 Tu ne réécris pas le rapport machine. `FICHIER`, `PAGE`, `ABSENT` et
 `SANS_CITATION` imposent `LIVRABLE À REPRENDRE`. Un `ABSENT` n'est pas excusé
-par un facteur 1000 : 612 là où la page porte 0,612 reste absent. `A_CONFIRMER`
-et `WIKI` restent « à confirmer » même quand le nombre est sur la page.
+par un facteur 1000 : 612 là où la page porte 0,612 reste absent. `A_CONFIRMER`, `WIKI` et `MAIL` restent « à confirmer » même quand le nombre est
+sur la page ou collé à un mail. Un mail n'est pas une mesure `method:native`.
 
 Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, plus
 `NOTES.md`. `extracts/wiki/**` est de la **mémoire** (`layer: wiki`) : tu peux

@@ -20,6 +20,7 @@ permission:
     "**/*.tif": deny
     "**/*.tiff": deny
     "**/*.bmp": deny
+    "**/*.pst": deny
   edit:
     "output/**": allow
     "extracts/**/*.md": allow

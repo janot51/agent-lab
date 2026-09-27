@@ -78,8 +78,21 @@ server = MCPServer(
         "that file only. Call doc_extract only for sources with no .md. A second "
         "pass (layout, vlm) needs force=true on that one file. "
         "Confluence/wiki is CONTEXT not evidence: wiki_search (no body), wiki_get "
-        "(truncated), wiki_stage (extracts/wiki/). Never treat a wiki number as a "
+        "(truncated), wiki_stage (extracts/wiki/). wiki_unstage removes that local "
+        "file and the journal row, only after an explicit yes (retire, desancre, "
+        "unstage, enleve-le). It does not call Confluence. It lists leftover "
+        "citations and does not rewrite them. Never treat a wiki number as a "
         "measurement unless NOTES.md adopts that internal spec. Never wiki_create. "
+        "Mail PST is an on-disk FTS index, not a vector store: mail_search (hits "
+        "with a one-line excerpt), mail_get (truncated, no write), mail_stage "
+        "(extracts/mail/, layer memoire or piece, cap 100, only after an explicit "
+        "yes). A user phrase that names sender, day and subject is a designation: "
+        "one hit then mail_get and ask before staging; several hits wait. "
+        "mail_unstage removes the local extract, the journal row, and any sources/ "
+        "files this message exported, plus their extracts. Only after an explicit "
+        "yes. It does not open the PST. It lists leftover citations and does not "
+        "rewrite them. mail_export_attachment only after stage, into sources/. "
+        "Never treat a mail number as a measurement. Never write a PST parser. "
         "Before a deliverable binary, call doc_check_citations on output/*.md: "
         "each printed number next to extracts/….md#page:N must be on that page."
     ),
@@ -988,13 +1001,191 @@ def wiki_stage(page_id: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
+        "Remove one staged wiki page from the case. Deletes the Markdown under "
+        "extracts/wiki/ and its row in extracts/wiki/_index.json. Does not call "
+        "Confluence. Only after an explicit yes: retire, desancre, unstage, or "
+        "enleve-le de l'affaire. A change of subject is not a yes. Lists leftover "
+        "citations in NOTES.md, output/ and analysis/ and does not rewrite them. "
+        "Retirer une page wiki ancree. Pas d'ecriture sur le wiki."
+    )
+)
+def wiki_unstage(page_id: str, case_dir: str = "") -> str:
+    """Retire extracts/wiki/ et la ligne du journal."""
+    root = resolve_case(case_dir)
+    if not (page_id or "").strip():
+        return fail(2, "page_id vide", "passer page_id numerique ou URL Confluence")
+    code, stdout, stderr = run_script(
+        "wiki.py",
+        ["unstage", "--page-id", page_id.strip(), "--root", "."],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, WIKI_REMEDY)
+    return stdout.strip()
+
+
+MAIL_REMEDY = (
+    "si aucun PST n'est a jour : python $AGENT_LAB_HOME/scripts/mail.py index. "
+    "Outlook ferme. La commande ne relit que les fichiers modifies. "
+    "MAIL_PST dans $AGENT_LAB_HOME/.env, quatre PST au plus. "
+    "N'ecris PAS de parseur PST dans l'affaire. "
+    "Un chiffre de mail est a confirmer."
+)
+
+
+@server.tool(
+    description=(
+        "Search the local PST index (read-only, allowlisted files, no network). "
+        "Returns hits WITHOUT the full body: id, date, sender, subject, folder, "
+        "pst file name, attachment names, and a one-line excerpt. sender is a "
+        "case-insensitive substring of the name or address. after and before are "
+        "UTC instants, or YYYY-MM-DD civil days in Europe/Paris (start of that "
+        "local day). Default limit=8, max 25. Paste every hit into the chat with "
+        "one summary line each. The subject is a markdown link whose href is a "
+        "scheme-less path in angle brackets, starting with / and ending in .txt. "
+        "Keep that href. file:///, vscode://, outlook: and a bare code span do "
+        "not open. Paste that list into the chat before any question-tool call. "
+        "A designation such as mail de Pierre aujourd'hui "
+        "sur la carte EP: one hit then mail_get and ask before mail_stage; several "
+        "hits, wait, no mail_get yet; zero hits, say so and do not widen the query. "
+        "An open question does not get or stage before the user picks a message. "
+        "Stage only after an explicit yes. A trailing INDEX PERIME or "
+        "INDEX ABSENT notice means those files were excluded: still paste the "
+        "hits, name the late files, give the index command, do not run it. "
+        "Recherche mail Outlook / PST."
+    )
+)
+def mail_search(
+    query: str = "",
+    sender: str = "",
+    after: str = "",
+    before: str = "",
+    limit: str = "8",
+    case_dir: str = "",
+) -> str:
+    """Hits mail sans corps complet."""
+    root = resolve_case(case_dir)
+    args = ["search", "--query", query.strip(), "--sender", sender.strip()]
+    if after.strip():
+        args += ["--after", after.strip()]
+    if before.strip():
+        args += ["--before", before.strip()]
+    if limit.strip():
+        args += ["--limit", limit.strip()]
+    code, stdout, stderr = run_script("mail.py", args, root)
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, MAIL_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Read one indexed mail (truncated). If extracts/mail/_index.json already "
+        "lists this id, the header says so: read that file. Does not write. "
+        "Not a measurement. Lire un mail indexe par id, sans le stager."
+    )
+)
+def mail_get(id: str, max_chars: str = "4000", case_dir: str = "") -> str:
+    """Corps mail tronque."""
+    root = resolve_case(case_dir)
+    if not (id or "").strip():
+        return fail(2, "id vide", "passer id rendu par mail_search")
+    args = ["get", "--id", id.strip(), "--root", "."]
+    if max_chars.strip():
+        args += ["--max-chars", max_chars.strip()]
+    code, stdout, stderr = run_script("mail.py", args, root)
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, MAIL_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Save one indexed mail into extracts/mail/ as Markdown. layer is memoire "
+        "or piece (required). Journal: extracts/mail/_index.json. Cap 100 messages "
+        "per case. Already staged: returns the local path and does not reread the "
+        "PST. Only after the user agrees (ancre, stage, garde-le, or yes). Then one "
+        "line in NOTES.md (date, sender, subject, memoire or piece). "
+        "A mail number is not a measurement. Ancrer un mail dans l'affaire."
+    )
+)
+def mail_stage(id: str, layer: str, case_dir: str = "") -> str:
+    """Materialise extracts/mail/<date>_<slug>.md."""
+    root = resolve_case(case_dir)
+    if not (id or "").strip():
+        return fail(2, "id vide", "passer id rendu par mail_search")
+    if (layer or "").strip().lower() not in {"memoire", "piece"}:
+        return fail(2, "layer vide", "layer=memoire ou layer=piece")
+    code, stdout, stderr = run_script(
+        "mail.py",
+        ["stage", "--id", id.strip(), "--layer", layer.strip(), "--root", "."],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, MAIL_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Remove one staged mail from the case. Deletes the Markdown under "
+        "extracts/mail/, its row in extracts/mail/_index.json, any sources/ files "
+        "this message exported, and their extracts (md, meta, page PNG). Does not "
+        "open the PST. A source also linked from another staged mail is left, and "
+        "named. Excerpt images in sources/images/ whose parent is that file stay, "
+        "and are named. Only after an explicit yes: retire, desancre, unstage, or "
+        "enleve-le de l'affaire. Lists leftover citations in NOTES.md, output/ and "
+        "analysis/ and does not rewrite them. Retirer un mail ancre."
+    )
+)
+def mail_unstage(id: str, case_dir: str = "") -> str:
+    """Retire l'extrait mail, le journal, et les PJ exportees."""
+    root = resolve_case(case_dir)
+    if not (id or "").strip():
+        return fail(2, "id vide", "passer id rendu par mail_search")
+    code, stdout, stderr = run_script(
+        "mail.py",
+        ["unstage", "--id", id.strip(), "--root", "."],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, MAIL_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Copy one attachment of an already staged mail into sources/ and link it "
+        "from the mail extract (fichier: sources/...). Refuses if the mail is not "
+        "staged. Does not parse the attachment: doc_extract afterwards if it is "
+        "evidence. Exporter une piece jointe de mail deja ancre."
+    )
+)
+def mail_export_attachment(id: str, name: str, case_dir: str = "") -> str:
+    """Ecrit sources/ et relie la PJ a l'extrait mail."""
+    root = resolve_case(case_dir)
+    if not (id or "").strip() or not (name or "").strip():
+        return fail(2, "id ou name vide", "id du mail stage et name exact de la PJ")
+    code, stdout, stderr = run_script(
+        "mail.py",
+        ["export", "--id", id.strip(), "--name", name.strip(), "--root", "."],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, MAIL_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
         "Read-only check of a draft against extracts/. file is output/<name>.md "
         "or NOTES.md. Each number placed next to a citation extracts/<file>.md#page:N "
         "(or ../extracts/… from output/, or sources/<file>#page:N) must occur on "
-        "that page. 612 where the page says 0,612 is ABSENT. A SI conversion "
+        "that page. A mail cite extracts/mail/<file>.md#mail is a MAIL warning, "
+        "not a measurement. 612 where the page says 0,612 is ABSENT. A SI conversion "
         "belongs after the citation and is not rechecked. SANS_CITATION, FICHIER, "
-        "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr) and "
-        "WIKI stay warnings. Does not write. Controler les citations d'un "
+        "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr), "
+        "WIKI and MAIL stay warnings. Does not write. Controler les citations d'un "
         "brouillon : le nombre imprime est-il sur la page citee ?"
     )
 )

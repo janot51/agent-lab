@@ -21,6 +21,7 @@ from wiki import (  # noqa: E402
     search_pages,
     stage_page,
     get_page_text,
+    unstage_page,
 )
 
 
@@ -166,3 +167,43 @@ def test_case_lint_does_not_treat_wiki_as_orphan(tmp_path: Path):
 def test_parse_page_id_rejects_garbage():
     with pytest.raises(WikiError):
         parse_page_id("https://confluence.cnes.fr/display/ATHENA-XIFU/Home")
+
+
+def test_unstage_removes_the_page_without_calling_confluence(tmp_path: Path):
+    client = FakeClient()
+    path, created = stage_page("42", tmp_path, client=client)
+    assert created
+    rel = path.relative_to(tmp_path).as_posix()
+    notes = tmp_path / "NOTES.md"
+    notes.write_text(f"memoire {rel}\n", encoding="utf-8")
+    before = notes.read_text(encoding="utf-8")
+    text = unstage_page(tmp_path, "42")
+    assert client.page_reads == 1
+    assert text.startswith(f"Desancree : {rel}")
+    assert "Citations restantes : NOTES.md" in text
+    assert notes.read_text(encoding="utf-8") == before
+    assert not path.exists()
+    index = json.loads((tmp_path / "extracts" / "wiki" / "_index.json").read_text(encoding="utf-8"))
+    assert index["pages"] == []
+    with pytest.raises(WikiError) as exc:
+        unstage_page(tmp_path, "42")
+    assert exc.value.code == 5
+
+
+def test_unstage_refuses_a_path_outside_extracts_wiki(tmp_path: Path):
+    client = FakeClient()
+    stage_page("42", tmp_path, client=client)
+    secret = tmp_path.parent / "secret.md"
+    secret.write_text("keep", encoding="utf-8")
+    index_path = tmp_path / "extracts" / "wiki" / "_index.json"
+    data = json.loads(index_path.read_text(encoding="utf-8"))
+    data["pages"][0]["path"] = "../secret.md"
+    index_path.write_text(json.dumps(data), encoding="utf-8")
+    anchored = next((tmp_path / "extracts" / "wiki").rglob("*.md"))
+    with pytest.raises(WikiError) as exc:
+        unstage_page(tmp_path, "42")
+    assert exc.value.code == 5
+    assert secret.read_text(encoding="utf-8") == "keep"
+    assert anchored.is_file()
+    still = json.loads(index_path.read_text(encoding="utf-8"))
+    assert still["pages"][0]["page_id"] == "42"

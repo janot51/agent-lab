@@ -12,10 +12,10 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 14 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 20 tools ; ouvrir le dossier **affaire** |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
-| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 14 tools |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 20 tools |
 | Capture d'une figure PDF sans parent | `kind` oublié, ou `kind=original` deviné au collage | Le collage depuis le chat refuse `kind=original`. Relancer sans `kind`, demander, puis au tour suivant `dest`+`kind`. Extrait : `kind=excerpt` `from_file=sources/<pdf>` |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
 | Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |
@@ -31,6 +31,7 @@ bloquent pas.
 | `plan` refuse de lire un PNG | Verrou voulu : seuls `vision` et `doc_describe_image` voient les pixels | Passer le chemin à `doc_describe_image`. Ne pas élargir `permission.read` |
 | L'agent rasterise à nouveau une page déjà en PNG | `dpi` ou `force` remplis, ou second appel | Servir `extracts/<pdf>.pN.png`. `force` seulement si l'utilisateur demande de remplacer |
 | L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
+| Retirer un mail ou une page déjà ancrée | Effacer le `.md` à la main laisse la ligne du journal | `mail_unstage(id=…)` ou `wiki_unstage(page_id=…)`, seulement après un oui. Le tool liste les citations restantes sans les réécrire |
 | Recherche Confluence sans lien cliquable | La liste est seulement dans le widget `question` (texte brut, titre + id) | Les URL sont dans le message de chat, `[titre](url)`, avant le widget. Relancer `/wiki` |
 | L'agent télécharge des PJ Confluence | Hors contrat v1 | URL + noms seulement. Cherry-pick manuel |
 | L'agent rend la page 2 pour « figure 2 » | Confusion figure / page | `figure="2"` (légende localisée). `pages` = index de feuille PDF seulement |

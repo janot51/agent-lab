@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: wiki.py  v1.0.0
+agent-lab :: wiki.py  v1.1.0
 
 Connecteur Confluence lecture seule. Etagere de procedures, pas une preuve
 d'affaire. Search sans corps, get tronque, stage dans extracts/wiki/.
@@ -11,6 +11,7 @@ Usage
   wiki.py search --query "qualification photodiode" [--space ATHENA-XIFU] [--limit 8]
   wiki.py get --page-id 123456 [--max-chars 4000]
   wiki.py stage --page-id 123456 --root .
+  wiki.py unstage --page-id 123456 --root .
 
 Codes de sortie
 ---------------
@@ -43,7 +44,7 @@ from confluence_extract import (  # noqa: E402
 )
 
 TOOL = "agent-lab/wiki.py"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DEFAULT_BASE_URL = "https://confluence.cnes.fr"
 DEFAULT_SPACE = "ATHENA-XIFU"
 DEFAULT_HITS = 8
@@ -513,6 +514,89 @@ def format_staged_hit(path: Path, root: Path) -> str:
     )
 
 
+def confined_file(root: Path, rel: str, prefix: str, *, suffix: str = "") -> Path:
+    """Chemin relatif sous prefix. Refuse absolu, .., _index.json, ou une sortie."""
+    text = (rel or "").strip().replace("\\", "/")
+    if not text or text.startswith("/") or re.match(r"^[A-Za-z]:", text):
+        raise WikiError(5, f"chemin hors affaire : {rel}")
+    path = Path(text)
+    if path.is_absolute() or ".." in path.parts:
+        raise WikiError(5, f"chemin hors affaire : {text}")
+    prefix_norm = prefix.strip("/")
+    if not text.startswith(prefix_norm + "/"):
+        raise WikiError(5, f"chemin hors affaire : {text}")
+    if path.name == "_index.json":
+        raise WikiError(5, f"chemin hors affaire : {text}")
+    if suffix and not text.endswith(suffix):
+        raise WikiError(5, f"chemin hors affaire : {text}")
+    resolved_root = root.resolve()
+    target = (resolved_root / path).resolve()
+    base = (resolved_root / prefix_norm).resolve()
+    try:
+        target.relative_to(base)
+        target.relative_to(resolved_root)
+    except ValueError as exc:
+        raise WikiError(5, f"chemin hors affaire : {text}") from exc
+    if target.is_dir():
+        raise WikiError(5, f"chemin hors affaire : {text}")
+    return target
+
+
+def citation_files(root: Path, needles: list[str]) -> list[str]:
+    wanted = [item for item in needles if item]
+    if not wanted:
+        return []
+    candidates: list[Path] = []
+    notes = root / "NOTES.md"
+    if notes.is_file():
+        candidates.append(notes)
+    for folder in ("output", "analysis"):
+        base = root / folder
+        if base.is_dir():
+            candidates.extend(sorted(base.rglob("*.md")))
+    hits: list[str] = []
+    resolved_root = root.resolve()
+    for path in candidates:
+        try:
+            path.resolve().relative_to(resolved_root)
+        except ValueError:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if any(needle in text for needle in wanted):
+            hits.append(path.resolve().relative_to(resolved_root).as_posix())
+    return hits
+
+
+def unstage_page(root: Path, page_id: str) -> str:
+    """Retire l'ancrage local. N'appelle pas Confluence."""
+    wanted = parse_page_id(page_id)
+    data = load_index(root)
+    pages = [item for item in (data.get("pages") or []) if isinstance(item, dict)]
+    current = next((item for item in pages if str(item.get("page_id")) == wanted), None)
+    if current is None:
+        raise WikiError(5, "page non ancree.")
+    rel = str(current.get("path") or "").strip()
+    path = confined_file(root, rel, "extracts/wiki", suffix=".md")
+    cites = citation_files(root, [rel])
+    if path.is_file():
+        path.unlink()
+        lines = [f"Desancree : {rel}"]
+    else:
+        lines = [f"Deja absent : {rel}", "Journal retire."]
+    data["pages"] = [item for item in pages if str(item.get("page_id")) != wanted]
+    data["produced_by"] = f"{TOOL} {VERSION}"
+    write_index(root, data)
+    if cites:
+        lines.append("Citations restantes : " + ", ".join(cites))
+        lines.append("Retire ces lignes. Ce tool ne les reecrit pas.")
+    else:
+        lines.append("Aucune citation dans NOTES.md, output/, analysis/.")
+    return "\n".join(lines)
+
+
 def get_page_text(
     page_id: str,
     root: Path,
@@ -571,6 +655,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage.add_argument("--page-id", required=True)
     p_stage.add_argument("--root", default=".")
     p_stage.add_argument("--force", action="store_true")
+
+    p_unstage = sub.add_parser("unstage", help="retire extracts/wiki/")
+    p_unstage.add_argument("--page-id", required=True)
+    p_unstage.add_argument("--root", default=".")
     return ap
 
 
@@ -601,6 +689,10 @@ def main(argv: list[str] | None = None) -> int:
             root = Path(args.root).expanduser().resolve()
             path, created = stage_page(args.page_id, root, force=args.force)
             print(format_stage(path, created, root=root))
+            return 0
+        if args.command == "unstage":
+            root = Path(args.root).expanduser().resolve()
+            print(unstage_page(root, args.page_id))
             return 0
         ap.error("commande inconnue")
         return 2

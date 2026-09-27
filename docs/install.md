@@ -115,7 +115,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `agent-lab-doc` → 14 tools
+1. Panneau Kilo → MCP `agent-lab-doc` → 20 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

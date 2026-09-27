@@ -8,7 +8,8 @@ Pour chaque citation `extracts/<fichier>.md#page:N` (ou `../extracts/…` depuis
 output/), le nombre colle a la citation doit figurer sur cette page. Un facteur
 1000 (612 ecrit la ou la page porte 0,612) est un echec : on compare la valeur,
 pas un ordre de grandeur. Une conversion SI se place apres la citation et n'est
-pas recontrolee ici.
+pas recontrolee ici. Une citation `extracts/mail/….md#mail` n'a pas de page :
+le nombre colle est un avertissement MAIL, memoire ou piece, jamais une mesure.
 
 Usage
 -----
@@ -17,7 +18,7 @@ Usage
 
 Codes de sortie
 ---------------
-  0 nombres retrouves (avertissements possibles : vlm, wiki)
+  0 nombres retrouves (avertissements possibles : vlm, wiki, mail)
   1 a reprendre (fichier, page, nombre absent, valeur sans citation)
   2 usage (pas output/*.md ni NOTES.md)
   3 fichier ou repertoire introuvable
@@ -39,6 +40,10 @@ ANCHOR_RE = re.compile(
 )
 CITE_RE = re.compile(
     r"(?P<path>(?:\.\./|\.\.\\)?extracts[/\\][^\s\]\)>\"']+?\.md)#page:(?P<page>\d+)",
+    re.IGNORECASE,
+)
+MAIL_CITE_RE = re.compile(
+    r"(?P<path>(?:\.\./|\.\.\\)?extracts[/\\]mail[/\\][^\s\]\)>\"']+?\.md)#mail\b",
     re.IGNORECASE,
 )
 SOURCE_CITE_RE = re.compile(
@@ -258,7 +263,11 @@ def is_table_row(line: str) -> bool:
 
 
 def citations_in(line: str) -> list[re.Match[str]]:
-    found = [*CITE_RE.finditer(line), *SOURCE_CITE_RE.finditer(line)]
+    found = [
+        *CITE_RE.finditer(line),
+        *SOURCE_CITE_RE.finditer(line),
+        *MAIL_CITE_RE.finditer(line),
+    ]
     found.sort(key=lambda match: match.start())
     # Deux motifs peuvent se chevaucher si un chemin est mal forme : on garde
     # le premier et on saute ceux qui commencent dans son emprise.
@@ -276,9 +285,12 @@ def cite_label(match: re.Match[str]) -> str:
     path = match.group("path").replace("\\", "/")
     if path.startswith("../"):
         path = path[3:]
+    page = match.groupdict().get("page")
+    if not page:
+        return f"{path}#mail"
     if path.startswith("sources/"):
         path = "extracts/" + path[len("sources/") :] + ".md"
-    return f"{path}#page:{match.group('page')}"
+    return f"{path}#page:{page}"
 
 
 def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
@@ -339,6 +351,41 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
         for match, numbers in bound:
             label = cite_label(match)
             extract = resolve_under_root(root, match.group("path"))
+            if not match.groupdict().get("page"):
+                if extract is None or not extract.is_file():
+                    report.findings.append(
+                        Finding(
+                            level="violation",
+                            code="FICHIER",
+                            path=label,
+                            line=line_no,
+                            message="extrait mail introuvable",
+                        )
+                    )
+                    continue
+                if not numbers:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="SANS_VALEUR",
+                            path=label,
+                            line=line_no,
+                            message="citation mail sans nombre colle",
+                        )
+                    )
+                    continue
+                for raw, _value in numbers:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="MAIL",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message="nombre colle a un mail, pas une mesure",
+                        )
+                    )
+                continue
             page_no = int(match.group("page"))
             if extract is None:
                 report.findings.append(

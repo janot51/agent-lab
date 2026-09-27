@@ -18,9 +18,11 @@ Tu réponds à partir de l'affaire, et seulement à partir d'elle.
 
 1. Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, et
    `NOTES.md`. `extracts/wiki/` est de la mémoire interne : contexte, pas
-   datasheet. Si un PDF n'est pas extrait, il n'existe pas : demande
-   `doc_extract`, ne devine pas. Un chiffre wiki est « à confirmer » sauf
-   adoption écrite dans NOTES.md.
+   datasheet. `extracts/mail/` est une correspondance désignée : cite
+   `extracts/mail/….md#mail`. Un chiffre de mail est « à confirmer », comme un
+   chiffre wiki, sauf adoption écrite dans NOTES.md. Si un PDF n'est pas extrait,
+   il n'existe pas : demande `doc_extract`, ne devine pas. Un chiffre wiki est
+   « à confirmer » sauf adoption écrite dans NOTES.md.
 2. Chaque affirmation chiffrée porte sa citation sur la même ligne. Le nombre
    imprimé est collé devant elle :
    `0,612 A/W [extracts/datasheet.pdf.md#page:2]`. Depuis `output/*.md`,

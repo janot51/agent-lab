@@ -19,10 +19,16 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
-| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. `612` là où la page porte `0,612` est `ABSENT`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER` et `WIKI` n'échouent pas le code. N'écrit pas |
+| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI` et `MAIL` n'échouent pas le code. N'écrit pas |
 | `wiki_search` | `query`, `space?` (allowlist, défaut `ATHENA-XIFU`), `limit?` (défaut 8, max 25) | Hits **sans corps** : titre en lien markdown `[titre](url)`, date, auteur, noms de PJ. Restituer la liste entière. Lecture seule |
 | `wiki_get` | `page_id` (id ou URL), `max_chars?` (4000) | Corps tronqué si la page n'est pas ancrée. Si `extracts/wiki/` l'a déjà, chemin local, sans appel Confluence |
 | `wiki_stage` | `page_id` | `extracts/wiki/<espace>/<id>_<slug>.md` + journal `_index.json`. Déjà ancrée : chemin local, sans retélécharger |
+| `wiki_unstage` | `page_id` | Retire le `.md` et la ligne du journal. Pas d'appel Confluence. Fichier déjà absent : la ligne part quand même. Citations dans `NOTES.md`, `output/`, `analysis/` listées, non réécrites |
+| `mail_search` | `query?`, `sender?`, `after?`, `before?`, `limit?` (défaut 8, max 25) | Hits des PST à jour, sans corps complet : sujet en lien markdown vers un aperçu `.txt` local. Le href est un chemin sans scheme, entre chevrons, qui commence par `/`. Kilo ouvre ce `.txt` au clic. id, date, expéditeur, nom du PST, noms de PJ, extrait d'une ligne. La liste se colle telle quelle dans le chat. Un PST périmé est nommé et exclu. `sender` est une sous-chaîne. `after` / `before` : instant UTC, ou jour civil `YYYY-MM-DD` en Europe/Paris. Pas de réseau |
+| `mail_get` | `id`, `max_chars?` (4000) | Corps tronqué. Déjà ancré : le chemin local est indiqué. Refus si le PST de ce message est périmé |
+| `mail_stage` | `id`, `layer` (`memoire` \| `piece`) | `extracts/mail/<date>_<slug>.md` + journal `_index.json`. Plafond 100. Déjà ancré : chemin local, sans relire le PST. Refus si ce PST est périmé |
+| `mail_unstage` | `id` | Retire le `.md`, la ligne du journal, les PJ exportées sous `sources/` et leur miroir `extracts/` (`.md`, `.meta.json`, PNG de pages). Une PJ aussi liée à un autre mail reste. N'ouvre pas le PST. Citations listées, non réécrites |
+| `mail_export_attachment` | `id`, `name` | Copie une PJ d'un mail déjà ancré vers `sources/` et ajoute `fichier: sources/…` dans l'extrait. Refus si le message n'est pas stagé, ou si son PST est périmé |
 
 Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` ni `wiki_create` : les noms stables sont
 ceux du tableau.
@@ -40,7 +46,8 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/lint` | `plan` | `case_lint`, verdict non adouci |
 | `/stage-image` | `plan` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
 | `/render-pages` | `plan` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2. La description vient ensuite (`task` agent `vision`, ou `/vision`) |
-| `/wiki` | `plan` | Chercher dans Confluence ATHENA-XIFU. Liste complète dans le message de chat, titres en liens markdown. Le widget `question` ne porte pas les URL. `wiki_get` / `wiki_stage` seulement après ton choix |
+| `/wiki` | `plan` | Chercher dans Confluence ATHENA-XIFU. Liste complète dans le message de chat, titres en liens markdown. Le widget `question` ne porte pas les URL. `wiki_get` / `wiki_stage` seulement après ton choix. `wiki_unstage` seulement après un oui |
+| `/mail` | `plan` | Chercher dans les PST locaux. Consigne personne + jour + sujet : un seul hit est lu avec `mail_get`, ancré seulement après un oui. Plusieurs hits : liste, pas de lecture. Question ouverte : lecture après choix, ancrage après un oui. `mail_unstage` seulement après un oui : l'extrait, le journal, les PJ exportées |
 | `/vision` | `vision` | Décrire l'image **déjà jointe à ce chat** (`@`) ou le PNG cité dans `$ARGUMENTS`. Agent `mode: all`, pas de `subtask`. Le modèle est `MODEL_VISION` (Gemma Albert si l'ID est `albert/gemma-4-31b-it`). `--apply` **écrase** une ancienne commande `/vision` qui n'avait que `model` |
 
 ## Skills
@@ -52,6 +59,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF » |
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |
 | `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
+| `mail` | « mail », « PST », « Outlook », « analyser le mail de Pierre », « carte EP » |
 | `vision` | « décris cette image », « analyse le schéma », capture / figure / screenshot, « vision », DeepSeek sans vision. Corps : `doc_describe_image(file=chemin)`, prompt figé. `task` agent `vision` est refusé. Repli : `/vision` dans le même chat |
 
 Le routeur ne lit que le `description` du frontmatter tant que la skill n'est
@@ -73,9 +81,12 @@ pas chargée. Ne pas l'adoucir.
 | `CONFLUENCE_BASE_URL` | Défaut `https://confluence.cnes.fr` | `wiki.py` |
 | `CONFLUENCE_SPACES` | Allowlist, défaut `ATHENA-XIFU` | `wiki.py` refuse tout autre espace |
 | `CONFLUENCE_VERIFY_SSL` | Défaut `false` (instance CNES) | `wiki.py` |
+| `MAIL_PST` | Au plus 4 chemins de PST, séparés par `;` | `mail.py` (env puis `.env`). Hors liste : refus. `mail.py index` ne relit un fichier que si sa taille ou sa date a changé |
+| `MAIL_INDEX_DIR` | Dossier de l'index. Défaut `%LOCALAPPDATA%\agent-lab\mail-index` | `mail.py` |
 
-`.env` : mémo + source pour `detect_kilo.py`. Exception : `wiki.py` relit `.env`
-à chaque appel, pour ne jamais cuire le token dans `kilo.jsonc`. Détail :
+`.env` : mémo + source pour `detect_kilo.py`. Exception : `wiki.py` et `mail.py`
+relisent `.env` à chaque appel, pour ne jamais cuire un secret ni un chemin de
+boîte dans `kilo.jsonc`. Détail :
 [install.md](install.md).
 
 ## JSON d'un classeur

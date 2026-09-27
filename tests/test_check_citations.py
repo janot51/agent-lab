@@ -170,6 +170,33 @@ def test_wiki_match_is_memory_not_a_measurement(tmp_path: Path):
     assert codes(report) == ["WIKI"]
 
 
+def test_mail_number_is_a_warning_not_a_measurement(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "mail/2026-09-27_carte-ep.md",
+        "---\nlayer: memoire\n---\n\nPas de chiffre ici.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "Tension 3,2 V [extracts/mail/2026-09-27_carte-ep.md#mail].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["MAIL"]
+
+
+def test_missing_mail_extract_is_a_file_error(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "3,2 V [extracts/mail/absent.md#mail].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report) == ["FICHIER"]
+
+
 def test_refuses_a_draft_outside_output(tmp_path: Path):
     case = make_case(tmp_path)
     (case / "extracts" / "note.md").write_text("0,612\n", encoding="utf-8")

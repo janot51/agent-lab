@@ -84,6 +84,12 @@ async def run(case: Path) -> int:
                 "wiki_get",
                 "wiki_search",
                 "wiki_stage",
+                "wiki_unstage",
+                "mail_get",
+                "mail_search",
+                "mail_stage",
+                "mail_unstage",
+                "mail_export_attachment",
             }
             missing = expected - set(names)
             if missing:

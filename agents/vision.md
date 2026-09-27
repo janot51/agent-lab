@@ -13,6 +13,7 @@ permission:
     "sources/**/*.ppt*": deny
     "sources/**/*.od*": deny
     "*": allow
+    "**/*.pst": deny
   edit:
     "*": deny
   bash:
