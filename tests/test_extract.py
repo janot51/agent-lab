@@ -364,3 +364,68 @@ def test_extract_skips_excerpt_image(tmp_path: Path):
     report = json.loads(result.stdout)
     assert report["files"][0]["status"] == "skipped"
     assert not (tmp_path / "extracts" / "images" / "crop.png.md").exists()
+
+
+def test_native_numbers_bbox_columns(extracted: Path):
+    """0.8 est dans la colonne gauche, 1.2 dans la droite. Origine haut-gauche."""
+    import hashlib
+
+    meta_path = extracted / "extracts" / "datasheet_2col.pdf.meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    numbers = meta["numbers"]
+    left = [item for item in numbers if item["text"] == "0.8"]
+    right = [item for item in numbers if item["text"] == "1.2"]
+    assert left and left[0]["bbox"][0] < 290
+    assert right and right[0]["bbox"][0] > 300
+    assert left[0]["unit"] == "mm"
+    assert left[0]["page"] == 1
+    assert left[0]["origin"] == "pdf" and left[0]["method"] == "native"
+    assert all(item["method"] == "native" and item["origin"] == "pdf" for item in numbers)
+    index = json.loads((extracted / "extracts" / "_index.json").read_text(encoding="utf-8"))
+    assert all("numbers" not in item for item in index["files"])
+    digest = hashlib.sha256(meta_path.read_bytes()).hexdigest()
+    again = run_script(
+        "extract.py",
+        [
+            "--file",
+            "sources/datasheet_2col.pdf",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+        ],
+        extracted,
+    )
+    assert again.returncode == 0
+    assert "inchange" in again.stderr
+    assert hashlib.sha256(meta_path.read_bytes()).hexdigest() == digest
+
+
+def test_none_page_has_no_bbox(extracted: Path):
+    import importlib.util
+
+    from conftest import HOME
+
+    scan = json.loads(
+        (extracted / "extracts" / "scan_nocopy.pdf.meta.json").read_text(encoding="utf-8")
+    )
+    assert scan["numbers"] == []
+    multi = json.loads(
+        (extracted / "extracts" / "rapport_multipage.pdf.meta.json").read_text(encoding="utf-8")
+    )
+    assert 2 not in {item["page"] for item in multi["numbers"]}
+    assert 3 not in {item["page"] for item in multi["numbers"]}
+    spec = importlib.util.spec_from_file_location(
+        "pdf_numbers_filter", HOME / "scripts" / "pdf_numbers.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    span = [{"text": "0.65", "unit": None, "bbox": [1.0, 2.0, 3.0, 4.0]}]
+    assert module.native_numbers({1: span}, {1: "vlm"}) == []
+    assert module.native_numbers({1: span}, {1: "none"}) == []
+    assert module.native_numbers({1: span}, {1: "layout"}) == []
+    kept = module.native_numbers({1: span}, {1: "native"})
+    assert kept[0]["origin"] == "pdf" and kept[0]["bbox"] == [1.0, 2.0, 3.0, 4.0]

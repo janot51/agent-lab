@@ -8,7 +8,9 @@ Pour chaque citation `extracts/<fichier>.md#page:N` (ou `../extracts/…` depuis
 output/), le nombre colle a la citation doit figurer sur cette page. Un facteur
 1000 (612 ecrit la ou la page porte 0,612) est un echec : on compare la valeur,
 pas un ordre de grandeur. Une conversion SI se place apres la citation et n'est
-pas recontrolee ici. Une citation `extracts/mail/….md#mail` n'a pas de page :
+pas recontrolee ici. Si le meta de l'extrait a des numbers pour cette page,
+le nombre doit aussi egaler un span PDF (0,65 == 0.65). Sans ce champ, ou
+sans entree pour la page, le controle reste textuel. Une citation `extracts/mail/….md#mail` n'a pas de page :
 le nombre colle est un avertissement MAIL, memoire ou piece, jamais une mesure.
 
 Usage
@@ -32,6 +34,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 VERSION = "1.0.0"
 
@@ -193,6 +196,40 @@ def split_pages(text: str) -> dict[int, dict[str, str | set[str]]]:
     return pages
 
 
+def extract_meta_path(extract: Path) -> Path:
+    stem = extract.name[:-3] if extract.name.endswith(".md") else extract.name
+    return extract.with_name(stem + ".meta.json")
+
+
+def span_values(payload: dict[str, Any] | None, page_no: int) -> set[str] | None:
+    """Valeurs canon des spans PDF de cette page.
+
+    None si le meta n'a pas de numbers pour la page : le contrôle reste textuel.
+    """
+    if not isinstance(payload, dict) or "numbers" not in payload:
+        return None
+    entries = payload.get("numbers")
+    if not isinstance(entries, list):
+        return None
+    values: set[str] = set()
+    seen = False
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("page") != page_no:
+            continue
+        if entry.get("origin") != "pdf" or entry.get("method") != "native":
+            continue
+        bbox = entry.get("bbox")
+        if not isinstance(bbox, list) or len(bbox) != 4:
+            continue
+        seen = True
+        value = canon(str(entry.get("text") or ""))
+        if value is not None:
+            values.add(value)
+    if not seen:
+        return None
+    return values
+
+
 def resolve_under_root(root: Path, raw: str) -> Path | None:
     rel = raw.replace("\\", "/").strip()
     if rel.startswith("../"):
@@ -304,6 +341,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
     report = Report(file=rel_or_error)
     text = path.read_text(encoding="utf-8", errors="replace")
     cache: dict[Path, dict[int, dict[str, str | set[str]]] | None] = {}
+    metas: dict[Path, dict[str, Any] | None] = {}
 
     def pages_of(extract: Path) -> dict[int, dict[str, str | set[str]]] | None:
         if extract not in cache:
@@ -314,6 +352,20 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                     extract.read_text(encoding="utf-8", errors="replace")
                 )
         return cache[extract]
+
+    def meta_of(extract: Path) -> dict[str, Any] | None:
+        if extract not in metas:
+            meta_path = extract_meta_path(extract)
+            if not meta_path.is_file():
+                metas[extract] = None
+            else:
+                try:
+                    payload = json.loads(meta_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    metas[extract] = None
+                else:
+                    metas[extract] = payload if isinstance(payload, dict) else None
+        return metas[extract]
 
     for line_no, line in visible_lines(text):
         table = is_table_row(line)
@@ -439,6 +491,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
             disputed = str(page["disputed"])
             weak = method in WEAK_METHODS or bool(disputed)
             present: set[str] = page["numbers"]  # type: ignore[assignment]
+            spans = span_values(meta_of(extract), page_no)
             for raw, value in numbers:
                 if value not in present:
                     report.findings.append(
@@ -450,6 +503,21 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             value=raw,
                             message=(
                                 f"nombre absent de la page (method:{method})"
+                                + (" ; memoire wiki" if wiki else "")
+                            ),
+                        )
+                    )
+                    continue
+                if spans is not None and value not in spans:
+                    report.findings.append(
+                        Finding(
+                            level="violation",
+                            code="ABSENT",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message=(
+                                f"nombre absent des spans de la page (method:{method})"
                                 + (" ; memoire wiki" if wiki else "")
                             ),
                         )

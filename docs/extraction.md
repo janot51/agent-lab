@@ -43,6 +43,22 @@ une réextraction sans `--force` ne refait rien, même si `layout` ou `vlm`
 diffèrent. `--force` ou `doc_extract(..., force=true)` sur ce seul fichier
 casse le cache.
 
+## Nombres dans le meta
+
+Pour chaque page PDF qui finit en `method:native`, `*.meta.json` porte
+`numbers` : texte du glyphe, unité si le span s'y termine, et `bbox`
+`[x0, y0, x1, y1]` en points PDF. Origine haut-gauche, comme `fitz.Rect`.
+Page 1-based, comme l'ancre `<!-- page:N -->`. Les spans sont lus dans
+`pdf_probe`, pendant que la page est ouverte, pas depuis le Markdown.
+
+`layout`, `none` et `vlm` n'ont pas d'entrée. Pas de rectangle inventé, pas
+d'origine bas-gauche. Un meta sans `numbers`, ou sans entrée pour la page
+citée, laisse le contrôle de citations sur le texte seul. S'il y a des spans
+pour cette page, le nombre cité doit en égaler un (`0,65` et `0.65` sont le
+même nombre) ; sinon le défaut reste `ABSENT`.
+
+Même SHA-256 et pas `--force` : ces bbox ne sont pas recalculées.
+
 ## Méthode = niveau de confiance
 
 Ancre dans l'extrait :

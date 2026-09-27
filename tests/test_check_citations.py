@@ -240,6 +240,73 @@ def test_binding_rate_is_informative_and_verdict_stays_hard(tmp_path: Path):
     assert "A REPRENDRE" in text.stdout
 
 
+def _write_meta(case: Path, rel_md: str, payload: dict) -> None:
+    path = case / "extracts" / rel_md
+    meta = path.with_name(path.name[:-3] + ".meta.json")
+    meta.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_span_check_requires_meta_numbers(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Responsivité 0.612 A/W [extracts/datasheet.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    _write_meta(
+        case,
+        "datasheet.pdf.md",
+        {
+            "numbers": [
+                {
+                    "page": 2,
+                    "text": "5",
+                    "unit": "V",
+                    "bbox": [10, 20, 30, 40],
+                    "origin": "pdf",
+                    "method": "native",
+                }
+            ]
+        },
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["ABSENT"]
+    assert "spans" in report["findings"][0]["message"]
+    _write_meta(
+        case,
+        "datasheet.pdf.md",
+        {
+            "numbers": [
+                {
+                    "page": 2,
+                    "text": "0,612",
+                    "unit": None,
+                    "bbox": [10, 20, 40, 32],
+                    "origin": "pdf",
+                    "method": "native",
+                }
+            ]
+        },
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["OK"]
+
+
+def test_old_extract_without_numbers_stays_text_only(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Responsivité 0.612 A/W [extracts/datasheet.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    _write_meta(case, "datasheet.pdf.md", {"sha256": "ancien", "needs_ocr": False})
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["OK"]
+
+
 def test_mcp_returns_the_machine_verdict(tmp_path: Path):
     import importlib.util
 

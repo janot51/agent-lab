@@ -246,6 +246,7 @@ class Result:
     disputed_pages: list[int] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str = ""
+    numbers: list[dict[str, Any]] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         d = {
@@ -325,10 +326,15 @@ def _to_markdown(path: Path, pages: list[int] | None, layout: bool) -> dict[int,
     return out
 
 
-def pdf_probe(path: Path) -> tuple[int, dict[int, dict[str, Any]]]:
-    """Sondage O(1) par page : nombre de caracteres natifs, densite numerique,
-    presence de filets de tableau. Aucun rendu, aucun modele."""
+def pdf_probe(
+    path: Path, *, collect_numbers: bool = False
+) -> tuple[int, dict[int, dict[str, Any]]]:
+    """Sondage par page : caracteres natifs, densite numerique, filets.
+    collect_numbers lit les spans de la page deja ouverte. L'inventaire
+    laisse ce flag a False."""
     import pymupdf
+
+    from pdf_numbers import collect_page_numbers
 
     doc = pymupdf.open(path)
     try:
@@ -346,6 +352,8 @@ def pdf_probe(path: Path) -> tuple[int, dict[int, dict[str, Any]]]:
                 "ruled_tables": n_tables,
                 "has_text": len(text.strip()) >= MIN_CHARS_PER_PAGE,
             }
+            if collect_numbers:
+                info[index + 1]["number_spans"] = collect_page_numbers(page)
         return doc.page_count, info
     finally:
         doc.close()
@@ -477,9 +485,13 @@ def vlm_page(
 # Extracteurs par format. Chacun rend (markdown, meta partielle).
 # --------------------------------------------------------------------------- #
 def extract_pdf(path: Path, opts: argparse.Namespace, res: Result) -> str:
-    page_count, probe = pdf_probe(path)
+    from pdf_numbers import native_numbers
+
+    page_count, probe = pdf_probe(path, collect_numbers=True)
+    span_map = {page: info.pop("number_spans", []) for page, info in probe.items()}
     res.units, res.unit_name = page_count, "pages"
     if page_count == 0:
+        res.numbers = []
         res.warnings.append("PDF sans page")
         return ""
 
@@ -532,6 +544,10 @@ def extract_pdf(path: Path, opts: argparse.Namespace, res: Result) -> str:
         else:
             parts.append(f"{anchor(page, method, disputed)}\n\n{text}".rstrip())
         res.methods[method] = res.methods.get(method, 0) + 1
+    page_methods = {
+        page: rendered.get(page, ("", "none", []))[1] for page in range(1, page_count + 1)
+    }
+    res.numbers = native_numbers(span_map, page_methods)
     if client and client.calls:
         log.info("%s : %d appels VLM", res.rel, client.calls)
     return "\n\n".join(parts)
@@ -976,6 +992,8 @@ def extract_one(
         "signature": signature,
         "produced_by": f"{EXTRACTOR} {VERSION}",
     }
+    if res.numbers is not None:
+        meta["numbers"] = res.numbers
     head = frontmatter(
         {
             "source": rel,
