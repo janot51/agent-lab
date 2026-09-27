@@ -200,6 +200,12 @@ def test_idempotence_and_force(extracted: Path):
     economiquement acceptable."""
     again = run_script("extract.py", ["--in", "sources", "--out", "extracts", "--root", "."], extracted)
     assert "0 ok" in again.stderr and "inchanges" in again.stderr
+    changed = run_script(
+        "extract.py",
+        ["--in", "sources", "--out", "extracts", "--root", ".", "--layout", "off"],
+        extracted,
+    )
+    assert "0 ok" in changed.stderr and "options differentes" in changed.stderr
     forced = run_script(
         "extract.py",
         ["--file", "sources/notes.md", "--in", "sources", "--out", "extracts", "--root", ".", "--force"],
@@ -286,3 +292,75 @@ def test_extract_accented_filename_via_file_arg(sources: Path, tmp_path: Path):
 def test_missing_source_directory_exits_3(tmp_path: Path):
     result = run_script("extract.py", ["--in", "sources", "--root", "."], tmp_path)
     assert result.returncode == 3
+
+
+PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def test_inventory_annotates_excerpt_and_skips_sidecar(tmp_path: Path):
+    sources = tmp_path / "sources"
+    images = sources / "images"
+    images.mkdir(parents=True)
+    (sources / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    (images / "crop.png").write_bytes(PNG_1X1)
+    (images / "crop.png.meta.json").write_text(
+        json.dumps(
+            {
+                "kind": "excerpt",
+                "parent": "sources/spec.pdf",
+                "page": 7,
+                "figure": "2",
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = run_script(
+        "extract.py",
+        ["--inventory-only", "--in", "sources", "--root", ".", "--json-report", "-"],
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    names = [item["source"] for item in report["files"]]
+    assert not any(n.endswith(".meta.json") for n in names)
+    by_name = {Path(item["source"]).as_posix(): item for item in report["files"]}
+    crop = by_name["images/crop.png"]
+    assert crop["needs_ocr"] is False
+    assert "extrait de sources/spec.pdf" in crop["note"]
+    assert "images/crop.png" not in report["needs_ocr"]
+
+
+def test_extract_skips_excerpt_image(tmp_path: Path):
+    sources = tmp_path / "sources"
+    images = sources / "images"
+    images.mkdir(parents=True)
+    (tmp_path / "extracts").mkdir()
+    (sources / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    (images / "crop.png").write_bytes(PNG_1X1)
+    (images / "crop.png.meta.json").write_text(
+        json.dumps({"kind": "excerpt", "parent": "sources/spec.pdf"}),
+        encoding="utf-8",
+    )
+    result = run_script(
+        "extract.py",
+        [
+            "--file",
+            "sources/images/crop.png",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--json-report",
+            "-",
+        ],
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["files"][0]["status"] == "skipped"
+    assert not (tmp_path / "extracts" / "images" / "crop.png.md").exists()

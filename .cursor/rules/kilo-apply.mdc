@@ -1,0 +1,37 @@
+---
+description: Lancer detect_kilo.py --apply dès qu'un changement est figé dans kilo.jsonc
+alwaysApply: true
+---
+
+# Apply Kilo, sans attendre qu'on le demande
+
+`skills/` est lu en direct via `skills.paths`. Le reste du harnais est recopié
+dans `~/.config/kilo/kilo.jsonc` seulement par `detect_kilo.py --apply`.
+L'utilisateur oublie cette étape. L'agent la fait lui-même, dans le même
+tour que le changement, sans demander confirmation.
+
+## Quand lancer `--apply`
+
+Dès que le tour modifie une surface figée dans la config :
+
+- `agents/*.md` (prompt, `permission`, modèle)
+- `config/kilo.base.jsonc` (commandes, permissions, MCP)
+- `config/detect_kilo.py` quand la fusion ou les substitutions changent le fichier écrit
+- `.env` : `MODEL_FLASH`, `MODEL_QWEN`, `MODEL_QWEN_THINK`, `MODEL_VISION`, chemins substitués
+
+Pas d'`--apply` pour un skill (`skills/**/SKILL.md`), une doc, un test ou un script
+qui ne change pas le fichier généré.
+
+## Comment
+
+Depuis la racine du dépôt, une fois l'édition terminée (pas à chaque frappe) :
+
+```powershell
+.\.venv\Scripts\python.exe config\detect_kilo.py --apply
+```
+
+- Ne pas éditer `kilo.jsonc` à la main.
+- Si le rapport liste un Model ID `A-RENSEIGNER`, renseigner `.env` d'abord, puis relancer. `MODEL_VISION=albert/gemma-4-31b-it` est l'ID Albert déjà qualifié : pas de second préfixe `sidonie/`.
+- `LAB_LLM_API_KEY` vide dans le patch n'empêche pas l'écriture : le merge garde le provider déjà présent. Ne pas afficher de secret.
+- Le merge garde `model`, `default_agent`, `subagent_model` et le catalogue `albert`.
+- Dire le chemin du `.bak-*` et demander de fermer puis rouvrir Kilo.

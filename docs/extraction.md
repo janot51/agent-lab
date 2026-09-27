@@ -38,9 +38,10 @@ sources/fournisseur/lot2/spec.pdf
 L'extension reste dans le nom. Deux fichiers homonymes ne se collapsent pas.
 L'ancre de citation est le chemin relatif de la source, plus le numéro de page.
 
-Idempotence : SHA-256 de la source + version d'extracteur + options. Une
-reextraction ne refait rien. `--force` ou `doc_extract(..., force=true)` casse
-le cache pour un fichier.
+Idempotence : SHA-256 de la source. Tant que les octets n'ont pas changé,
+une réextraction sans `--force` ne refait rien, même si `layout` ou `vlm`
+diffèrent. `--force` ou `doc_extract(..., force=true)` sur ce seul fichier
+casse le cache.
 
 ## Méthode = niveau de confiance
 

@@ -12,15 +12,26 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 12 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 14 tools ; ouvrir le dossier **affaire** |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
-| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 12 tools |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 14 tools |
+| Capture d'une figure PDF sans parent | `kind` oublié, ou `kind=original` deviné au collage | Le collage depuis le chat refuse `kind=original`. Relancer sans `kind`, demander, puis au tour suivant `dest`+`kind`. Extrait : `kind=excerpt` `from_file=sources/<pdf>` |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
 | Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |
-| L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` ou `figure="2"`. `/render-pages`. Jamais un dump |
+| L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` ou `figure="2"`. `/render-pages`. Jamais un dump. La description est un second pas : skill `vision` |
+| L'agent dit « I need vision capabilities. Let me load the vision skill » puis se fige, ou le fils décrit des étiquettes absentes de la figure | `task` vers `vision` : le brief est du texte libre, le père y met la question et des noms supposés | `doc_describe_image(file=chemin du PNG)` seulement. `plan` a `task.vision=deny`. `/vision` dans **ce** chat, image `@`, si le PNG n'est pas sur disque |
+| `doc_describe_image` : WinError 10061, connexion refusée | L'appel est parti vers `LAB_GATEWAY_URL` (Sidonie, port 8081) alors que le modèle est `albert/gemma-4-31b-it` | Le script envoie un ID `albert/…` vers le provider `albert` de `kilo.jsonc` (baseURL + clé). Sidonie fermé n'empêche pas Albert |
+| `doc_describe_image` : 403 Invalid API key | `kilo.jsonc` contient `{env:ALBERT_API_KEY}` et le script envoyait ce texte comme clé | Le script résout `{env:NOM}` dans l'environnement ou `.env`. `ALBERT_API_KEY` doit y être visible |
 | Wiki `WIKI FAILED` / 401 | Token absent, périmé, ou compte sans droit ATHENA-XIFU | `wiki.py diagnose`. Compte **personnel**. Fallback : export PDF dans `sources/` |
 | L'agent cite le wiki comme une mesure | Skill wiki non chargée, ou `wiki_stage` sauté | Chiffre wiki = « à confirmer ». Ancrer, NOTES.md « mémoire » |
+| L'agent relance `doc_extract` alors que `extracts/` est plein | La consigne commençait par « extraire », ou `layout` / `vlm` changés | Lire le `.md`. L'inventaire marque `DEJA EXTRAIT`. Sans `force=true`, les octets inchangés ne sont pas réécrits |
+| L'inventaire dit `PERIME` | Le fichier dans `sources/` a changé, l'extrait garde l'ancien sha256 | Ne pas citer cet extrait. `doc_extract(file=…, force=true)` sur ce seul fichier |
+| Image cassée dans l'aperçu de `output/*.md` | Lien `](sources/` ou `](extracts/` sans `../` | `../sources/…` ou `../extracts/…`. `case_lint` avertit `LIEN` |
+| `plan` refuse de lire un PNG | Verrou voulu : seuls `vision` et `doc_describe_image` voient les pixels | Passer le chemin à `doc_describe_image`. Ne pas élargir `permission.read` |
+| L'agent rasterise à nouveau une page déjà en PNG | `dpi` ou `force` remplis, ou second appel | Servir `extracts/<pdf>.pN.png`. `force` seulement si l'utilisateur demande de remplacer |
+| L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
+| Recherche Confluence sans lien cliquable | La liste est seulement dans le widget `question` (texte brut, titre + id) | Les URL sont dans le message de chat, `[titre](url)`, avant le widget. Relancer `/wiki` |
 | L'agent télécharge des PJ Confluence | Hors contrat v1 | URL + noms seulement. Cherry-pick manuel |
 | L'agent rend la page 2 pour « figure 2 » | Confusion figure / page | `figure="2"` (légende localisée). `pages` = index de feuille PDF seulement |
 | Colonnes de datasheet entrelacées | Page routée en `layout` | `doc_extract(file=..., layout="off")` sur ce fichier |
@@ -40,6 +51,7 @@ bloquent pas.
 | Gateway timeout / 401 sur le VLM | Multimodal filtré, ou `.env` non exporté | Laisser `vlm=off`. Le reste de la chaîne n'en dépend pas |
 | `/ingest` coincé sur Starting / Delegating work | Commande en `subtask` + agent `mode: subagent` : l'invite de permission du fils n'apparaît pas | `git pull` puis `detect_kilo.py --apply`, fermer VS Code |
 | Config Kilo « perdue » | `--apply` sans sauvegarde visible | Chercher `kilo.jsonc.bak-AAAAMMJJ-HHMMSS` à côté du fichier |
+| `--apply` refuse d'écrire : `command/<nom>` / `template` is a required property | Raccourci perso sans template | `git pull` : `--apply` ajoute un stub `$ARGUMENTS` et conserve `model`. `/vision` du harnais, lui, est écrasé (`agent: vision`) : Gemma Albert survit via `MODEL_VISION=albert/gemma-4-31b-it` et le provider `albert` déjà présent |
 | `--apply` refuse d'écrire : `additionalProperties` (`indexing`, `subagent_*`, flags `experimental`) | Schéma figé plus vieux que Kilo | `git pull` : `--apply` conserve ces clés. Ne pas les retirer à la main |
 
 ## Repli MCP down

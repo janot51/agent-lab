@@ -2,10 +2,11 @@
 « interdire l'I/O documentaire tout en autorisant le calcul numerique »."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
-from conftest import run_script
+from conftest import HOME, run_script
 
 
 def make_case(root: Path) -> Path:
@@ -119,3 +120,148 @@ def test_notebook_parsers_are_caught(tmp_path: Path):
     code, report = lint(case)
     assert code == 1
     assert "PARSER" in codes(report, "violation")
+
+
+PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def test_orphan_source_image_is_provenance_warning(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "sources" / "images").mkdir(parents=True)
+    (case / "sources" / "images" / "crop.png").write_bytes(PNG_1X1)
+    code, report = lint(case)
+    assert code == 0
+    assert "PROVENANCE" in codes(report, "warning")
+    paths = {f["path"] for f in report["findings"] if f["code"] == "PROVENANCE"}
+    assert any("crop.png" in p for p in paths)
+
+
+def test_excerpt_image_with_parent_is_clean(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    images = case / "sources" / "images"
+    images.mkdir(parents=True)
+    (images / "crop.png").write_bytes(PNG_1X1)
+    (images / "crop.png.meta.json").write_text(
+        json.dumps(
+            {
+                "produced_by": "agent-lab/stage_image.py@2.1.0",
+                "kind": "excerpt",
+                "dest": "sources/images/crop.png",
+                "parent": "sources/spec.pdf",
+                "page": 7,
+                "figure": "2",
+            }
+        ),
+        encoding="utf-8",
+    )
+    code, report = lint(case)
+    assert code == 0
+    image_hits = [
+        f
+        for f in report["findings"]
+        if f["code"] == "PROVENANCE" and "crop.png" in f["path"]
+    ]
+    assert image_hits == []
+
+
+def _write_mirror(case: Path, name: str, body: bytes, digest: str) -> None:
+    (case / "sources" / name).write_bytes(body)
+    (case / "extracts" / f"{name}.md").write_text(
+        f"---\nproduced_by: extract.py test\nsha256: {digest}\n---\n\ntexte\n",
+        encoding="utf-8",
+    )
+    (case / "extracts" / f"{name}.meta.json").write_text(
+        json.dumps({"sha256": digest, "produced_by": "extract.py test"}),
+        encoding="utf-8",
+    )
+
+
+def test_stale_extract_is_perime_warning(tmp_path: Path):
+    case = make_case(tmp_path)
+    body = b"nouveau\n"
+    _write_mirror(case, "note.txt", body, "0" * 64)
+    code, report = lint(case)
+    assert code == 0
+    assert "PERIME" in codes(report, "warning")
+    hits = [f for f in report["findings"] if f["code"] == "PERIME"]
+    assert hits[0]["path"] == "extracts/note.txt.md"
+    assert "force=true" in hits[0]["fix"]
+
+
+def test_fresh_extract_is_not_perime(tmp_path: Path):
+    case = make_case(tmp_path)
+    body = b"stable\n"
+    _write_mirror(case, "note.txt", body, hashlib.sha256(body).hexdigest())
+    code, report = lint(case)
+    assert code == 0
+    assert "PERIME" not in codes(report, "warning")
+
+
+def test_wiki_extract_is_not_checked_for_staleness(tmp_path: Path):
+    case = make_case(tmp_path)
+    wiki = case / "extracts" / "wiki"
+    wiki.mkdir(parents=True)
+    (wiki / "page.md").write_text(
+        "---\nproduced_by: wiki.py test\nsha256: " + ("a" * 64) + "\n---\n\n",
+        encoding="utf-8",
+    )
+    (wiki / "page.meta.json").write_text(
+        json.dumps({"sha256": "b" * 64}), encoding="utf-8"
+    )
+    code, report = lint(case)
+    assert code == 0
+    assert "PERIME" not in codes(report, "warning")
+
+
+def test_output_link_without_parent_is_lien_warning(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "pv.md").write_text(
+        "Voir ![schema](sources/images/a.png) et ![](extracts/spec.pdf.p2.png).\n",
+        encoding="utf-8",
+    )
+    (case / "output" / "ok.md").write_text(
+        "![schema](../sources/images/a.png)\n", encoding="utf-8"
+    )
+    (case / "analysis" / "note.md").write_text(
+        "courbe ![](extracts/lot.pdf.p1.png)\n", encoding="utf-8"
+    )
+    (case / "NOTES.md").write_text(
+        "![schema](sources/images/a.png)\n", encoding="utf-8"
+    )
+    code, report = lint(case)
+    assert code == 0
+    lien = [f["path"] for f in report["findings"] if f["code"] == "LIEN"]
+    assert "output/pv.md" in lien
+    assert "analysis/note.md" in lien
+    assert "output/ok.md" not in lien
+    assert "NOTES.md" not in lien
+
+
+def test_inventory_marks_stale_extract(tmp_path: Path):
+    import importlib.util
+
+    case = make_case(tmp_path)
+    body = b"bonjour\n"
+    (case / "sources" / "note.txt").write_bytes(body)
+    (case / "extracts" / "note.txt.md").write_text("ancien\n", encoding="utf-8")
+    (case / "extracts" / "note.txt.meta.json").write_text(
+        json.dumps({"sha256": "0" * 64}), encoding="utf-8"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "agent_lab_doc_inventory", HOME / "mcp" / "agent_lab_doc.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = module.doc_inventory(case_dir=str(case))
+    assert "[PERIME]" in text
+    assert "relire l'extrait est faux" in text
+    assert "force=true" in text
+    assert "note.txt" in text
+    names = set(module.server._tool_manager._tools)
+    assert "doc_inventory" in names
+    assert "file_sha256" not in names

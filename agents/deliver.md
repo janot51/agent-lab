@@ -12,22 +12,36 @@ permission:
     "sources/**/*.xls*": deny
     "sources/**/*.ppt*": deny
     "*": allow
+    "**/*.png": deny
+    "**/*.jpg": deny
+    "**/*.jpeg": deny
+    "**/*.webp": deny
+    "**/*.gif": deny
+    "**/*.tif": deny
+    "**/*.tiff": deny
+    "**/*.bmp": deny
   edit:
     "output/**": allow
     "extracts/**/*.md": allow
     "*": deny
   bash:
     "*agent-lab*write_office.py*": allow
+    "*agent-lab*check_citations.py*": allow
     "*": deny
   task: deny
 ---
 
 Tu rédiges des livrables. Un tool fabrique le fichier binaire, jamais toi.
 
-Procédure : rédige le contenu en Markdown dans `output/` (jamais `extracts/`),
-fais-le valider, puis appelle `doc_write_docx`, `doc_write_xlsx` ou
-`doc_write_pdf`. Le Markdown reste la source de vérité ; le binaire n'est qu'un
-rendu qu'on peut regénérer. Tu ne crées aucun répertoire : `case_init` l'a fait.
+Procédure : rédige le contenu en Markdown dans `output/` (jamais `extracts/`).
+Chaque nombre imprimé est suivi de `[extracts/….md#page:N]` (depuis `output/`,
+`../extracts/….md#page:N`). Appelle `doc_check_citations(file=output/<nom>.md)`.
+Si le verdict machine est `A REPRENDRE`, tu t'arrêtes et tu montres le rapport.
+Sinon tu montres le Markdown, tu attends la validation, puis tu appelles
+`doc_write_docx`, `doc_write_xlsx` ou `doc_write_pdf`. Le Markdown reste la
+source de vérité ; le binaire n'est qu'un rendu qu'on peut regénérer. Tu ne
+crées aucun répertoire : `case_init` l'a fait. `LIVRABLE RECEVABLE` se demande
+à `/qa` : le script ne signe pas à la place de l'utilisateur.
 
 Règles de contenu : français, unités SI, aucune valeur sans source ni page.
 Une page `extracts/wiki/` se cite avec son URL comme **contexte / procédure**,

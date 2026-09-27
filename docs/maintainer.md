@@ -8,7 +8,7 @@ release. Utilisateur : [usage.md](usage.md). Décisions de verrou :
 
 ```
 scripts/extract.py          I/O lecture, un seul moteur PDF
-scripts/stage_image.py      image du chat Kilo -> sources/images/
+scripts/stage_image.py      image du chat Kilo -> sources/images/ + sidecar provenance
 scripts/render_pages.py     pages PDF ou figure (legende) -> extracts/*.pdf.pN.png
 scripts/write_office.py     I/O écriture Office / PDF
 scripts/wiki.py             Confluence lecture seule -> extracts/wiki/
@@ -37,7 +37,7 @@ Les barrières historiques, dans l'ordre où elles ont été franchies :
 2. `extract.py` — ancres `method:`, miroir, idempotence
 3. `case_lint.py` — refuse un parser, accepte `analysis/fit.py`
 4. `write_office.py` — DOCX / XLSX / PDF ouvrables, nombres coercés
-5. MCP — handshake 12 tools, parcours `init → inventory → extract → render-pages → write → lint` (+ `wiki_*` si creds)
+5. MCP — handshake 14 tools, parcours `init → inventory → extract → render-pages → write → lint` (+ `wiki_*` si creds)
 6. Config Kilo — `test_config.py` contre le schéma officiel
 7. Installeur + `doctor.py`
 
@@ -83,13 +83,20 @@ Les rejouer après tout changement de permissions, de skills ou de MCP.
    `kilo.jsonc` de l'utilisateur à la main
 2. `python config/detect_kilo.py --build` — doit rester `conforme`
 3. pytest `tests/test_config.py`
-4. `--apply` sur une machine de test, vérifier la sauvegarde `.bak-*`
+4. `--apply` sur la config Kilo détectée, vérifier la sauvegarde `.bak-*`.
+   L'agent qui touche cette surface le lance lui-même dans le même tour
+   (`.cursor/rules/kilo-apply.mdc`), puis demande de relancer Kilo.
 5. Relancer les tests 1, 2, 5 de [ACCEPTANCE.md](ACCEPTANCE.md)
 
 Le schéma se met à jour depuis https://app.kilo.ai/config.json. Avant de
 remplacer `kilo.schema.json`, relancer `test_config.py`. `--apply` tolère
 déjà les `additionalProperties` de la config utilisateur : ne pas élargir
 cette tolérance à `--build`, qui doit rester strict sur `kilo.base.jsonc`.
+`--apply` répare une commande perso sans `template` (autre que celles du
+patch) : stub `$ARGUMENTS`, le `model` reste. `/vision` est dans
+`kilo.base.jsonc` avec `agent: vision` : le merge l'écrase. Le modèle Gemma
+Albert se règle par `MODEL_VISION`, pas par l'ancienne clé `model` de la
+commande.
 
 ## Ajouter un format
 

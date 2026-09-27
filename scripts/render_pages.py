@@ -17,18 +17,19 @@ Usage
 
 Codes de sortie
 ---------------
-  0 ok (ou deja present, meme empreinte)
+  0 ok (ou PNG deja present, non reecrit)
   2 usage (pages/figure manquant, all/*, syntaxe, legende introuvable
     ou ambigue, pas un PDF, hors sources/)
   3 fichier absent
   4 dependance (pymupdf)
-  5 dest existe deja avec un contenu different (sauf --force)
   6 pages hors bornes
+Un PNG deja la, et pas plus vieux que le PDF, est reutilise. dpi et un
+contenu different ne le remplacent pas. --force seulement si l'utilisateur
+demande de remplacer.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -375,6 +376,18 @@ def png_dest(root: Path, pdf: Path, page: int) -> Path:
     return (root / "extracts" / f"{rel}.p{page}.png").resolve()
 
 
+def png_is_current(pdf: Path, dest: Path) -> bool:
+    """Le PNG existe et le PDF n'est pas plus recent."""
+    return dest.is_file() and dest.stat().st_mtime >= pdf.stat().st_mtime
+
+
+def png_geometry(path: Path) -> tuple[int, int]:
+    header = path.read_bytes()[:24]
+    if len(header) >= 24 and header[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+    return 0, 0
+
+
 def markdown_refs(rel: str, page: int) -> dict[str, str]:
     name = Path(rel).name
     suffix = f".p{page}.png"
@@ -442,8 +455,16 @@ def render_pages(
                 f"pages hors bornes : {missing} (le PDF a {n_pages} page(s)). "
                 "Rien n'a ete ecrit."
             ), 6
-        rendered: list[tuple[int, Path, bytes, int, int]] = []
+        fresh: list[tuple[int, Path]] = []
+        stale: list[int] = []
         for page in pages:
+            dest = png_dest(root, pdf, page)
+            if not force and png_is_current(pdf, dest):
+                fresh.append((page, dest))
+            else:
+                stale.append(page)
+        rendered: list[tuple[int, Path, bytes, int, int]] = []
+        for page in stale:
             pix = doc[page - 1].get_pixmap(dpi=dpi)
             rendered.append(
                 (page, png_dest(root, pdf, page), pix.tobytes("png"), pix.width, pix.height)
@@ -451,26 +472,26 @@ def render_pages(
     finally:
         doc.close()
 
-    conflicts: list[str] = []
-    for page, dest, data, _, _ in rendered:
-        if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() != hashlib.sha256(
-            data
-        ).hexdigest():
-            if not force:
-                conflicts.append(dest.relative_to(root).as_posix())
-    if conflicts:
-        return None, (
-            "existe deja avec un autre contenu : "
-            + ", ".join(conflicts)
-            + ". Autre page, ou force=true pour ecraser. "
-            "Rien n'a ete ecrit."
-        ), 5
-
     items: list[dict[str, Any]] = []
+    reused = False
+    for page, dest in fresh:
+        reused = True
+        width, height = png_geometry(dest)
+        rel = dest.relative_to(root).as_posix()
+        items.append(
+            {
+                "page": page,
+                "dest": rel,
+                "status": "skipped",
+                "width": width,
+                "height": height,
+                "bytes": dest.stat().st_size,
+                **markdown_refs(rel, page),
+            }
+        )
     for page, dest, data, width, height in rendered:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        digest = hashlib.sha256(data).hexdigest()
-        if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == digest:
+        if dest.is_file() and dest.read_bytes() == data:
             status = "skipped"
         else:
             dest.write_bytes(data)
@@ -487,6 +508,7 @@ def render_pages(
                 **markdown_refs(rel, page),
             }
         )
+    items.sort(key=lambda item: item["page"])
 
     source = pdf.relative_to(root).as_posix()
     report = {
@@ -497,20 +519,34 @@ def render_pages(
         "pages": items,
         "figure": figure_query,
         "located": located,
-        "warnings": [warning] if warning else [],
+        "warnings": ([warning] if warning else [])
+        + (
+            [
+                "PNG deja present : sers-t'en. Un dpi different ne le remplace pas. "
+                "force=true seulement si l'utilisateur a demande de remplacer."
+            ]
+            if reused
+            else []
+        ),
     }
     return report, "", 0
 
 
 def render_report(report: dict[str, Any]) -> str:
-    lines = [
-        f"Pages rendues : {report['source']} @ {report['dpi']} dpi.",
+    lines = []
+    if report.get("status") == "skipped":
+        lines.append(
+            "Aucun PNG reecrit. Sers-toi du fichier deja present. "
+            "Ne rappelle pas doc_render_pages."
+        )
+    lines.append(
+        f"Pages rendues : {report['source']} @ {report['dpi']} dpi. "
         "Inserer les references Markdown : NOTES.md = markdown, "
         "output/*.md ou analysis/*.md = markdown_from_output (../extracts/...). "
         "Ne pas reecrire extracts/*.pdf.md. "
         "Joindre le PNG au chat / sous-agent vision (Add Image), "
-        "ne pas le relire en binaire.",
-    ]
+        "ne pas le relire en binaire."
+    )
     if report.get("figure"):
         pages = ", ".join(f"p{item['page']}" for item in report["pages"])
         lines.append(

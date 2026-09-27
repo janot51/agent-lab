@@ -1,0 +1,202 @@
+"""Le controle de citations compare le nombre imprime, pas un ordre de grandeur."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from conftest import HOME, run_script
+
+
+def make_case(root: Path) -> Path:
+    for name in ("sources", "extracts", "output", "analysis"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    (root / "NOTES.md").write_text("# NOTES\n", encoding="utf-8")
+    return root
+
+
+def write_extract(case: Path, rel: str, body: str) -> None:
+    path = case / "extracts" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+
+
+def check(case: Path, *extra: str) -> tuple[int, dict]:
+    result = run_script(
+        "check_citations.py",
+        ["--file", "output/note.md", "--root", ".", "--json", *extra],
+        case,
+    )
+    if result.returncode == 2 or not result.stdout.strip():
+        return result.returncode, {"stderr": result.stderr, "findings": []}
+    return result.returncode, json.loads(result.stdout)
+
+
+def codes(report: dict, level: str | None = None) -> list[str]:
+    return [
+        f["code"]
+        for f in report["findings"]
+        if level is None or f["level"] == level
+    ]
+
+
+PAGE = """<!-- page:2 method:layout -->
+
+| Lambda (nm) | R (A/W) |
+|---|---|
+| 905 | 0,612 |
+
+Polarisation : 5 V. Courant 0,44 nA.
+"""
+
+
+def test_printed_number_matches_comma_or_dot(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Responsivité 0.612 A/W [../extracts/datasheet.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["OK"]
+
+
+def test_factor_1000_is_absent(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Responsivité 612 A/W [extracts/datasheet.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["ABSENT"]
+
+
+def test_si_conversion_after_the_citation_is_not_rechecked(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Polarisation 5 V [extracts/datasheet.pdf.md#page:2] soit 5000 mV.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["OK"]
+    assert report["findings"][0]["value"] == "5"
+
+
+def test_table_row_checks_every_number_before_the_citation(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "| 905 | 0,700 | [extracts/datasheet.pdf.md#page:2] |\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    absent = [f for f in report["findings"] if f["code"] == "ABSENT"]
+    assert [f["value"] for f in absent] == ["0,700"]
+    assert any(f["code"] == "OK" and f["value"] == "905" for f in report["findings"])
+
+
+def test_two_citations_on_one_line(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "0,612 A/W [extracts/datasheet.pdf.md#page:2], "
+        "courant 0,44 nA [sources/datasheet.pdf#page:2].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["OK", "OK"]
+
+
+def test_missing_page_and_missing_file(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "0,612 A/W [extracts/datasheet.pdf.md#page:9].\n"
+        "1,2 V [extracts/absent.pdf.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["PAGE", "FICHIER"]
+
+
+def test_uncited_measurement_fails_but_a_year_does_not(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Essai du 12 septembre 2026.\nTempérature 25 °C.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["SANS_CITATION"]
+    assert report["findings"][0]["value"] == "25"
+
+
+def test_vlm_match_is_a_warning_not_a_failure(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "scan.pdf.md",
+        "<!-- page:1 method:vlm vlm_disputed:1,97 -->\n\n1,97\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "NEP 1.97 pW/rtHz [extracts/scan.pdf.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["A_CONFIRMER"]
+
+
+def test_wiki_match_is_memory_not_a_measurement(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "wiki/ATHENA/1_proc.md",
+        "<!-- page:1 method:native -->\n\nProcédure : 3,2 V.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "Tension 3,2 V [extracts/wiki/ATHENA/1_proc.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["WIKI"]
+
+
+def test_refuses_a_draft_outside_output(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "extracts" / "note.md").write_text("0,612\n", encoding="utf-8")
+    result = run_script(
+        "check_citations.py",
+        ["--file", "extracts/note.md", "--root", "."],
+        case,
+    )
+    assert result.returncode == 2
+    assert "output/" in result.stderr
+
+
+def test_mcp_returns_the_machine_verdict(tmp_path: Path):
+    import importlib.util
+
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "612 A/W [extracts/datasheet.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    spec = importlib.util.spec_from_file_location(
+        "agent_lab_doc_citations", HOME / "mcp" / "agent_lab_doc.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = module.doc_check_citations(file="output/note.md", case_dir=str(case))
+    assert "[ABSENT]" in text
+    assert "A REPRENDRE" in text

@@ -21,15 +21,23 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
 
 ## Échelle d'outils, strictement dans cet ordre
 
-1. **MCP `doc_extract`** — toujours en premier. Aucun chemin absolu à connaître.
-   `file="sources/nom.ext"` (relatif à la racine) ou `file="nom.ext"` (cherché
-   dans `sources/`). Si `extracts/nom.ext.md` existe déjà, **lis-le** : ne
-   relance pas l'extraction. `force=true` seulement si le contenu est faux,
-   jamais sur une erreur « fichier absent ».
-2. **Repli CLI, uniquement si le serveur MCP est hors service** :
+1. **Lire l'extrait s'il existe.** `extracts/<même chemin que la source>.md`
+   (et son `.meta.json`) déjà là : tu ouvres ce Markdown, par tranches.
+   Tu n'appelles pas `doc_extract`. Exception : l'inventaire dit PERIME
+   (le sha256 de la source ne matche plus). Relire est faux.
+   `doc_extract(file=…, force=true)` sur ce seul fichier.
+   Un second passage (`layout`, `vlm`)
+   exige `force=true` sur **ce seul** fichier, parce que le contenu est faux.
+   Jamais `force` sur une erreur « fichier absent ».
+2. **MCP `doc_extract`** — seulement pour une source **sans** ce miroir.
+   Aucun chemin absolu à connaître. `file="sources/nom.ext"` (relatif à la
+   racine) ou `file="nom.ext"` (cherché dans `sources/`). Défauts :
+   `layout=auto`, `vlm=off`, sans `force`. Ne remplis pas ces arguments
+   pour « être complet ».
+3. **Repli CLI, uniquement si le serveur MCP est hors service** :
    `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
    `$AGENT_LAB_HOME` est une variable d'environnement. Ne code jamais un chemin en dur.
-3. **Page entière pour vision** — seulement si le Markdown d'extrait ne suffit
+4. **Page entière pour vision** — seulement si le Markdown d'extrait ne suffit
    pas (schéma, figure). Deux arguments, à ne pas confondre :
    - **page PDF** citée (« page 4 », « p.12 ») →
      `doc_render_pages(file="sources/nom.pdf", pages="4")`. `pages` est un
@@ -41,11 +49,14 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
      dans l'extrait ou le PDF, puis rasterise **cette** feuille.
    Si ni page ni figure n'est nommée : STOP et demande. Jamais `all`, jamais
    `*`, jamais un PDF entier, jamais tout `sources/`. Le PNG va dans
-   `extracts/nom.pdf.pN.png`. `plan` insère `extracts/…` dans `NOTES.md`
+   `extracts/nom.pdf.pN.png`. S'il est déjà là et que le PDF n'est pas plus
+   récent, tu t'en sers : tu ne rappelles pas `doc_render_pages`, tu ne passes
+   ni `dpi` ni `force`. `force=true` seulement si l'utilisateur demande de
+   remplacer le fichier. `plan` insère `extracts/…` dans `NOTES.md`
    et `../extracts/…` dans `output/*.md` / `analysis/*.md`.
    Tu ne réécris **pas** `extracts/*.pdf.md`. Repli CLI :
    `python "$AGENT_LAB_HOME/scripts/render_pages.py" --file sources/nom.pdf --figure 2 --root .`
-4. Il n'y a pas d'étape 4. Applique le contrat d'échec.
+5. Il n'y a pas d'étape 5. Applique le contrat d'échec.
 
 ## Lire le résultat, pas le binaire
 
@@ -65,7 +76,7 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
 - `layout` en plus : les tableaux ont été reconstruits par un modèle de mise en
   page. Sur une page à plusieurs colonnes, l'ordre des paragraphes peut être
   perturbé ; si un enchaînement te paraît illogique, relance ce seul fichier
-  avec `doc_extract(file="...", layout="off")` et compare.
+  avec `doc_extract(file="...", layout="off", force=true)` et compare.
 - `ocr` : confusion de glyphes possible. Vérifie les chiffres qui comptent.
 - `vlm` : transcription par un modèle de vision. Le mode de défaillance est un
   **NOMBRE PLAUSIBLE ET FAUX**. Aucune valeur `method:vlm` n'entre dans un
@@ -77,10 +88,11 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
 
 ## Escalade quand la qualité ne suffit pas
 
-- Tableau sans filets mal reconstruit → `doc_extract(file="...", layout="on")`
+- Tableau sans filets mal reconstruit → `doc_extract(file="...", layout="on", force=true)`
   sur ce seul fichier.
-- Colonnes entrelacées ou sections désordonnées → `layout="off"` sur ce fichier.
-- Page marquée `NEEDS_OCR` → `doc_extract(file="...", vlm="auto", vlm_verify=True)`,
+- Colonnes entrelacées ou sections désordonnées → `layout="off"` et `force=true`
+  sur ce fichier.
+- Page marquée `NEEDS_OCR` → `doc_extract(file="...", vlm="auto", vlm_verify=True, force=true)`,
   et seulement si l'utilisateur accepte que la page soit envoyée au gateway.
   C'est distinct de `doc_render_pages` : le VLM d'ingest transcrit un scan dans
   l'extrait ; le rendu PNG sert à voir une page **dans le chat**, sans muter

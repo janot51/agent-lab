@@ -43,6 +43,14 @@ flowchart TB
 | Périmètre de droits + modèle | Agent (`agents/*.md`) | Un glob `deny` est un garde-fou, pas une consigne |
 | Rituel qu'on ne retape pas | Commande `/` | `/intake` impose les points d'arrêt |
 
+Décrire une image, trois pièces qui vont ensemble :
+
+| Pièce | Rôle |
+|---|---|
+| Skill `vision` | Le modèle du chat tranche : Gemma / Qwen décrit ; DeepSeek appelle `doc_describe_image(file=chemin)`. `task` agent `vision` est refusé |
+| Agent `vision` | Gemma (`MODEL_VISION`) décrit les pixels et nomme la zone douteuse. N'écrit pas, ne délègue pas |
+| `/vision` | Même chat, image déjà jointe (`@`). `agent: vision`, pas un `{model}` seul |
+
 Ce qui n'a pas sa place ici :
 
 - Worktree / Agent Manager : une affaire n'a pas de branches
@@ -56,11 +64,19 @@ Ce qui n'a pas sa place ici :
 
 0. **`read: deny` sur les binaires de `sources/`** — l'agent ne reçoit plus le
    bruit qui déclenche « je vais décoder ça ». Il peut toujours *lister* les
-   chemins et les passer à `doc_extract` (processus MCP, hors permissions agent)
+   chemins et les passer à `doc_extract` (processus MCP, hors permissions agent).
+   Les PNG, JPG et TIFF sont refusés à `plan`, `ingest`, `deliver` et `qa`
+   (`**/*.png` et la même liste, **après** `*`, parce que la dernière règle
+   qui matche gagne). `vision` n'a pas ce refus : son `*` rouvre la lecture.
+   Le refus global est le même, pour la même raison.
 1. Tools MCP visibles — l'alternative est dans le schéma
 2. `edit: deny` sur `*.py` hors `analysis/`
-3. `bash` allowlist : `extract.py` / `write_office.py` / `stage_image.py` / `render_pages.py` / `wiki.py` / `analysis/*` seulement
-4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup
+3. `bash` allowlist : le motif contient `agent-lab` (`*agent-lab*extract.py*`,
+   et de même `write_office.py`, `case_lint.py`, `stage_image.py`,
+   `render_pages.py`, `wiki.py`), plus `analysis/*`
+4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup.
+   `PERIME` si le sha256 de la source ne matche plus le meta. `LIEN` si
+   `output/` ou `analysis/` cite `sources/` ou `extracts/` sans `../`
 5. Contrats d'échec dans les skills — « STOP et remonte », pas « accomplis »
 6. Descriptions de skills bilingues, bourrées d'extensions et de verbes
 
@@ -68,20 +84,35 @@ Le verrou 0 n'est **pas exprimable** dans le dialecte Kilo hérité (`fileRegex`
 contrôle l'écriture). `detect_kilo.py` l'annonce. Sur ce dialecte, s'appuyer
 davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
-## Quatre agents
+## Cinq agents
 
 | Agent | Mode | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `plan` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` seulement vers `ingest` / `deliver` / `qa` |
+| `plan` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
 | `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
 | `deliver` | all | Flash | `output/`, brouillons md | `write_office.py` |
 | `qa` | all | Qwen thinking | **rien** | **rien** |
+| `vision` | all | `MODEL_VISION` | **rien** | **rien** ; lit un PNG déjà là |
 
-`qa` émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`. `plan` l'écrit.
+`qa` appelle d'abord `doc_check_citations` sur `output/*.md` ou `NOTES.md`, puis
+instruit le reste. Il émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`.
+`plan` l'écrit.
 Laisser une contradiction dans le chat est un défaut : elle meurt à la compaction.
 
 Ne pas déléguer en subagent : l'arbitrage d'une contradiction, et la décision
-de ce qui entre dans un livrable.
+de ce qui entre dans un livrable. La description d'un PNG passe par
+`doc_describe_image` : le chemin, plus une question courte sans chiffre ni
+liste. Le reste du prompt est figé dans `scripts/describe_image.py`.
+`task` vers `vision` est refusé, parce que
+le brief est du texte libre et le fils y recopie les étiquettes du père.
+`general`, `code` et `explore` restent interdits.
+
+`MODEL_VISION` suit le même frontmatter que les autres agents :
+`sidonie/{{MODEL_VISION}}`. Un ID nu (`qwen-vl`) devient `sidonie/qwen-vl`.
+Un ID déjà qualifié (`albert/gemma-4-31b-it`) n'est pas préfixé une seconde
+fois. Le provider `albert` déjà dans `kilo.jsonc` est conservé ; le catalogue
+Albert n'est pas dupliqué dans `kilo.base.jsonc`. Après `--apply`, Gemma est
+`agent.vision.model`, pas la clé `model` de l'ancienne commande `/vision`.
 
 ## Config Kilo, deux dialectes, un schéma
 
@@ -96,8 +127,11 @@ Le schéma officiel est figé dans `config/kilo.schema.json`
    un Model ID de gateway privé n'est pas une erreur)
 6. avec `--apply`, sauvegarde puis fusionne. Les clés que Kilo a ajoutées
    depuis le schéma figé (`indexing`, `subagent_model`, flags `experimental`)
-   sont conservées et ne bloquent plus l'écriture. Une faute de forme dans
-   le patch agent-lab, elle, reste bloquante.
+   sont conservées et ne bloquent plus l'écriture. Une commande perso sans
+   `template` reçoit un stub `$ARGUMENTS`, et son `model` reste. `/vision`
+   est une commande du patch (`agent: vision`, template, pas de `subtask`) :
+   elle remplace l'ancienne commande qui n'avait que `model`. Une faute de
+   forme dans le patch agent-lab, elle, reste bloquante.
 
 Pièges de forme déjà payés :
 
@@ -115,7 +149,7 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Neuf tools, arguments **scalaires** seulement (les modèles open-weight se
+Quatorze tools, arguments **scalaires** seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.
 
 Pas de zoo de serveurs. MarkItDown, MinerU, OCR SaaS, vector store : non au jour 1.
@@ -129,7 +163,13 @@ dans le chat Kilo n'est **pas** un fichier. Les octets sont dans `kilo.db`
 ne les voit pas, `sources/**` est en `edit: deny`. Sans ce tool, la trajectoire
 la moins chère est `Copy-Item` vers un chemin inventé, puis un faux succès.
 Le défaut est `sources/images/` : un nom seul n'alourdit pas la racine de
-`sources/`.
+`sources/`. Chaque PNG a un sidecar `<nom>.png.meta.json` : `kind=original`
+(pièce neuve) ou `kind=excerpt` (crop d'un binaire déjà sous `sources/`,
+`parent` obligatoire). Sans déclaration, `kind=unspecified` : le fichier est
+écrit quand même, `case_lint` avertit, l'agent demande puis relance `dest`+`kind`
+sans relire `kilo.db`. `kind=original` est refusé sur l'appel qui lit
+`kilo.db` : une image collée n'est pas une pièce neuve. Pas de matching
+automatique image↔PDF.
 
 `doc_render_pages` est la neuvième : une page PDF trop large à capturer, ou une
 figure dont l'utilisateur n'a pas donné la feuille. Elle rasterise vers
@@ -137,5 +177,12 @@ figure dont l'utilisateur n'a pas donné la feuille. Elle rasterise vers
 reste le produit de pymupdf4llm. `pages` est un index de feuille PDF ; `figure`
 localise une légende dans l'extrait ou le PDF. « Figure 2 » n'est pas la page 2 :
 passer `figure='2'`, jamais `pages='2'`. `all` / `*` sont refusés. Après succès :
-`NOTES.md` reçoit `extracts/…`, `output/*.md` reçoit `../extracts/…`. La vision
-se fait dans le chat, pas en réécrivant l'extrait.
+`NOTES.md` reçoit `extracts/…`, `output/*.md` reçoit `../extracts/…`.
+`doc_render_pages` s'arrête au PNG. La description est `doc_describe_image` :
+un chemin, un prompt figé, aucun texte du père. `task` agent `vision` est
+refusé. Le repli, image déjà dans le chat, est `/vision` (`@`).
+
+`doc_check_citations` est la porte de relecture mécanique. Elle n'écrit pas.
+Elle vérifie que le nombre collé à `extracts/….md#page:N` est sur cette page.
+`/qa` s'en sert, puis juge unités, conditions et contradictions. Le binaire
+attend ce rapport : `A REPRENDRE` arrête `doc_write_*`.

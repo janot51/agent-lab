@@ -56,11 +56,18 @@ fichier que bash pourrait copier. `sources/` est en `edit: deny`. Donc :
 1. Appelle `doc_stage_image(dest="sources/images/<nom-court>.png")`. Un nom seul
    (`schema_alim.png`) suffit : le tool pose dans `sources/images/`. Ne passe
    **pas** de base64.
+   - L'utilisateur a nommé un binaire **déjà** dans `sources/` : `kind="excerpt"`,
+     `from_file="sources/<fichier>"`, `from_page` / `from_figure` si connus.
+   - Sinon une image collée n'est pas une pièce neuve : n'envoie pas `kind`.
+     Le tool refuse `kind="original"` tant qu'il lit `kilo.db`. Colle le
+     Markdown, **demande**, attends la réponse. Au tour suivant, le même
+     `dest` avec `kind` (sans recoller). N'invente pas un parent.
 2. Interdit : `Copy-Item`, `write_file`, inventer un chemin, annoncer un succès
    sans le retour du tool.
-3. Le tool rend deux lignes `![…](…)`. **Toi** tu colles `sources/images/…` dans
-   `NOTES.md`, et `../sources/images/…` dans `output/*.md` ou `analysis/*.md`. Un
-   lien `sources/…` depuis `output/` est cassé.
+3. Le tool rend deux lignes `![…](…)` plus `provenance_line`. **Toi** tu colles
+   `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/*.md`
+   ou `analysis/*.md`, et la ligne de provenance sous l'image. Un lien
+   `sources/…` depuis `output/` est cassé.
 4. Si le tool dit qu'il n'y a pas d'image : STOP. Demande de recoller l'image
    dans **ce** chat (Shift+glisser ou `@` → Add Image), ou de déposer le
    fichier à la main dans `sources/images/`. Ne contourne pas.

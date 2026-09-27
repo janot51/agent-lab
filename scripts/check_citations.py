@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""
+agent-lab :: check_citations.py  v1.0.0
+
+Controle mecanique, en lecture seule, d'un brouillon contre extracts/.
+
+Pour chaque citation `extracts/<fichier>.md#page:N` (ou `../extracts/…` depuis
+output/), le nombre colle a la citation doit figurer sur cette page. Un facteur
+1000 (612 ecrit la ou la page porte 0,612) est un echec : on compare la valeur,
+pas un ordre de grandeur. Une conversion SI se place apres la citation et n'est
+pas recontrolee ici.
+
+Usage
+-----
+  check_citations.py --file output/note.md --root .
+  check_citations.py --file NOTES.md --json
+
+Codes de sortie
+---------------
+  0 nombres retrouves (avertissements possibles : vlm, wiki)
+  1 a reprendre (fichier, page, nombre absent, valeur sans citation)
+  2 usage (pas output/*.md ni NOTES.md)
+  3 fichier ou repertoire introuvable
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+VERSION = "1.0.0"
+
+NUM_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
+ANCHOR_RE = re.compile(
+    r"<!--\s*page:(?P<page>\d+)\s+method:(?P<method>\w+)(?P<rest>[^>]*)-->"
+)
+CITE_RE = re.compile(
+    r"(?P<path>(?:\.\./|\.\.\\)?extracts[/\\][^\s\]\)>\"']+?\.md)#page:(?P<page>\d+)",
+    re.IGNORECASE,
+)
+SOURCE_CITE_RE = re.compile(
+    r"(?P<path>(?:\.\./|\.\.\\)?sources[/\\][^\s\]\)>\"']+)#page:(?P<page>\d+)",
+    re.IGNORECASE,
+)
+FENCE_RE = re.compile(r"^\s*```")
+TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}")
+
+# Plus long d'abord : « mA » avant « m » et « A ».
+UNITS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            "pA", "nA", "µA", "μA", "uA", "mA", "kA", "A",
+            "nV", "µV", "μV", "uV", "mV", "kV", "V",
+            "pW", "nW", "µW", "μW", "uW", "mW", "kW", "W",
+            "nm", "µm", "μm", "um", "mm", "cm", "km",
+            "µg", "μg", "ug", "mg", "kg", "g",
+            "GHz", "MHz", "kHz", "Hz",
+            "°C", "℃", "K",
+            "Ω", "ohm", "Ohms",
+            "%", "dB", "dBm",
+            "ns", "µs", "μs", "us", "ms", "s",
+            "MPa", "kPa", "Pa", "mbar", "bar",
+            "lm", "lx",
+            "A/W", "W/A", "V/W", "W/V", "pW/rtHz", "W/Hz",
+        },
+        key=len,
+        reverse=True,
+    )
+)
+
+WEAK_METHODS = {"vlm", "ocr", "none"}
+
+
+@dataclass
+class Finding:
+    level: str  # ok | violation | warning
+    code: str
+    path: str
+    message: str
+    line: int = 0
+    value: str = ""
+
+    def as_dict(self) -> dict[str, str | int]:
+        return {
+            "level": self.level,
+            "code": self.code,
+            "path": self.path,
+            "line": self.line,
+            "value": self.value,
+            "message": self.message,
+        }
+
+
+@dataclass
+class Report:
+    file: str
+    findings: list[Finding] = field(default_factory=list)
+
+    @property
+    def violations(self) -> list[Finding]:
+        return [f for f in self.findings if f.level == "violation"]
+
+    @property
+    def warnings(self) -> list[Finding]:
+        return [f for f in self.findings if f.level == "warning"]
+
+
+def canon(raw: str) -> str | None:
+    tok = (
+        raw.replace(" ", "")
+        .replace("\u00a0", "")
+        .replace("\u202f", "")
+        .replace(",", ".")
+        .lstrip("+")
+    )
+    try:
+        return f"{float(tok):.6g}"
+    except ValueError:
+        return None
+
+
+def is_decimal(raw: str) -> bool:
+    return bool(re.search(r"[.,]\d", raw))
+
+
+def has_unit_after(text: str, end: int) -> bool:
+    rest = text[end:].lstrip(" \t\u00a0\u202f")
+    for unit in UNITS:
+        if not rest.startswith(unit):
+            continue
+        after = rest[len(unit) : len(unit) + 1]
+        if after == "" or not after.isalnum():
+            return True
+    return False
+
+
+def is_list_marker(text: str, match: re.Match[str]) -> bool:
+    if is_decimal(match.group(0)):
+        return False
+    if text[: match.start()].strip() != "":
+        return False
+    return bool(re.match(r"\.(?!\d)", text[match.end() :]))
+
+
+def claim_numbers(text: str, table: bool) -> list[tuple[str, str]]:
+    """(texte brut, valeur canonique) des nombres qui sont des affirmations."""
+    found: list[tuple[str, str]] = []
+    for match in NUM_RE.finditer(text):
+        raw = match.group(0)
+        if is_list_marker(text, match):
+            continue
+        value = canon(raw)
+        if value is None:
+            continue
+        if table or is_decimal(raw) or has_unit_after(text, match.end()):
+            found.append((raw, value))
+    return found
+
+
+def page_numbers(body: str, disputed: str) -> set[str]:
+    blob = body if not disputed else f"{body}\n{disputed}"
+    values: set[str] = set()
+    for raw in NUM_RE.findall(blob):
+        value = canon(raw)
+        if value is not None:
+            values.add(value)
+    return values
+
+
+def split_pages(text: str) -> dict[int, dict[str, str | set[str]]]:
+    matches = list(ANCHOR_RE.finditer(text))
+    pages: dict[int, dict[str, str | set[str]]] = {}
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        rest = match.group("rest") or ""
+        disputed_match = re.search(r"vlm_disputed:([^\s>]*)", rest)
+        disputed = disputed_match.group(1) if disputed_match else ""
+        body = text[match.end() : end]
+        pages[int(match.group("page"))] = {
+            "method": match.group("method"),
+            "disputed": disputed,
+            "numbers": page_numbers(body, disputed),
+        }
+    return pages
+
+
+def resolve_under_root(root: Path, raw: str) -> Path | None:
+    rel = raw.replace("\\", "/").strip()
+    if rel.startswith("../"):
+        rel = rel[3:]
+    rel = rel.lstrip("/")
+    if rel.startswith("sources/"):
+        rel = "extracts/" + rel[len("sources/") :] + ".md"
+    if not rel.startswith("extracts/") or not rel.endswith(".md"):
+        return None
+    if any(part == ".." for part in rel.split("/")):
+        return None
+    path = (root / rel).resolve()
+    try:
+        path.relative_to(root.resolve())
+    except ValueError:
+        return None
+    return path
+
+
+def draft_path(root: Path, file_arg: str) -> tuple[Path | None, str]:
+    raw = Path(file_arg)
+    path = raw if raw.is_absolute() else root / raw
+    try:
+        path = path.resolve()
+        rel = path.relative_to(root.resolve())
+    except (OSError, ValueError):
+        return None, "hors de l'affaire"
+    rel_s = rel.as_posix()
+    if path.suffix.lower() != ".md":
+        return None, "le controle vise un fichier .md"
+    if rel_s != "NOTES.md" and not rel_s.startswith("output/"):
+        return None, "le controle vise output/*.md ou NOTES.md"
+    return path, rel_s
+
+
+def strip_front_matter(text: str) -> str:
+    if not text.startswith("---"):
+        return text
+    end = text.find("\n---", 3)
+    if end == -1:
+        return text
+    # Conserve les sauts de ligne pour que les numeros de ligne restent vrais.
+    head = text[: end + 4]
+    return ("\n" * head.count("\n")) + text[end + 4 :]
+
+
+def visible_lines(text: str) -> list[tuple[int, str]]:
+    """Lignes hors front matter et hors blocs ```."""
+    text = strip_front_matter(text)
+    lines = text.splitlines()
+    visible: list[tuple[int, str]] = []
+    fenced = False
+    for number, line in enumerate(lines, start=1):
+        if FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if line.strip():
+            visible.append((number, line))
+    return visible
+
+
+def is_table_row(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped.startswith("|"):
+        return False
+    return TABLE_SEP_RE.match(stripped) is None
+
+
+def citations_in(line: str) -> list[re.Match[str]]:
+    found = [*CITE_RE.finditer(line), *SOURCE_CITE_RE.finditer(line)]
+    found.sort(key=lambda match: match.start())
+    # Deux motifs peuvent se chevaucher si un chemin est mal forme : on garde
+    # le premier et on saute ceux qui commencent dans son emprise.
+    kept: list[re.Match[str]] = []
+    cursor = -1
+    for match in found:
+        if match.start() < cursor:
+            continue
+        kept.append(match)
+        cursor = match.end()
+    return kept
+
+
+def cite_label(match: re.Match[str]) -> str:
+    path = match.group("path").replace("\\", "/")
+    if path.startswith("../"):
+        path = path[3:]
+    if path.startswith("sources/"):
+        path = "extracts/" + path[len("sources/") :] + ".md"
+    return f"{path}#page:{match.group('page')}"
+
+
+def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
+    path, rel_or_error = draft_path(root, file_arg)
+    if path is None:
+        return None, 2, rel_or_error
+    if not path.is_file():
+        return None, 3, f"fichier introuvable : {rel_or_error}"
+
+    report = Report(file=rel_or_error)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    cache: dict[Path, dict[int, dict[str, str | set[str]]] | None] = {}
+
+    def pages_of(extract: Path) -> dict[int, dict[str, str | set[str]]] | None:
+        if extract not in cache:
+            if not extract.is_file():
+                cache[extract] = None
+            else:
+                cache[extract] = split_pages(
+                    extract.read_text(encoding="utf-8", errors="replace")
+                )
+        return cache[extract]
+
+    for line_no, line in visible_lines(text):
+        table = is_table_row(line)
+        cites = citations_in(line)
+        if not cites:
+            for raw, _value in claim_numbers(line, table):
+                report.findings.append(
+                    Finding(
+                        level="violation",
+                        code="SANS_CITATION",
+                        path=rel_or_error,
+                        line=line_no,
+                        value=raw,
+                        message="valeur sans citation extracts/…md#page:N",
+                    )
+                )
+            continue
+
+        # Chaque citation possède les nombres juste devant elle. Le texte
+        # après la dernière citation qui a déjà un nombre est une conversion
+        # SI : il n'est pas reconfronté à la page. Si rien ne précède la
+        # dernière citation, les nombres qui la suivent lui appartiennent.
+        bound: list[tuple[re.Match[str], list[tuple[str, str]]]] = []
+        prev_end = 0
+        for index, match in enumerate(cites):
+            before = claim_numbers(line[prev_end : match.start()], table)
+            if before:
+                numbers = before
+            elif index == len(cites) - 1:
+                numbers = claim_numbers(line[match.end() :], table)
+            else:
+                numbers = []
+            bound.append((match, numbers))
+            prev_end = match.end()
+
+        for match, numbers in bound:
+            label = cite_label(match)
+            extract = resolve_under_root(root, match.group("path"))
+            page_no = int(match.group("page"))
+            if extract is None:
+                report.findings.append(
+                    Finding(
+                        level="violation",
+                        code="FICHIER",
+                        path=label,
+                        line=line_no,
+                        message="citation hors extracts/",
+                    )
+                )
+                continue
+            wiki = "/wiki/" in extract.as_posix().replace("\\", "/")
+            loaded = pages_of(extract)
+            if loaded is None:
+                report.findings.append(
+                    Finding(
+                        level="violation",
+                        code="FICHIER",
+                        path=label,
+                        line=line_no,
+                        message="extrait introuvable",
+                    )
+                )
+                continue
+            page = loaded.get(page_no)
+            if page is None:
+                report.findings.append(
+                    Finding(
+                        level="violation",
+                        code="PAGE",
+                        path=label,
+                        line=line_no,
+                        message="ancre page absente de l'extrait",
+                    )
+                )
+                continue
+            if not numbers:
+                report.findings.append(
+                    Finding(
+                        level="warning",
+                        code="SANS_VALEUR",
+                        path=label,
+                        line=line_no,
+                        message="citation sans nombre colle",
+                    )
+                )
+                continue
+            method = str(page["method"])
+            disputed = str(page["disputed"])
+            weak = method in WEAK_METHODS or bool(disputed)
+            present: set[str] = page["numbers"]  # type: ignore[assignment]
+            for raw, value in numbers:
+                if value not in present:
+                    report.findings.append(
+                        Finding(
+                            level="violation",
+                            code="ABSENT",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message=(
+                                f"nombre absent de la page (method:{method})"
+                                + (" ; memoire wiki" if wiki else "")
+                            ),
+                        )
+                    )
+                    continue
+                if wiki:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="WIKI",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message=f"nombre present, memoire wiki (method:{method})",
+                        )
+                    )
+                elif weak:
+                    extra = f" vlm_disputed:{disputed}" if disputed else ""
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="A_CONFIRMER",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message=f"nombre present, page method:{method}{extra}",
+                        )
+                    )
+                else:
+                    report.findings.append(
+                        Finding(
+                            level="ok",
+                            code="OK",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message=f"nombre present (method:{method})",
+                        )
+                    )
+    return report, 0, ""
+
+
+def verdict(report: Report) -> str:
+    n_v, n_w = len(report.violations), len(report.warnings)
+    if n_v:
+        return f"A REPRENDRE : {n_v} defaut(s), {n_w} avertissement(s)."
+    if n_w:
+        return f"NOMBRES RETROUVES, {n_w} avertissement(s)."
+    if not any(f.code == "OK" for f in report.findings):
+        return "NOMBRES RETROUVES. Aucune valeur chiffrée citée ni nue."
+    return "NOMBRES RETROUVES."
+
+
+def render(report: Report) -> str:
+    lines = [f"check_citations {VERSION} — {report.file}", ""]
+    ok = [f for f in report.findings if f.level == "ok"]
+    rest = [f for f in report.findings if f.level != "ok"]
+    shown_ok = ok[:40]
+    for finding in shown_ok + rest:
+        loc = f"L{finding.line} " if finding.line else ""
+        value = f"{finding.value} → " if finding.value else ""
+        lines.append(
+            f"[{finding.code}] {loc}{value}{finding.path} — {finding.message}"
+        )
+    if len(ok) > len(shown_ok):
+        lines.append(f"… {len(ok) - len(shown_ok)} autre(s) OK omis")
+    if not report.findings:
+        lines.append("aucune valeur chiffrée citée ni nue")
+    lines.append("")
+    lines.append(verdict(report))
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="check_citations.py",
+        description="Controle les citations d'un brouillon contre extracts/.",
+    )
+    ap.add_argument("--file", required=True, help="output/*.md ou NOTES.md")
+    ap.add_argument("--root", default=".", help="racine de l'affaire")
+    ap.add_argument("--json", action="store_true", help="rapport machine sur stdout")
+    ap.add_argument("--version", action="version", version=f"check_citations.py {VERSION}")
+    args = ap.parse_args(argv)
+
+    root = Path(args.root).resolve()
+    if not root.is_dir():
+        print(f"repertoire introuvable : {root}", file=sys.stderr)
+        return 3
+
+    report, code, error = check(root, args.file)
+    if report is None:
+        print(error, file=sys.stderr)
+        return code
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "tool": f"check_citations.py {VERSION}",
+                    "file": report.file,
+                    "findings": [f.as_dict() for f in report.findings],
+                    "verdict": verdict(report),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(render(report))
+    return 1 if report.violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

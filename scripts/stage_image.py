@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: stage_image.py  v2.0.2
+agent-lab :: stage_image.py  v2.2.0
 
 Pose une image dans sources/images/ d'une affaire. Cas d'usage : une capture
 colleee dans le chat Kilo, que l'agent ne peut ni ecrire (sources/** en deny)
@@ -12,11 +12,18 @@ Le modele *voit* l'image ; il n'a pas les octets. Ce script les lit.
 Un nom seul, ou sources/<nom>.png, va dans sources/images/. Un sous-dossier
 explicite (sources/images/…, sources/lot2/…) est conserve.
 
+Chaque PNG recoit un sidecar <nom>.png.meta.json : kind=original (piece neuve),
+excerpt (vue d'un binaire deja sous sources/), ou unspecified si l'origine
+n'est pas dite. kind=original est refuse tant que les octets viennent de
+kilo.db : une image collee n'est pas une piece neuve. Si dest existe deja,
+ne pas relire kilo.db : fusionner la provenance dans le sidecar.
+
 Usage
 -----
   stage_image.py --dest schema.png --root .
   stage_image.py --dest sources/images/schema.png --src C:\\Temp\\schema.png
   stage_image.py --dest sources/images/schema.png --kilo-db chemin\\kilo.db
+  stage_image.py --dest schema.png --kind excerpt --from-file sources/spec.pdf --from-page 7 --from-figure 2 --root .
 
 Codes de sortie
 ---------------
@@ -31,16 +38,18 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime as _dt
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-VERSION = "2.0.2"
+VERSION = "2.2.0"
 IMAGE_SUBDIR = "images"
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"}
 MIME_EXT = {
@@ -54,6 +63,18 @@ MIME_EXT = {
     "image/x-windows-bmp": ".bmp",
 }
 MAX_BYTES = 20 * 1024 * 1024
+KIND_ORIGINAL = "original"
+KIND_EXCERPT = "excerpt"
+KIND_UNSPECIFIED = "unspecified"
+KIND_ALIASES = {
+    "": KIND_UNSPECIFIED,
+    "unspecified": KIND_UNSPECIFIED,
+    "original": KIND_ORIGINAL,
+    "originale": KIND_ORIGINAL,
+    "excerpt": KIND_EXCERPT,
+    "extrait": KIND_EXCERPT,
+}
+FIGURE_NUMBER_RE = re.compile(r"^\d+[a-z]?$", re.IGNORECASE)
 
 
 def fail(code: int, message: str) -> int:
@@ -166,6 +187,120 @@ def resolve_dest(raw: str, root: Path) -> tuple[Path | None, str]:
     return dest, ""
 
 
+def sidecar_path(dest: Path) -> Path:
+    return dest.with_name(dest.name + ".meta.json")
+
+
+def read_sidecar(dest: Path) -> dict[str, Any]:
+    path = sidecar_path(dest)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def now_iso() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def resolve_parent(
+    raw: str, root: Path, dest: Path
+) -> tuple[str | None, str]:
+    name = (raw or "").strip().replace("\\", "/")
+    if not name:
+        return None, "excerpt exige from_file=sources/<fichier> (binaire deja present)."
+    if name.startswith("/") or (len(name) >= 2 and name[1] == ":"):
+        return None, "from_file doit etre relatif a l'affaire, pas un chemin absolu."
+    parts = [p for p in name.split("/") if p]
+    if not parts or ".." in parts:
+        return None, "from_file hors affaire : '..' refuse."
+    if parts[0] != "sources":
+        parts = ["sources", *parts]
+    rel = "/".join(parts)
+    parent = (root / rel).resolve()
+    sources_root = (root / "sources").resolve()
+    try:
+        parent.relative_to(sources_root)
+    except ValueError:
+        return None, "from_file doit etre sous sources/."
+    if not parent.is_file():
+        return None, f"from_file introuvable : {rel}"
+    if parent == dest.resolve():
+        return None, "from_file ne peut pas etre l'image elle-meme."
+    return parent.relative_to(root.resolve()).as_posix(), ""
+
+
+def parse_page(raw: str) -> tuple[int | None, str]:
+    text = (raw or "").strip()
+    if not text:
+        return None, ""
+    if not text.isdigit() or int(text) < 1:
+        return None, "from_page doit etre un entier >= 1 (ex. 7)."
+    return int(text), ""
+
+
+def normalize_kind(
+    kind: str,
+    from_file: str,
+    from_page: str,
+    from_figure: str,
+) -> tuple[str, str]:
+    raw = (kind or "").strip().lower()
+    if raw not in KIND_ALIASES:
+        allowed = "original | excerpt | unspecified"
+        return "", f"kind inconnu : {kind!r}. Attendu : {allowed}."
+    resolved = KIND_ALIASES[raw]
+    has_file = bool((from_file or "").strip())
+    has_locators = bool((from_page or "").strip() or (from_figure or "").strip())
+    if resolved == KIND_UNSPECIFIED and has_file:
+        resolved = KIND_EXCERPT
+    if resolved == KIND_ORIGINAL and (has_file or has_locators):
+        return (
+            "",
+            "kind=original n'accepte ni from_file ni from_page ni from_figure.",
+        )
+    if resolved == KIND_EXCERPT and not has_file:
+        return "", "kind=excerpt exige from_file vers un binaire deja sous sources/."
+    if resolved != KIND_EXCERPT and has_locators:
+        return "", "from_page / from_figure seulement avec kind=excerpt."
+    return resolved, ""
+
+
+def provenance_line(
+    kind: str,
+    parent: str = "",
+    page: int | None = None,
+    figure: str = "",
+) -> str:
+    if kind == KIND_EXCERPT:
+        bits = [f"Extrait de {parent}"]
+        if page is not None:
+            bits.append(f"p.{page}")
+        fig = (figure or "").strip()
+        if fig:
+            bits.append(f"fig.{fig}" if FIGURE_NUMBER_RE.match(fig) else fig)
+        return "*" + " ".join(bits) + ".*"
+    if kind == KIND_ORIGINAL:
+        return (
+            "*Source originale (capture chat), pas un extrait d'un binaire "
+            "de sources/.*"
+        )
+    return (
+        "ATTENTION : provenance non renseignee. Originale, ou extrait de quel "
+        "fichier / page / figure ?"
+    )
+
+
+def write_sidecar(dest: Path, payload: dict[str, Any]) -> None:
+    sidecar_path(dest).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def latest_chat_image(
     db: Path, case_dir: Path
 ) -> tuple[dict[str, Any] | None, str]:
@@ -273,17 +408,49 @@ def stage_image(
     data: str = "",
     kilo_db: str = "",
     force: bool = False,
+    kind: str = "",
+    from_file: str = "",
+    from_page: str = "",
+    from_figure: str = "",
 ) -> tuple[dict[str, Any] | None, str, int]:
     dest, error = resolve_dest(dest_name, root)
     if error or dest is None:
         return None, error, 2
 
+    resolved_kind, kind_err = normalize_kind(kind, from_file, from_page, from_figure)
+    if kind_err:
+        return None, kind_err, 2
+
+    parent_rel = ""
+    page_n: int | None = None
+    figure = (from_figure or "").strip()
+    if resolved_kind == KIND_EXCERPT:
+        parent_rel, parent_err = resolve_parent(from_file, root, dest)
+        if parent_err or parent_rel is None:
+            return None, parent_err, 2
+        page_n, page_err = parse_page(from_page)
+        if page_err:
+            return None, page_err, 2
+
     origin = ""
     payload = b""
     mime = ""
     chat_name = ""
+    meta_only = (
+        dest.is_file()
+        and not (data or "").strip()
+        and not (src_path or "").strip()
+        and not force
+    )
 
-    if data.strip():
+    if meta_only:
+        origin = "existing"
+        old = read_sidecar(dest)
+        chat_name = str(old.get("chat_filename") or "")
+        if old.get("via"):
+            origin = str(old["via"])
+        status, code = "skipped", 0
+    elif data.strip():
         try:
             payload, mime = decode_payload(data)
         except (ValueError, OSError) as exc:
@@ -298,6 +465,15 @@ def stage_image(
         payload = source.read_bytes()
         origin = "src_path"
     else:
+        if resolved_kind == KIND_ORIGINAL:
+            return (
+                None,
+                "kind=original refuse sur le collage. Une image du chat n'est "
+                "pas une piece neuve. Relance le meme dest SANS kind. Demande "
+                "ensuite a l'utilisateur. kind=original seulement au tour "
+                "suivant, apres sa reponse, quand le fichier existe deja.",
+                2,
+            )
         db = find_kilo_db(kilo_db)
         if db is None:
             return (
@@ -318,22 +494,50 @@ def stage_image(
     if dest.suffix.lower() not in IMAGE_EXT:
         dest = dest.with_suffix(MIME_EXT.get(mime.lower(), ".png"))
 
-    status, code = write_dest(dest, payload, force)
-    if code != 0:
-        return None, status, code
+    if not meta_only:
+        status, code = write_dest(dest, payload, force)
+        if code != 0:
+            return None, status, code
 
+    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
     rel = dest.relative_to(root).as_posix()
     alt = dest.stem.replace("_", " ").replace("-", " ")
     refs = image_markdown(rel, alt)
+    previous = read_sidecar(dest)
+    if not chat_name:
+        chat_name = str(previous.get("chat_filename") or "")
+    via = origin if origin != "existing" else str(previous.get("via") or origin)
+    staged_at = now_iso() if not meta_only else str(previous.get("staged_at") or now_iso())
+    meta = {
+        "produced_by": f"agent-lab/stage_image.py@{VERSION}",
+        "kind": resolved_kind,
+        "dest": rel,
+        "parent": parent_rel,
+        "page": page_n,
+        "figure": figure,
+        "via": via,
+        "sha256": digest,
+        "bytes": dest.stat().st_size,
+        "staged_at": staged_at,
+        "chat_filename": chat_name,
+    }
+    write_sidecar(dest, meta)
     report = {
         "tool": f"agent-lab/stage_image.py@{VERSION}",
         "status": "skipped" if status == "skipped" else "ok",
         "dest": rel,
         "bytes": dest.stat().st_size,
-        "source": origin,
+        "source": via,
         "chat_filename": chat_name,
+        "kind": resolved_kind,
+        "parent": parent_rel,
+        "page": page_n,
+        "figure": figure,
         "markdown": refs["markdown"],
         "markdown_from_output": refs["markdown_from_output"],
+        "provenance_line": provenance_line(
+            resolved_kind, parent_rel, page_n, figure
+        ),
     }
     return report, "", 0
 
@@ -348,12 +552,21 @@ def render_report(report: dict[str, Any]) -> str:
         f"{label} : {report['dest']} ({report['bytes']} octets, via {report['source']}).",
         f"Reference Markdown (NOTES.md) : {report['markdown']}",
         f"Reference Markdown (output/ ou analysis/) : {report['markdown_from_output']}",
+        f"Provenance : {report.get('provenance_line')}",
         "NOTES.md : premiere ligne. output/*.md ou analysis/*.md : seconde ligne "
         "(../sources/...), sinon le previsualiseur cherche output/sources/.",
-        "Ne pas relire le PNG a la main : c'est une source, pas un extrait.",
+        "Coller aussi la ligne Provenance sous l'image. Ne pas relire le PNG "
+        "a la main : c'est une source, pas un extrait.",
     ]
     if report.get("chat_filename"):
         lines.append(f"Nom cote chat Kilo : {report['chat_filename']}")
+    if report.get("kind") == KIND_UNSPECIFIED:
+        lines.append(
+            "STOP. Demande a l'utilisateur : originale, ou extrait de quel "
+            "fichier de sources/ ? Pas d'autre appel dans ce tour. Au tour "
+            "suivant : meme dest, kind=original ou kind=excerpt "
+            "from_file=sources/<fichier>, sans recoller."
+        )
     return "\n".join(lines)
 
 
@@ -365,6 +578,18 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--data", default="", help="data URL ou base64 (tests / repli)")
     ap.add_argument("--kilo-db", default="", help="chemin kilo.db (sinon auto)")
     ap.add_argument("--force", action="store_true", help="ecraser si le dest existe")
+    ap.add_argument(
+        "--kind",
+        default="",
+        help="original | excerpt | unspecified (defaut : unspecified, ou excerpt si --from-file)",
+    )
+    ap.add_argument(
+        "--from-file",
+        default="",
+        help="parent sous sources/ (obligatoire si excerpt)",
+    )
+    ap.add_argument("--from-page", default="", help="index de feuille du parent (optionnel)")
+    ap.add_argument("--from-figure", default="", help="legende : 2, tableau 3 (optionnel)")
     ap.add_argument("--json-report", default="", help="'-' pour stdout")
     return ap
 
@@ -379,6 +604,10 @@ def main(argv: list[str] | None = None) -> int:
         data=opts.data,
         kilo_db=opts.kilo_db,
         force=opts.force,
+        kind=opts.kind,
+        from_file=opts.from_file,
+        from_page=opts.from_page,
+        from_figure=opts.from_figure,
     )
     if error:
         return fail(code, error)

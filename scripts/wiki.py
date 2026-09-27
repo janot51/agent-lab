@@ -56,8 +56,11 @@ LAYER_NOTE = (
     "PJ non telechargees : ouvrir l'URL pour cherry-pick."
 )
 SEARCH_RENDER_RULE = (
-    "RESTITUE CETTE LISTE TELLE QUELLE dans le chat : chaque titre en lien "
-    "markdown cliquable. Ne filtre pas, ne resume pas a 1-2 pages. "
+    "RESTITUE CETTE LISTE TELLE QUELLE dans le message de chat : chaque titre "
+    "en lien markdown cliquable. Le tool question n'affiche que du texte brut "
+    "(titre et id) : colle la liste dans le chat AVANT de l'appeler. "
+    "Une liste seulement dans question laisse l'utilisateur sans URL. "
+    "Ne filtre pas, ne resume pas a 1-2 pages. "
     "N'appelle pas wiki_get ni wiki_stage tant que l'utilisateur n'a pas "
     "designe une page. S'il demande plus de hits : relancer wiki_search "
     f"avec limit plus haut (max {MAX_HITS})."
@@ -411,6 +414,18 @@ def staged_markdown(meta: dict[str, Any]) -> str:
     return "\n".join(front)
 
 
+def staged_path(root: Path, page_id: str) -> Path | None:
+    """Fichier deja ancre pour cet id, sans appel reseau."""
+    wanted = parse_page_id(page_id)
+    for entry in load_index(root).get("pages", []):
+        if str(entry.get("page_id")) == wanted:
+            rel = entry.get("path") or ""
+            path = (root / rel) if rel else None
+            if path and path.is_file():
+                return path
+    return None
+
+
 def already_staged(root: Path, page_id: str, version: str) -> Path | None:
     data = load_index(root)
     for entry in data.get("pages", []):
@@ -428,6 +443,10 @@ def stage_page(
     client: ConfluenceClient | None = None,
     force: bool = False,
 ) -> tuple[Path, bool]:
+    if not force:
+        existing = staged_path(root, page_id)
+        if existing:
+            return existing, False
     meta = load_page(page_id, client=client)
     existing = already_staged(root, meta["id"], meta.get("version") or "")
     if existing and not force:
@@ -474,13 +493,37 @@ def format_stage(path: Path, created: bool, root: Path | None = None) -> str:
     if created:
         action = "Ancree"
     else:
-        action = "Deja ancree (meme page_id + version)"
+        action = "Deja ancree (meme page_id)"
     return (
         f"{LAYER_NOTE}\n\n"
         f"{action} : {rel}\n"
+        "Lis ce fichier. Ne rappelle pas wiki_get ni wiki_stage. "
+        "Retélécharger : wiki.py stage --force, seulement si l'utilisateur le demande.\n"
         "A coller dans NOTES.md : titre, date, URL, « memoire, pas mesure ». "
         "N'adopte une spec chiffree que si l'utilisateur le dit."
     )
+
+
+def format_staged_hit(path: Path, root: Path) -> str:
+    rel = path.relative_to(root).as_posix()
+    return (
+        f"{LAYER_NOTE}\n\n"
+        f"Deja ancree : {rel}\n"
+        "Lis ce fichier. Ne rappelle pas wiki_get ni wiki_stage."
+    )
+
+
+def get_page_text(
+    page_id: str,
+    root: Path,
+    max_chars: int = 4000,
+    client: ConfluenceClient | None = None,
+) -> str:
+    existing = staged_path(root, page_id)
+    if existing:
+        return format_staged_hit(existing, root)
+    meta = load_page(page_id, client=client)
+    return format_get(meta, max_chars)
 
 
 def cmd_diagnose() -> str:
@@ -522,6 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_get = sub.add_parser("get", help="corps tronque + URL + PJ")
     p_get.add_argument("--page-id", required=True)
     p_get.add_argument("--max-chars", default="4000")
+    p_get.add_argument("--root", default=".")
 
     p_stage = sub.add_parser("stage", help="ecrit extracts/wiki/<espace>/")
     p_stage.add_argument("--page-id", required=True)
@@ -550,8 +594,8 @@ def main(argv: list[str] | None = None) -> int:
                 max_chars = int(args.max_chars)
             except ValueError:
                 max_chars = 4000
-            meta = load_page(args.page_id)
-            print(format_get(meta, max_chars))
+            root = Path(args.root).expanduser().resolve()
+            print(get_page_text(args.page_id, root, max_chars=max_chars))
             return 0
         if args.command == "stage":
             root = Path(args.root).expanduser().resolve()

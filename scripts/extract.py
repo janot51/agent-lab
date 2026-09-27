@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: extract.py  v2.0.0
+agent-lab :: extract.py  v2.0.1
 
 Extraction documentaire globale, idempotente, tracable. Un seul moteur PDF :
 PyMuPDF. Tout format binaire d'une affaire passe par ici, et par ici seulement.
@@ -18,8 +18,9 @@ Principes
      vlm     transcription par un modele de vision. Echec = NOMBRE PLAUSIBLE ET
              FAUX. Jamais dans un livrable sans seconde lecture.
      ocr     couche texte deja presente dans le PDF, produite par un OCR tiers.
-3. IDEMPOTENCE : empreinte SHA-256 de la source + version d'extracteur + options.
-   Une reextraction ne refait rien, et ne repaie jamais un appel VLM.
+3. IDEMPOTENCE : empreinte SHA-256 de la source. Tant que les octets n'ont pas
+   change, une reextraction sans --force ne refait rien, meme si layout ou vlm
+   different. --force sur ce seul fichier casse le cache.
 
 Strategie PDF, verifiee sur fixtures
 ------------------------------------
@@ -69,7 +70,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 EXTRACTOR = "agent-lab/extract.py"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 # Sous ce nombre de caracteres extraits, une page est consideree sans texte natif.
 MIN_CHARS_PER_PAGE = 24
@@ -107,6 +108,30 @@ def setup_logging(verbose: bool) -> None:
 # --------------------------------------------------------------------------- #
 def now_iso() -> str:
     return _dt.datetime.now(_dt.timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def image_sidecar(path: Path) -> dict[str, Any]:
+    """Sidecar pose par stage_image.py : <nom>.png.meta.json a cote de l'image."""
+    meta = path.with_name(path.name + ".meta.json")
+    if not meta.is_file():
+        return {}
+    try:
+        data = json.loads(meta.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def image_excerpt_note(sidecar: dict[str, Any]) -> str:
+    parent = str(sidecar.get("parent") or "?").strip() or "?"
+    bits = [f"extrait de {parent}"]
+    page = sidecar.get("page")
+    if page is not None and page != "":
+        bits.append(f"p.{page}")
+    figure = str(sidecar.get("figure") or "").strip()
+    if figure:
+        bits.append(f"fig.{figure}" if figure.isdigit() else figure)
+    return " ".join(bits)
 
 
 def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
@@ -811,7 +836,29 @@ def inventory_one(path: Path) -> dict[str, Any]:
             with path.open("rb") as fh:
                 entry.update(units=sum(1 for _ in fh), unit_name="lines")
         elif suffix in IMAGE_EXT:
-            entry.update(units=1, unit_name="pages", needs_ocr=True)
+            sidecar = image_sidecar(path)
+            kind = str(sidecar.get("kind") or "unspecified")
+            if kind == "excerpt":
+                entry.update(
+                    units=1,
+                    unit_name="pages",
+                    needs_ocr=False,
+                    note=image_excerpt_note(sidecar),
+                )
+            elif kind == "original":
+                entry.update(
+                    units=1,
+                    unit_name="pages",
+                    needs_ocr=True,
+                    note="source originale (capture)",
+                )
+            else:
+                entry.update(
+                    units=1,
+                    unit_name="pages",
+                    needs_ocr=True,
+                    note="PROVENANCE A COMPLETER",
+                )
         elif suffix in LEGACY_EXT:
             entry["note"] = "format legacy : convertir en .docx/.pptx en amont"
     except Exception as exc:
@@ -829,6 +876,8 @@ def iter_sources(in_dir: Path) -> list[Path]:
         if not path.is_file():
             continue
         if any(part in skip_dirs or part.startswith(".") for part in path.parts):
+            continue
+        if path.name.endswith(".meta.json"):
             continue
         files.append(path)
     return files
@@ -867,19 +916,38 @@ def extract_one(
         log.warning("non pris en charge : %s", rel)
         return res
 
+    if suffix in IMAGE_EXT:
+        sidecar = image_sidecar(path)
+        if sidecar.get("kind") == "excerpt":
+            res.status = "skipped"
+            res.needs_ocr = False
+            res.units, res.unit_name = 1, "pages"
+            res.warnings.append(
+                image_excerpt_note(sidecar) + " : pas un original, preuve = extrait du parent"
+            )
+            log.info("excerpt, pas d'extraction : %s", rel)
+            return res
+
     res.sha256 = sha256_file(path)
     if not opts.force and md_path.is_file() and meta_path.is_file():
         try:
             old = json.loads(meta_path.read_text(encoding="utf-8"))
         except Exception:
             old = {}
-        if old.get("sha256") == res.sha256 and old.get("signature") == signature:
+        if old.get("sha256") == res.sha256:
             res.status = "skipped"
             res.units = old.get(old.get("unit_name", "pages"), 0) or 0
             res.unit_name = old.get("unit_name", "pages")
             res.methods = old.get("methods", {})
             res.needs_ocr = bool(old.get("needs_ocr"))
-            log.info("inchange : %s", rel)
+            if old.get("signature") == signature:
+                log.info("inchange : %s", rel)
+            else:
+                res.warnings.append(
+                    "extrait conserve : options differentes de la passe enregistree. "
+                    "force=true sur ce seul fichier pour reextraire."
+                )
+                log.info("options differentes, extrait conserve : %s", rel)
             return res
 
     try:

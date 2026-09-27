@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -142,11 +143,38 @@ def test_different_hash_refused_without_force(tmp_path: Path, sources: Path):
     root = _case(tmp_path, sources)
     dest = root / "extracts" / "rapport_multipage.pdf.p1.png"
     dest.write_bytes(b"not-a-png")
-    _, err, code = rp.render_pages(root, "rapport_multipage.pdf", "1")
-    assert code == 5
+    report, err, code = rp.render_pages(root, "rapport_multipage.pdf", "1")
+    assert code == 0 and err == ""
+    assert report["pages"][0]["status"] == "skipped"
     assert dest.read_bytes() == b"not-a-png"
     report, _, code = rp.render_pages(root, "rapport_multipage.pdf", "1", force=True)
     assert code == 0 and report["pages"][0]["status"] == "ok"
+    assert dest.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_other_dpi_keeps_existing_png(tmp_path: Path, sources: Path):
+    root = _case(tmp_path, sources)
+    _, _, code = rp.render_pages(root, "rapport_multipage.pdf", "1")
+    assert code == 0
+    dest = root / "extracts" / "rapport_multipage.pdf.p1.png"
+    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+    second, _, code = rp.render_pages(root, "rapport_multipage.pdf", "1", dpi=150)
+    assert code == 0 and second["pages"][0]["status"] == "skipped"
+    assert hashlib.sha256(dest.read_bytes()).hexdigest() == digest
+    assert "dpi different" in " ".join(second["warnings"])
+
+
+def test_newer_pdf_is_rerendered(tmp_path: Path, sources: Path):
+    root = _case(tmp_path, sources)
+    _, _, code = rp.render_pages(root, "rapport_multipage.pdf", "1")
+    assert code == 0
+    dest = root / "extracts" / "rapport_multipage.pdf.p1.png"
+    dest.write_bytes(b"not-a-png")
+    pdf = root / "sources" / "rapport_multipage.pdf"
+    later = dest.stat().st_mtime + 10
+    os.utime(pdf, (later, later))
+    second, _, code = rp.render_pages(root, "rapport_multipage.pdf", "1")
+    assert code == 0 and second["pages"][0]["status"] == "ok"
     assert dest.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
 

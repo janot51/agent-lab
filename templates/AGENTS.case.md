@@ -5,7 +5,8 @@ des livrables. L'outillage est global et vit hors d'ici.
 
 ## Layout
 - `sources/` documents d'origine, jamais modifiés
-- `sources/images/` captures et schémas collés dans le chat
+- `sources/images/` captures et schémas collés dans le chat (sidecar
+  `<nom>.png.meta.json` : `original` ou `excerpt` d'un binaire de `sources/`)
 - `extracts/` Markdown produit par `doc_extract` uniquement, seule base de citation
 - `output/` brouillons Markdown de livrable et binaires DOCX / XLSX / PDF
 - `analysis/` scripts de calcul numérique uniquement
@@ -13,12 +14,21 @@ des livrables. L'outillage est global et vit hors d'ici.
 
 ## Outillage
 Lecture et écriture de tout format binaire : tools MCP `agent-lab-doc`.
-`doc_inventory` → `doc_extract` → lire `extracts/` → `doc_write_docx` / `_xlsx` / `_pdf`.
-Image collée dans le chat → `doc_stage_image` vers `sources/images/`
-(jamais bash / `Copy-Item`).
-Page PDF nommée, pour vision → `doc_render_pages` (`pages` = index de feuille,
-ou `figure` = légende à localiser ; jamais copier un numéro de figure dans
-`pages`). Lien dans `NOTES.md`. Ne pas réécrire `extracts/*.pdf.md`.
+`doc_inventory` → lire `extracts/` s'il miroir déjà la source, sinon `doc_extract` → `doc_write_docx` / `_xlsx` / `_pdf`.
+Une autre passe d'extraction (`layout`, `vlm`) exige `force=true` sur ce seul fichier.
+Image collée dans le chat → `doc_stage_image` vers `sources/images/`.
+Une image du chat n'est pas une pièce neuve : sans PDF nommé, appel sans
+`kind`, puis question. `kind=excerpt` + `from_file` si le PDF est nommé.
+`kind=original` seulement au tour suivant, après la réponse.
+Jamais bash / `Copy-Item`.
+Page PDF nommée, pour obtenir un PNG → `doc_render_pages` (`pages` = index de
+feuille, ou `figure` = légende à localiser ; jamais copier un numéro de figure
+dans `pages`). Lien dans `NOTES.md`. Ne pas réécrire `extracts/*.pdf.md`.
+Décrire l'image (pièce jointe, `sources/images/`, `extracts/*.png`) : skill
+`vision`. Gemma ou Qwen décrit. DeepSeek appelle `doc_describe_image(file=…)`
+seulement : le prompt est figé, pas de question, pas de noms de blocs.
+Interdit : `task` agent `vision`. Image du chat : `doc_stage_image` d'abord.
+Repli : `/vision` dans ce chat, image `@`.
 Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
 `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
 Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images. Pas de `.doc` / `.ppt`.

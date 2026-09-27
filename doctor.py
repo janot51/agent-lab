@@ -269,14 +269,14 @@ def check_skills_and_agents(doc: Doctor) -> None:
     skills = sorted(p.parent.name for p in (HOME / "skills").glob("*/SKILL.md"))
     doc.add(
         "Skills",
-        len(skills) >= 4,
+        len(skills) >= 6 and "vision" in skills,
         ", ".join(skills) or "aucune",
         fix="git pull, depot incomplet",
     )
     agents = sorted(p.stem for p in (HOME / "agents").glob("*.md"))
     doc.add(
         "Agents",
-        len(agents) >= 4,
+        len(agents) >= 5 and "vision" in agents,
         ", ".join(agents) or "aucun",
         fix="git pull, depot incomplet",
     )

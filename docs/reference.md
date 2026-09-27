@@ -11,17 +11,18 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | Tool | Arguments | Fait |
 |---|---|---|
 | `case_init` | `case_name?` | Crée `sources/ sources/images/ extracts/ output/ analysis/`, pose `AGENTS.md` et `NOTES.md` s'ils manquent. Ne déplace rien. Signale les binaires égarés à la racine |
-| `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. N'extrait pas |
-| `doc_extract` | `subdir?`, `file?` (`sources/a.pdf` ou nom seul dans `subdir`), `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20` | Miroir Markdown + `.meta.json`. Idempotent. `force` ne répare pas un chemin faux |
-| `doc_stage_image` | `dest` (`sources/images/nom.png` ou nom seul), `src_path?`, `force?` | Pose dans `sources/images/` la dernière image collée dans le chat Kilo (`kilo.db`). Un nom seul ou `sources/nom.png` y atterrit. Rend `markdown` (`sources/images/…` pour `NOTES.md`) et `markdown_from_output` (`../sources/images/…` pour `output/`). `src_path` seulement si le fichier est déjà sur disque. Pas de base64 |
-| `doc_render_pages` | `file` (`sources/a.pdf` ou nom seul), `pages?` (index de feuille PDF : `4` ou `3-5,8`) **ou** `figure?` (légende : `2`, `Fig. 2`, `tableau 3`), `dpi?` (200), `force?` | Rasterise vers `extracts/<pdf>.pN.png`. `pages` n'est **pas** un numéro de figure : « figure 2 » → `figure='2'`. Pas `all`, pas un PDF entier. N'écrit pas `extracts/*.pdf.md`. `markdown` pour `NOTES.md`, `markdown_from_output` (`../extracts/…`) pour `output/` |
+| `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. État `A EXTRAIRE`, `DEJA EXTRAIT` ou `PERIME` (sha256 source ≠ meta). N'extrait pas |
+| `doc_extract` | `subdir?`, `file?` (`sources/a.pdf` ou nom seul dans `subdir`), `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20` | Miroir Markdown + `.meta.json`. Si le `.md` existe, le lire, sauf inventaire `PERIME` : `force=true` sur ce seul fichier. Sans `force`, des octets inchangés ne sont pas réécrits, même si `layout` ou `vlm` changent. `force` ne répare pas un chemin faux |
+| `doc_stage_image` | `dest` (`sources/images/nom.png` ou nom seul), `kind?` (`original` \| `excerpt`), `from_file?`, `from_page?`, `from_figure?`, `src_path?`, `force?` | Pose dans `sources/images/` la dernière image collée dans le chat Kilo (`kilo.db`) et écrit `<nom>.png.meta.json`. `kind=excerpt` exige `from_file` vers un binaire déjà sous `sources/`. Sans `kind`, sidecar `unspecified` (le PNG est quand même écrit). Un second appel `dest`+`kind` met à jour le sidecar sans relire `kilo.db`. Rend `markdown` (`sources/images/…` pour `NOTES.md`), `markdown_from_output` (`../sources/images/…` pour `output/`) et `provenance_line`. `src_path` seulement si le fichier est déjà sur disque. Pas de base64 |
+| `doc_render_pages` | `file` (`sources/a.pdf` ou nom seul), `pages?` (index de feuille PDF : `4` ou `3-5,8`) **ou** `figure?` (légende : `2`, `Fig. 2`, `tableau 3`), `dpi?` (200), `force?` | Rasterise vers `extracts/<pdf>.pN.png`. Un PNG déjà là, PDF pas plus récent, est réutilisé : pas de second appel, `dpi` ne l'écrase pas. `force` seulement si l'utilisateur demande de remplacer. `pages` n'est **pas** un numéro de figure : « figure 2 » → `figure='2'`. Pas `all`, pas un PDF entier. N'écrit pas `extracts/*.pdf.md`. `markdown` pour `NOTES.md`, `markdown_from_output` (`../extracts/…`) pour `output/` |
 | `doc_write_docx` | `out_path`, `markdown?` (texte validé) ou `markdown_path?` sous `output/` | Word. Un brouillon dans `extracts/` est refusé |
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
+| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. `612` là où la page porte `0,612` est `ABSENT`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER` et `WIKI` n'échouent pas le code. N'écrit pas |
 | `wiki_search` | `query`, `space?` (allowlist, défaut `ATHENA-XIFU`), `limit?` (défaut 8, max 25) | Hits **sans corps** : titre en lien markdown `[titre](url)`, date, auteur, noms de PJ. Restituer la liste entière. Lecture seule |
-| `wiki_get` | `page_id` (id ou URL), `max_chars?` (4000) | Corps tronqué + en-tête `produced_by`. Contexte, pas mesure |
-| `wiki_stage` | `page_id` | `extracts/wiki/<espace>/<id>_<slug>.md` + journal `_index.json` |
+| `wiki_get` | `page_id` (id ou URL), `max_chars?` (4000) | Corps tronqué si la page n'est pas ancrée. Si `extracts/wiki/` l'a déjà, chemin local, sans appel Confluence |
+| `wiki_stage` | `page_id` | `extracts/wiki/<espace>/<id>_<slug>.md` + journal `_index.json`. Déjà ancrée : chemin local, sans retélécharger |
 
 Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` ni `wiki_create` : les noms stables sont
 ceux du tableau.
@@ -34,12 +35,13 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 |---|---|---|
 | `/intake` | `plan` | Normaliser + inventorier, **sans** extraire |
 | `/ingest` | `ingest` | Extraire `sources/` → `extracts/` |
-| `/qa` | `qa` | Contrôle factuel, `$ARGUMENTS` = texte à vérifier |
+| `/qa` | `qa` | Contrôle factuel. `$ARGUMENTS` = chemin `output/*.md` ou `NOTES.md` (texte collé : la grille seule, sans contrôle mécanique) |
 | `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
 | `/lint` | `plan` | `case_lint`, verdict non adouci |
-| `/stage-image` | `plan` | Dernière image du chat → `sources/images/`, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier |
-| `/render-pages` | `plan` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2 |
-| `/wiki` | `plan` | Chercher dans Confluence ATHENA-XIFU. Liste complète, titres en liens markdown. `wiki_get` / `wiki_stage` seulement après ton choix |
+| `/stage-image` | `plan` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
+| `/render-pages` | `plan` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2. La description vient ensuite (`task` agent `vision`, ou `/vision`) |
+| `/wiki` | `plan` | Chercher dans Confluence ATHENA-XIFU. Liste complète dans le message de chat, titres en liens markdown. Le widget `question` ne porte pas les URL. `wiki_get` / `wiki_stage` seulement après ton choix |
+| `/vision` | `vision` | Décrire l'image **déjà jointe à ce chat** (`@`) ou le PNG cité dans `$ARGUMENTS`. Agent `mode: all`, pas de `subtask`. Le modèle est `MODEL_VISION` (Gemma Albert si l'ID est `albert/gemma-4-31b-it`). `--apply` **écrase** une ancienne commande `/vision` qui n'avait que `model` |
 
 ## Skills
 
@@ -50,6 +52,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF » |
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |
 | `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
+| `vision` | « décris cette image », « analyse le schéma », capture / figure / screenshot, « vision », DeepSeek sans vision. Corps : `doc_describe_image(file=chemin)`, prompt figé. `task` agent `vision` est refusé. Repli : `/vision` dans le même chat |
 
 Le routeur ne lit que le `description` du frontmatter tant que la skill n'est
 pas chargée. Ne pas l'adoucir.
@@ -61,10 +64,11 @@ pas chargée. Ne pas l'adoucir.
 | `AGENT_LAB_HOME` | Racine de la toolbox | installeur (setx), MCP `environment`, scripts de repli |
 | `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo` (`.env` ok) **et** `extract.py` VLM (processus seulement) |
 | `LAB_LLM_API_KEY` | Clé | idem |
-| `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées | `extract.py` seulement |
+| `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées (tier VLM) | `extract.py` seulement |
 | `MODEL_FLASH` | ID Flash (ingest, deliver) | `detect_kilo` → cuit dans `kilo.jsonc` |
 | `MODEL_QWEN` | ID Qwen sans thinking | idem |
 | `MODEL_QWEN_THINK` | ID Qwen avec thinking | idem |
+| `MODEL_VISION` | ID multimodal de l'agent `vision` et de `doc_describe_image` | `detect_kilo` → `agent.vision.model`. ID nu : préfixe `sidonie/`, appel HTTP vers `LAB_GATEWAY_URL`. ID `albert/gemma-4-31b-it` : pas de second préfixe, et l'appel HTTP part vers le provider `albert` de `kilo.jsonc` |
 | `CONFLUENCE_USER` / `CONFLUENCE_TOKEN` | Compte personnel, lecture seule | `wiki.py` (env puis `.env`) |
 | `CONFLUENCE_BASE_URL` | Défaut `https://confluence.cnes.fr` | `wiki.py` |
 | `CONFLUENCE_SPACES` | Allowlist, défaut `ATHENA-XIFU` | `wiki.py` refuse tout autre espace |
@@ -122,6 +126,7 @@ $py $AGENT_LAB_HOME/scripts/extract.py --inventory-only --in sources --json-repo
 $py $AGENT_LAB_HOME/scripts/extract.py --file sources/a.pdf --in sources --out extracts --root . --force
 $py $AGENT_LAB_HOME/scripts/extract.py --layout on --vlm auto --vlm-verify --vlm-max-pages 20
 $py $AGENT_LAB_HOME/scripts/stage_image.py --dest sources/images/schema.png --root .
+$py $AGENT_LAB_HOME/scripts/stage_image.py --dest schema.png --kind excerpt --from-file sources/spec.pdf --from-page 7 --from-figure 2 --root .
 $py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --pages 4 --root .
 $py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --figure 2 --root .
 $py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx
@@ -147,14 +152,15 @@ $py $AGENT_LAB_HOME/config/detect_kilo.py --apply
 
 `case_lint.py` : `0` propre, `1` violation, `2` usage, `3` pas une affaire.
 
-`stage_image.py` : `0` ok (ou déjà présent, même empreinte), `2` dest invalide,
-`3` aucune image dans le chat de l'affaire, `4` `kilo.db` introuvable, `5` dest
-existe avec un autre contenu, `6` hors `sources/` ou trop lourd.
+`stage_image.py` : `0` ok (ou déjà présent, même empreinte), `2` dest invalide
+ou provenance (`kind=excerpt` sans `from_file`), `3` aucune image dans le chat
+de l'affaire, `4` `kilo.db` introuvable, `5` dest existe avec un autre contenu,
+`6` hors `sources/` ou trop lourd.
 
-`render_pages.py` : `0` ok (ou déjà présent, même empreinte), `2` usage (`pages`
+`render_pages.py` : `0` ok (ou PNG déjà présent, non réécrit), `2` usage (`pages`
 et `figure` manquants, `all`/`*`, légende introuvable ou ambiguë, pas un PDF,
 hors `sources/`), `3` fichier absent, `4`
-dépendance, `5` PNG existant avec un autre contenu, `6` pages hors bornes.
+dépendance, `6` pages hors bornes. Un PNG existant, PDF pas plus récent, est réutilisé.
 
 `doctor.py` : `0` opérationnel (notes possibles), `1` au moins un contrôle critique.
 
@@ -169,7 +175,9 @@ dépendance, `5` PNG existant avec un autre contenu, `6` pages hors bornes.
 | `HORS_COULOIR` | violation | code hors `analysis/` |
 | `TOOLBOX_LOCALE` | violation | `.venv`, `requirements.txt`, `pyproject.toml`… |
 | `ANALYSE_OK` | info | script numérique légitime |
-| `PROVENANCE` | warning | extrait sans `produced_by` |
+| `PROVENANCE` | warning | extrait sans `produced_by`, ou image sous `sources/` sans sidecar / `kind=unspecified` / excerpt orphelin |
+| `PERIME` | warning | sha256 de `sources/` différent de celui du `.meta.json`. Les extraits `wiki/` ne sont pas comparés |
+| `LIEN` | warning | dans `output/` ou `analysis/`, un `](sources/` ou `](extracts/` sans `../` |
 | `RANGEMENT` | warning | binaire à la racine |
 | `STRUCTURE` | warning | `sources/` / `extracts/` / `output/` manquant |
 | `CONTEXTE` | warning | `AGENTS.md` ou `NOTES.md` manquant |

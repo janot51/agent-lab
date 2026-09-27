@@ -20,6 +20,7 @@ from wiki import (  # noqa: E402
     parse_page_id,
     search_pages,
     stage_page,
+    get_page_text,
 )
 
 
@@ -63,12 +64,14 @@ class FakeClient:
         self.page = page or fake_page()
         self.pages = pages or [self.page]
         self.calls: list[str] = []
+        self.page_reads = 0
 
     def search_all(self, cql, limit=8, max_results=8, expand=""):
         self.calls.append(cql)
         return list(self.pages)
 
     def get_page(self, page_id, expand=""):
+        self.page_reads += 1
         if str(self.page["id"]) != str(page_id):
             raise WikiError(5, "introuvable")
         return dict(self.page)
@@ -90,6 +93,7 @@ def test_search_format_has_url_and_attachments_no_body():
     assert "Helium 4 K" not in text
     assert "PAS une preuve" in text
     assert "TELLE QUELLE" in text
+    assert "tool question" in text
     assert "wiki_get ni wiki_stage" in text
 
 
@@ -126,6 +130,11 @@ def test_stage_writes_markdown_and_index(tmp_path: Path):
     again, created_again = stage_page("42", tmp_path, client=client)
     assert created_again is False
     assert again == path
+    assert client.page_reads == 1
+    text = get_page_text("42", tmp_path, client=client)
+    assert client.page_reads == 1
+    assert "Deja ancree" in text
+    assert "Ne rappelle pas" in text
 
 
 def test_stage_rejects_page_outside_allowlist(tmp_path: Path):

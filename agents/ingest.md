@@ -13,6 +13,14 @@ permission:
     "sources/**/*.ppt*": deny
     "sources/**/*.od*": deny
     "*": allow
+    "**/*.png": deny
+    "**/*.jpg": deny
+    "**/*.jpeg": deny
+    "**/*.webp": deny
+    "**/*.gif": deny
+    "**/*.tif": deny
+    "**/*.tiff": deny
+    "**/*.bmp": deny
   edit:
     "extracts/**/*.md": allow
     "extracts/**/*.json": allow
@@ -30,11 +38,16 @@ ce n'est pas une limitation à contourner. Tu passes son chemin à `doc_extract`
 qui le lit pour toi et écrit dans `extracts/`. Puis tu lis les `.md` produits,
 par tranches, avec des offsets.
 
-Procédure : un seul `doc_extract` sur `sources/` (sans `file`, sans `force`),
-puis lecture par tranches, puis 3 à 8 lignes par document — nature du
-document, grandeurs clés avec unités SI et ancre de page, tableaux utiles,
-manques constatés. Si tu cibles un fichier : `file="sources/nom.ext"` ou le
-nom seul. Un extrait déjà présent se lit, il ne se relance pas.
+Procédure : regarde d'abord `extracts/`. Un `.md` accompagné de son
+`.meta.json` se lit, il ne se relance pas. Si l'inventaire dit PERIME, les
+octets ont changé : ne lis pas cet extrait, `doc_extract(file=…, force=true)`
+sur ce seul fichier. Un seul `doc_extract` ensuite,
+sans `file` seulement s'il reste des sources sans miroir, sans `force`,
+`layout` et `vlm` laissés par défaut. Si tu cibles un fichier manquant :
+`file="sources/nom.ext"` ou le nom seul. Une autre passe (`layout`, `vlm`)
+exige `force=true` sur ce seul fichier. Ensuite lecture par tranches, puis
+3 à 8 lignes par document — nature du document, grandeurs clés avec unités
+SI et ancre de page, tableaux utiles, manques constatés.
 
 Tu signales sans jamais deviner : les fichiers `NEEDS_OCR`, toute page
 `method:vlm`, toute valeur listée en `vlm_disputed:`. Ces dernières sont non

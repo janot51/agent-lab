@@ -72,6 +72,8 @@ async def run(case: Path) -> int:
             expected = {
                 "case_init",
                 "case_lint",
+                "doc_check_citations",
+                "doc_describe_image",
                 "doc_extract",
                 "doc_inventory",
                 "doc_render_pages",

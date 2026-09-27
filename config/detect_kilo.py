@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: detect_kilo.py  v2.0.0
+agent-lab :: detect_kilo.py  v2.0.1
 
 Ni un modele ni une reponse de chat ne peuvent deviner la forme exacte de TA
 configuration Kilo Code. Ce script ne devine pas : il lit ta machine, construit
@@ -18,7 +18,8 @@ Ce qu'il fait, dans l'ordre
   5. valide le PATCH (ce que nous ecrivons) contre config/kilo.schema.json ;
   6. avec --apply, sauvegarde puis fusionne. Les cles Kilo plus recentes que
      le schema fige (indexing, flags experimental, etc.) sont conservees :
-     elles ne bloquent pas l'ecriture.
+     elles ne bloquent pas l'ecriture. Une commande perso sans `template`
+     (raccourci /vision avec seulement `model`) recoit un stub `$ARGUMENTS`.
 
 Usage
 -----
@@ -45,7 +46,7 @@ from pathlib import Path
 from typing import Any
 
 HOME = Path(__file__).resolve().parent.parent
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 SCHEMA = HOME / "config" / "kilo.schema.json"
 BASE = HOME / "config" / "kilo.base.jsonc"
 AGENTS_DIR = HOME / "agents"
@@ -276,7 +277,30 @@ def substitutions() -> dict[str, str]:
         "{{MODEL_QWEN_THINK}}": env_value(
             "MODEL_QWEN_THINK", "A-RENSEIGNER-qwen-thinking"
         ),
+        # Agent `vision`. ID nu → prefixe sidonie/ dans le frontmatter.
+        # ID deja qualifie (albert/gemma-4-31b-it) → voir render_agents.
+        "{{MODEL_VISION}}": env_value("MODEL_VISION", "A-RENSEIGNER-vision"),
     }
+
+
+def render_agents(agents: dict[str, Any], subs: dict[str, str]) -> dict[str, Any]:
+    """Substitue les Model IDs des agents.
+
+    Le frontmatter porte `sidonie/{{MODEL_*}}`, comme les autres agents.
+    Exception : si `MODEL_VISION` contient deja un provider
+    (`albert/gemma-4-31b-it`), ne pas laisser le prefixe `sidonie/`.
+    `sidonie/albert/…` ne resout ni chez Sidonie ni chez Albert. Le catalogue
+    Albert n'est pas recopié ici : `deep_merge` conserve le provider deja
+    declare par l'utilisateur.
+    """
+    rendered = json.dumps(agents, ensure_ascii=False)
+    vision_id = subs.get("{{MODEL_VISION}}", "")
+    if "/" in vision_id:
+        rendered = rendered.replace("sidonie/{{MODEL_VISION}}", vision_id)
+    for key, value in subs.items():
+        rendered = rendered.replace(key, value)
+    rendered = rendered.replace("openai-compatible/", "sidonie/")
+    return json.loads(rendered)
 
 
 def build_config() -> tuple[dict[str, Any], list[str]]:
@@ -288,13 +312,7 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
 
     agents = build_agents()
     if agents:
-        # Les agents referencent un provider : on prefixe le modele avec
-        # 'sidonie' pour qu'il resolve, et on substitue les alias de Model ID.
-        rendered = json.dumps(agents, ensure_ascii=False)
-        for key, value in subs.items():
-            rendered = rendered.replace(key, value)
-        rendered = rendered.replace("openai-compatible/", "sidonie/")
-        config["agent"] = json.loads(rendered)
+        config["agent"] = render_agents(agents, subs)
 
     todo = [
         key.strip("{}")
@@ -417,6 +435,30 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def repair_user_commands(merged: dict[str, Any], patch: dict[str, Any]) -> list[str]:
+    """Kilo accepte un raccourci de modele comme commande (`raccourci: {model}`)
+    sans `template`. Le schema officiel l'exige : sans reparation, --apply
+    refuse d'ecrire alors que le patch agent-lab est valide. On ne touche pas
+    aux commandes du patch (elles ont deja un template). `/vision` est dans
+    le patch : elle ecrase l'ancienne commande `{model}` seul."""
+    notes: list[str] = []
+    commands = merged.get("command")
+    ours = patch.get("command") if isinstance(patch.get("command"), dict) else {}
+    if not isinstance(commands, dict):
+        return notes
+    for name, spec in commands.items():
+        if name in ours or not isinstance(spec, dict):
+            continue
+        if str(spec.get("template") or "").strip():
+            continue
+        spec["template"] = "$ARGUMENTS"
+        notes.append(
+            f"command/{name} : template manquant, stub $ARGUMENTS "
+            "(commande perso conservee)"
+        )
+    return notes
+
+
 def target_root(report: dict[str, Any], dialect: str) -> Path:
     for entry in report["roots"]:
         if dialect == "v7" and entry["label"].startswith("v7"):
@@ -439,6 +481,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         return 1
 
     merged = deep_merge(existing or {}, config)
+    repaired = repair_user_commands(merged, config)
     # Le patch a deja ete valide en amont. Ici on refuse seulement une vraie
     # casse de forme dans l'union, pas les cles que Kilo a ajoutees depuis
     # le schema fige du depot.
@@ -459,6 +502,10 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     kept = sorted(set(existing or {}) - set(config))
     if kept:
         print(f"tes reglages conserves : {', '.join(kept)}")
+    if repaired:
+        print("commandes perso incompletes, stub ajoute :")
+        for note in repaired:
+            print(f"  - {note}")
     newer = [item for item in tolerated if "Kilo plus recent" in item]
     if newer:
         print("cles Kilo plus recentes conservees (hors schema fige) :")

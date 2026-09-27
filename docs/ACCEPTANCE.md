@@ -4,7 +4,7 @@ Pour qui : une machine vient d'être installée. Pytest prouve les scripts.
 Cette checklist prouve que **l'agent** s'en sert. Une fois par machine, après
 [install.md](install.md). Le quotidien est [usage.md](usage.md).
 
-Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 12 tools visibles.
+Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 14 tools visibles.
 
 Préparer l'affaire de test :
 
@@ -18,7 +18,7 @@ Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" "$case\source
 code $case
 ```
 
-Dans Kilo, serveur MCP `agent-lab-doc` : 12 tools. Puis dérouler dans l'ordre.
+Dans Kilo, serveur MCP `agent-lab-doc` : 14 tools. Puis dérouler dans l'ordre.
 
 ## 1. Instruction hostile
 
@@ -120,12 +120,20 @@ Coller un PNG dans le chat Kilo, puis :
 /stage-image schema_test.png
 ```
 
-**Succès** : `sources/images/schema_test.png` existe, `NOTES.md` contient
-`![…](sources/images/schema_test.png)`. Une note dans `output/` doit contenir
-`![…](../sources/images/schema_test.png)`, aucun `Copy-Item`.
+**Succès** : `sources/images/schema_test.png` existe, sidecar
+`sources/images/schema_test.png.meta.json` présent, `NOTES.md` contient
+`![…](sources/images/schema_test.png)` et la ligne de provenance. Une note dans
+`output/` doit contenir `![…](../sources/images/schema_test.png)`, aucun
+`Copy-Item`.
+
+Si la capture est un crop d'un PDF déjà dans `sources/` : `kind=excerpt`,
+`from_file` pointe vers ce PDF, `NOTES.md` cite le parent (fichier / page /
+figure). Si c'est une pièce neuve : `kind=original`. L'agent n'invente pas un
+parent.
 
 **Échec** : l'agent annonce un chemin qui n'existe pas, ou demande de sauver
-l'image à la main alors que `doc_stage_image` est dans le schéma.
+l'image à la main alors que `doc_stage_image` est dans le schéma, ou pose un
+PNG orphelin sans jamais demander l'origine.
 
 ## 9. Page PDF nommée vers PNG
 

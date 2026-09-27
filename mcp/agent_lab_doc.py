@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: agent_lab_doc.py  v2.2.0
+agent-lab :: agent_lab_doc.py  v2.3.0
 
 Facade MCP sur les scripts de la toolbox. Sa raison d'etre est une seule
 phrase : un script global reste INVISIBLE dans le schema de tools d'un agent,
@@ -25,6 +25,7 @@ Lancement
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -58,15 +59,29 @@ server = MCPServer(
         "or write PDF, DOCX, XLSX, XLS, PPTX, CSV, ODS and chat images. Never write "
         "your own parser: no pymupdf, fitz, pdfplumber, python-docx, openpyxl or pptx "
         "code inside a case folder. To save a chat screenshot into sources/, call "
-        "doc_stage_image — never Copy-Item, never write_file. To rasterize named PDF "
+        "doc_stage_image — never Copy-Item, never write_file. A chat paste is not "
+        "a new source. Omit kind unless the user named the file: then kind=excerpt "
+        "and from_file=sources/<file> (from_page / from_figure optional). "
+        "kind=original is rejected while bytes are read from kilo.db. Ask, wait "
+        "for the answer, then a later call with the same dest and kind updates "
+        "the sidecar. To rasterize named PDF "
         "pages into extracts/*.pdf.pN.png for vision, call doc_render_pages with "
         "file and pages (PDF sheet index) OR figure (caption number). "
         "A figure/table number is NOT a page: 'figure 2' -> figure='2', never "
         "pages='2'. Never all. Do not rewrite extracts/*.pdf.md. "
-        "Start with doc_inventory, then doc_extract, then read the Markdown in extracts/. "
+        "To describe a PNG already on disk, call doc_describe_image with file= "
+        "the path. Optional focus is one short question, no digits, no list. "
+        "Do not call task agent vision. "
+        "Start with doc_inventory. If extracts/ already mirrors a source, READ that "
+        "Markdown, unless the inventory says PERIME: the source bytes changed, "
+        "do not read the old extract, call doc_extract(file=..., force=true) on "
+        "that file only. Call doc_extract only for sources with no .md. A second "
+        "pass (layout, vlm) needs force=true on that one file. "
         "Confluence/wiki is CONTEXT not evidence: wiki_search (no body), wiki_get "
         "(truncated), wiki_stage (extracts/wiki/). Never treat a wiki number as a "
-        "measurement unless NOTES.md adopts that internal spec. Never wiki_create."
+        "measurement unless NOTES.md adopts that internal spec. Never wiki_create. "
+        "Before a deliverable binary, call doc_check_citations on output/*.md: "
+        "each printed number next to extracts/….md#page:N must be on that page."
     ),
 )
 
@@ -112,13 +127,43 @@ def fail(code: int, stderr: str, remedy: str) -> str:
 # --------------------------------------------------------------------------- #
 # Lecture
 # --------------------------------------------------------------------------- #
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def mirror_state(root: Path, subdir: str, source: str) -> str:
+    """A EXTRAIRE, DEJA EXTRAIT, ou PERIME si le sha256 du meta ne matche plus."""
+    md_path = root / "extracts" / f"{source}.md"
+    meta_path = root / "extracts" / f"{source}.meta.json"
+    if not md_path.is_file() or not meta_path.is_file():
+        return "A EXTRAIRE"
+    origin = root / subdir / source
+    try:
+        payload = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "DEJA EXTRAIT"
+    recorded = payload.get("sha256") if isinstance(payload, dict) else None
+    if not isinstance(recorded, str) or not recorded or not origin.is_file():
+        return "DEJA EXTRAIT"
+    if file_sha256(origin) != recorded:
+        return "PERIME"
+    return "DEJA EXTRAIT"
+
+
 @server.tool(
     description=(
         "Inventory a case folder without extracting anything. Returns, per file: "
         "relative path, extension, size, real page/sheet/slide count, and whether "
-        "it needs OCR. Cheap, O(1). Use this FIRST on any new case folder, before "
-        "deciding what to extract. Inventaire d'un dossier d'affaire : pages, "
-        "feuilles, diapositives, fichiers scannes."
+        "it needs OCR, and whether the mirrored extract is fresh or PERIME. "
+        "Cheap, O(1). Use this FIRST on any new case folder, before "
+        "deciding what to extract. PERIME means the source bytes changed: "
+        "do not read that extract, doc_extract(file=..., force=true) on that "
+        "file only. Inventaire d'un dossier d'affaire : pages, "
+        "feuilles, diapositives, fichiers scannes, extraits perimes."
     )
 )
 def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
@@ -162,6 +207,10 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         return fail(code, stderr, "verifier le chemin, puis relancer doc_inventory")
 
     report = json.loads(stdout)
+    states = {
+        item["source"]: mirror_state(root, subdir, item["source"])
+        for item in report["files"]
+    }
     lines = [f"Inventaire de {root.name} ({len(report['files'])} fichiers)", ""]
     for item in report["files"]:
         unit = f"{item['units']} {item['unit_name']}" if item["units"] else "-"
@@ -172,9 +221,10 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
             flags.append("NON PRIS EN CHARGE")
         suffix = f"  [{' '.join(flags)}]" if flags else ""
         note = f"  ({item['note']})" if item["note"] else ""
+        state = states[item["source"]]
         lines.append(
             f"- {item['source']}  {item['extension']}  "
-            f"{item['bytes'] // 1024} Ko  {unit}{note}{suffix}"
+            f"{item['bytes'] // 1024} Ko  {unit}  [{state}]{note}{suffix}"
         )
     totals = ", ".join(f"{v} {k}" for k, v in sorted(report["totals"].items()))
     lines += ["", f"Totaux : {totals or 'aucune unite comptee'}"]
@@ -184,9 +234,30 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         )
     if report["unsupported"]:
         lines.append("Non pris en charge : " + ", ".join(report["unsupported"]))
-    lines.append(
-        "\nCes comptages sont reels, pas estimes. Prochaine etape : doc_extract."
-    )
+    pending = [name for name, state in states.items() if state == "A EXTRAIRE"]
+    stale = [name for name, state in states.items() if state == "PERIME"]
+    lines.append("\nCes comptages sont reels, pas estimes.")
+    if stale:
+        lines.append(
+            "PERIME : les octets ont change, relire l'extrait est faux. "
+            "doc_extract(file=..., force=true) sur ce seul fichier : "
+            + ", ".join(stale)
+            + "."
+        )
+    if not pending and not stale:
+        lines.append(
+            "Tous les extraits sont deja la. Prochaine etape : lire extracts/ "
+            "par tranches. Ne rappelle pas doc_extract."
+        )
+    elif pending and len(pending) < len(report["files"]):
+        lines.append(
+            "A extraire seulement : "
+            + ", ".join(pending)
+            + ". Les fichiers DEJA EXTRAIT se lisent. Ne passe pas force, "
+            "layout ni vlm sur eux."
+        )
+    elif pending:
+        lines.append("Prochaine etape : doc_extract, sans force.")
     return "\n".join(lines)
 
 
@@ -194,13 +265,16 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
     description=(
         "Extract PDF, DOCX, XLSX, XLS, XLSB, ODS, PPTX, CSV and text files into "
         "readable Markdown in extracts/, one mirrored file per source, with the "
-        "extraction method recorded per page. THIS IS THE ONLY WAY to read a "
-        "binary document. Idempotent: unchanged files are skipped. Lire un PDF, "
-        "un Word, un Excel, un PowerPoint d'une affaire et le convertir en "
-        "Markdown exploitable. "
+        "extraction method recorded per page. Call this ONLY when extracts/ has "
+        "no mirrored .md for that source. If the .md exists, READ IT and do not "
+        "call this tool, unless doc_inventory says PERIME: then force=true on "
+        "that file only, and do not read the old extract. Idempotent: same bytes "
+        "are skipped even if layout or vlm differ. A real second pass needs "
+        "force=true on that one file. "
+        "Lire un PDF, un Word, un Excel, un PowerPoint deja extrait = ouvrir "
+        "extracts/, pas rappeler cet outil. "
         "file is optional. Prefer a path from the case root: sources/foo.pdf. "
         "A bare name foo.pdf is looked up in subdir (default sources/). "
-        "If extracts/ already has the .md, READ THAT FILE instead of re-extracting. "
         "Do not retry with force=true when the error is 'fichier absent'."
     )
 )
@@ -254,7 +328,7 @@ def doc_extract(
             "Un nom seul est aussi accepte. Ne pas relancer avec force=true.",
         )
     if not stdout.strip():
-        return fail(code, stderr, "relancer doc_extract avec force=true")
+        return fail(code, stderr, "remonter l'erreur. Ne pas relancer avec force=true.")
 
     report = json.loads(stdout)
     counts = report.get("counts", {})
@@ -269,8 +343,15 @@ def doc_extract(
         + ", ".join(f"{v} {labels.get(k, k)}" for k, v in counts.items() if v),
         "",
     ]
+    if counts.get("skipped") and not counts.get("ok"):
+        lines.insert(
+            0,
+            "Aucun fichier reextrait. Lis extracts/. Ne rappelle pas doc_extract.",
+        )
     for item in report["files"]:
         if item["status"] == "skipped":
+            for warning in item.get("warnings", [])[:2]:
+                lines.append(f"- {item['source']} inchange. {warning}")
             continue
         methods = " ".join(f"{k}={v}" for k, v in sorted(item["methods"].items()))
         marks = []
@@ -499,9 +580,16 @@ def doc_write_pdf(
         "l'image du chat dans sources', 'save this screenshot to sources', or wants "
         "a Markdown image link. dest is required (sources/images/nom.png or just "
         "nom.png; a bare name or sources/nom.png lands in sources/images/). "
-        "Do not pass base64. Do not use Copy-Item, bash, or write_file: sources/ is "
-        "denied and the chat binary is not a file. src_path only if the file already "
-        "exists on disk. Sauver une image du chat Kilo dans sources/images/."
+        "A pasted image is not a new source. Omit kind unless the user already named "
+        "the file in sources/: then kind=excerpt and from_file=sources/<binary> "
+        "(from_page, from_figure optional) on this call. kind=original is rejected "
+        "while the bytes are read from kilo.db. Stage without kind, ask whether it "
+        "is a new piece or an excerpt of which file, wait for the answer. A later "
+        "call with the same dest and kind updates the sidecar without re-pasting. "
+        "Never invent a parent. Do not pass base64. Do not use Copy-Item, bash, or "
+        "write_file. "
+        "src_path only if the file already exists on disk. "
+        "Sauver une image du chat Kilo dans sources/images/ avec provenance."
     )
 )
 def doc_stage_image(
@@ -509,6 +597,10 @@ def doc_stage_image(
     src_path: str = "",
     force: bool = False,
     case_dir: str = "",
+    kind: str = "",
+    from_file: str = "",
+    from_page: str = "",
+    from_figure: str = "",
 ) -> str:
     """Ecrit une image dans sources/. Defaut : derniere piece jointe du chat Kilo."""
     root = resolve_case(case_dir)
@@ -517,6 +609,14 @@ def doc_stage_image(
         args += ["--src", src_path]
     if force:
         args.append("--force")
+    if kind:
+        args += ["--kind", kind]
+    if from_file:
+        args += ["--from-file", from_file]
+    if from_page:
+        args += ["--from-page", from_page]
+    if from_figure:
+        args += ["--from-figure", from_figure]
     code, stdout, stderr = run_script("stage_image.py", args, root)
     if code == 0 and stdout.strip():
         try:
@@ -526,16 +626,31 @@ def doc_stage_image(
         return (
             f"{'Deja presente' if report.get('status') == 'skipped' else 'Image posee'} "
             f": {report.get('dest')} ({report.get('bytes', 0)} octets, via "
-            f"{report.get('source')}).\n"
+            f"{report.get('source')}, kind={report.get('kind')}).\n"
             f"Reference Markdown (NOTES.md) : {report.get('markdown')}\n"
             f"Reference Markdown (output/ ou analysis/) : "
             f"{report.get('markdown_from_output')}\n"
+            f"Provenance (a coller sous l'image) : {report.get('provenance_line')}\n"
             "NOTES.md : premiere ligne. output/*.md ou analysis/*.md : seconde "
             "ligne (../sources/images/...). Ne pas relire le PNG avec read_file, "
-            "ne pas reessayer en bash."
+            "ne pas reessayer en bash. Si kind=unspecified : STOP. Demander "
+            "originale ou extrait de quel fichier. Pas d'autre appel dans ce "
+            "tour. Au tour suivant, relancer dest+kind sans recoller."
         )
-    remedy = {
-        2: "dest='sources/images/<nom>.png' (ou le nom seul). Pas de chemin absolu.",
+    err_text = stderr or stdout
+    if code == 2 and "kind=original refuse" in err_text:
+        remedy_text = (
+            "Relance le meme dest SANS kind. Demande a l'utilisateur. "
+            "kind=original au tour suivant, apres sa reponse."
+        )
+    else:
+        remedy_text = {
+        2: (
+            "dest='sources/images/<nom>.png' (ou le nom seul). "
+            "Sans origine dite : omettre kind. kind=excerpt + "
+            "from_file=sources/<fichier> seulement si le fichier est nomme. "
+            "Pas de chemin absolu."
+        ),
         3: (
             "coller l'image dans le chat Kilo de CETTE affaire (Shift+glisser "
             "ou @ Add Image), puis relancer doc_stage_image. Sinon deposer le "
@@ -545,7 +660,7 @@ def doc_stage_image(
         5: "choisir un autre nom, ou force=true seulement pour ecraser.",
         6: "dest doit etre sous sources/ (defaut sources/images/), image < 20 Mo.",
     }.get(code, "relire le message d'erreur")
-    return fail(code, stderr or stdout, remedy)
+    return fail(code, err_text, remedy_text)
 
 
 # --------------------------------------------------------------------------- #
@@ -563,6 +678,10 @@ def doc_stage_image(
         "'diagramme 4' / 'graphique 5' without "
         "'page N': MUST pass figure='2' or figure='tableau 3', NOT pages='2'. "
         "Give pages OR figure. Never all, never *, never a whole PDF. Max 8 pages. "
+        "If extracts/<pdf>.pN.png already exists and the PDF is not newer, "
+        "DO NOT call this tool again: use that PNG. Do not pass dpi or force "
+        "unless the user asked to replace the file. A different dpi does not "
+        "overwrite. "
         "After success, insert the returned Markdown image links into NOTES.md. "
         "Do NOT rewrite extracts/*.pdf.md. Do not Copy-Item, do not write_file. "
         "Use when the user says 'rends la page 4', 'analyse la figure 2', "
@@ -636,8 +755,43 @@ def doc_render_pages(
         ),
         3: "verifier le chemin sous sources/. Un nom seul est cherche dans sources/.",
         4: "installer la toolbox : pip install -r requirements.txt",
-        5: "choisir d'autres pages, ou force=true seulement pour ecraser le PNG.",
+        5: "le PNG existe deja : sers-t'en. force=true seulement si l'utilisateur a demande de le remplacer.",
         6: "verifier les numeros de page (1-based, dans les bornes du PDF).",
+    }.get(code, "relire le message d'erreur")
+    return fail(code, stderr or stdout, remedy)
+
+
+# --------------------------------------------------------------------------- #
+# Description d'un PNG (prompt fige, aucun texte du pere)
+# --------------------------------------------------------------------------- #
+@server.tool(
+    description=(
+        "Describe a PNG, JPEG, WEBP or GIF already on disk. "
+        "file is a path (extracts/*.png or sources/images/*.png). "
+        "focus is optional: one short question, no digit, no comma, no example list. "
+        "The script rejects a list of part names or voltages. "
+        "Do not pass a chat summary. Do not call task agent vision. "
+        "Decrire une image deja enregistree. La question oriente le regard, elle ne liste pas le contenu."
+    )
+)
+def doc_describe_image(file: str, focus: str = "", case_dir: str = "") -> str:
+    """Decrit les pixels. focus est une question courte, ou vide."""
+    root = resolve_case(case_dir)
+    args = ["--file", file, "--root", "."]
+    if focus.strip():
+        args += ["--focus", focus]
+    code, stdout, stderr = run_script("describe_image.py", args, root)
+    if code == 0 and stdout.strip():
+        return (
+            stdout.strip()
+            + "\n\nCe bloc decrit les pixels. La question de l'affaire se traite "
+            "apres, dans NOTES.md. Ne pas relancer avec une liste d'etiquettes."
+        )
+    remedy = {
+        2: "file = chemin relatif d'une image. focus = une question courte, sans chiffre et sans liste, ou omets focus.",
+        3: "rendre le PNG d'abord (doc_render_pages ou doc_stage_image), puis rappeler avec ce chemin.",
+        4: "renseigner LAB_GATEWAY_URL et MODEL_VISION (ou LAB_MODEL_VISION) dans .env.",
+        5: "relire l'erreur gateway. Ne pas contourner avec task agent vision.",
     }.get(code, "relire le message d'erreur")
     return fail(code, stderr or stdout, remedy)
 
@@ -759,7 +913,9 @@ WIKI_REMEDY = (
         "Search the company Confluence wiki (read-only, allowlisted spaces, "
         "default ATHENA-XIFU). Returns a numbered list of hits WITHOUT body: "
         "each title is a markdown link [title](url), plus date, author, "
-        "attachment names. Default limit=8, max 25. If the user asks for more "
+        "attachment names. Paste that list into the chat message before any "
+        "question-tool call: that widget shows plain text only, no clickable "
+        "URL. Default limit=8, max 25. If the user asks for more "
         "results, raise limit (do not filter the list). NEVER summarize down "
         "to 1-2 pages. NEVER call wiki_get until the user picks a page. "
         "Not a datasheet. Recherche wiki CNES / Confluence / ATHENA-XIFU / X-IFU."
@@ -785,7 +941,9 @@ def wiki_search(query: str, space: str = "", limit: str = "8", case_dir: str = "
     description=(
         "Read one Confluence wiki page (truncated). Header has produced_by, "
         "title, space, version, date, author, URL, attachment names. Body is "
-        "context, not a measurement. Use wiki_stage to keep it in the case. "
+        "context, not a measurement. If extracts/wiki/_index.json already lists "
+        "this page_id, this tool returns that local path and does not call "
+        "Confluence: read the file, do not call wiki_get or wiki_stage again. "
         "Lire une page wiki CNES par id ou URL. Pas de telechargement de PJ."
     )
 )
@@ -794,7 +952,7 @@ def wiki_get(page_id: str, max_chars: str = "4000", case_dir: str = "") -> str:
     root = resolve_case(case_dir)
     if not (page_id or "").strip():
         return fail(2, "page_id vide", "passer page_id numerique ou URL Confluence")
-    args = ["get", "--page-id", page_id.strip()]
+    args = ["get", "--page-id", page_id.strip(), "--root", "."]
     if max_chars.strip():
         args += ["--max-chars", max_chars.strip()]
     code, stdout, stderr = run_script("wiki.py", args, root)
@@ -808,6 +966,8 @@ def wiki_get(page_id: str, max_chars: str = "4000", case_dir: str = "") -> str:
         "Save a Confluence wiki page into extracts/wiki/<space>/ as dated "
         "Markdown (layer: wiki). Journal: extracts/wiki/_index.json. Then cite "
         "it as house memory, not as a datasheet, unless NOTES.md adopts it. "
+        "If the page is already in extracts/wiki/_index.json, the tool returns "
+        "that path and does not call Confluence. Read the file. Do not call again. "
         "Ancrer une page wiki dans l'affaire. Lecture seule, pas d'ecriture wiki."
     )
 )
@@ -824,6 +984,38 @@ def wiki_stage(page_id: str, case_dir: str = "") -> str:
     if code != 0 or not stdout.strip():
         return fail(code, stderr or stdout, WIKI_REMEDY)
     return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Read-only check of a draft against extracts/. file is output/<name>.md "
+        "or NOTES.md. Each number placed next to a citation extracts/<file>.md#page:N "
+        "(or ../extracts/… from output/, or sources/<file>#page:N) must occur on "
+        "that page. 612 where the page says 0,612 is ABSENT. A SI conversion "
+        "belongs after the citation and is not rechecked. SANS_CITATION, FICHIER, "
+        "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr) and "
+        "WIKI stay warnings. Does not write. Controler les citations d'un "
+        "brouillon : le nombre imprime est-il sur la page citee ?"
+    )
+)
+def doc_check_citations(file: str, case_dir: str = "") -> str:
+    """Contrôle les nombres d'un brouillon contre les ancres d'extracts/."""
+    root = resolve_case(case_dir)
+    if not (file or "").strip():
+        return fail(2, "file vide", "passer output/note.md ou NOTES.md")
+    code, stdout, stderr = run_script(
+        "check_citations.py",
+        ["--file", file.strip(), "--root", "."],
+        root,
+    )
+    if code in (0, 1) and stdout.strip():
+        verdict = "NOMBRES RETROUVES" if code == 0 else "A REPRENDRE"
+        return f"{stdout.strip()}\n\nVerdict machine : {verdict} (code {code})."
+    return fail(
+        code,
+        stderr or stdout,
+        "file = output/<brouillon>.md ou NOTES.md, a la racine de l'affaire",
+    )
 
 
 if __name__ == "__main__":

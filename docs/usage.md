@@ -7,6 +7,9 @@ relis, tu doutes, tu tranches.
 Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**.
 
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 14 tools.
+Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
+
 ---
 
 ## 1. Méthode
@@ -18,8 +21,8 @@ Un dossier client, jetable. Dedans :
 | Dossier / fichier | Rôle |
 |---|---|
 | `sources/` | Originaux. Jamais modifiés. |
-| `sources/images/` | Captures et schémas, une fois rangés. |
-| `extracts/` | Miroir Markdown des originaux. **Seule base de citation** pour un chiffre. |
+| `sources/images/` | Captures et schémas rangés (`/stage-image`) + sidecar `.meta.json` (original ou extrait). |
+| `extracts/` | Miroir Markdown des originaux (`.md` + `.meta.json`). **Seule base de citation** pour un chiffre. PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits. |
 | `extracts/wiki/` | Pages Confluence ancrées. Mémoire de la maison, pas une mesure. |
 | `output/` | Brouillons Markdown de livrable, puis Word / Excel / PDF. |
 | `analysis/` | Calcul numérique seulement. |
@@ -140,6 +143,10 @@ sources/fournisseur/spec.pdf
   → extracts/fournisseur/spec.pdf.md
 ```
 
+Un `.md` déjà là, avec son `.meta.json`, se lit : on ne relance pas l’extraction.
+Si l’inventaire marque l’extrait **PÉRIMÉ** (octets de la source modifiés), ne
+lis pas cet extrait : `doc_extract(file=…, force=true)` sur ce seul fichier.
+
 **Arrêt.** Tu parcours les extraits. Tu relis l’original dans Sumatra / Excel
 pour les chiffres qui entreront dans un PV.
 
@@ -163,6 +170,11 @@ Dépannage, image collée dans **ce** chat :
 
 > Range l’image du chat dans `sources/images/schema_banc.png`
 
+Précise si c’est une **originale** ou un **extrait** d’un PDF déjà dans
+`sources/`. Sans ça, le premier collage ne prend pas `kind=original` : l’agent
+demande, puis complète au tour suivant. Si le tool dit qu’il n’y a pas d’image :
+recoller dans **ce** chat.
+
 Équivalent : `/stage-image schema_banc.png`
 
 ### Voir une page ou une figure
@@ -170,10 +182,22 @@ Dépannage, image collée dans **ce** chat :
 > Rends la page 4 de `sources/spec.pdf`
 > Analyse la figure 2 de `sources/spec.pdf`
 
-Tu dois voir un PNG à côté de l’extrait, pas une réécriture de l’extrait.
-Plafond : quelques pages nommées, jamais `all`.
+Tu dois voir un PNG à côté de l’extrait (`extracts/spec.pdf.pN.png`), pas une
+réécriture de l’extrait. « Figure 2 » n’est pas la page 2 : le tool localise la
+légende. Plafond : quelques pages nommées, jamais `all`. Le PNG n’est pas encore
+une description.
 
 Équivalent : `/render-pages sources/spec.pdf 4`
+
+### Décrire une image
+
+Colle l’image dans le chat, ou ouvre `/vision` avec le fichier `@`.
+
+Tu dois voir un bloc structuré : sujet, éléments, liaisons, texte lu, tableaux /
+axes, zone, doutes (ligne sans objet : « aucune »). Image du chat : `doc_stage_image`
+d’abord. Repli : `/vision` dans **ce** chat avec l’image `@`.
+
+Équivalent : `/vision`
 
 ### Wiki (Confluence)
 
@@ -185,13 +209,25 @@ ne filtres pas. Tu ouvres la PJ toi-même. Tu n’ancres une page dans
 
 Équivalent : `/wiki qualification photodiode`
 
+### Relire un brouillon
+
+> Relis `output/note.md` avec le contrôle des citations.
+
+Tu dois voir le rapport `doc_check_citations`, puis `LIVRABLE RECEVABLE` ou
+`LIVRABLE À REPRENDRE`. `FICHIER`, `PAGE`, `ABSENT`, `SANS_CITATION` ne
+s’adoucissent pas. `qa` n’écrit pas. Tu signes.
+
+Équivalent : `/qa output/note.md`
+
 ### Livrer
 
 1. « Rédige le PV en Markdown dans `output/`. »
-2. **Tu relis.**
+2. **Tu relis** (`/qa` si ce n’est pas déjà fait).
 3. « C’est bon, sors le Word / l’Excel / le PDF. »
 
-Le Markdown reste la source. Le binaire se régénère.
+Le Markdown reste la source. Le binaire se régénère. `doc_check_citations` en
+**À REPRENDRE** arrête le binaire. Dans `output/*.md` et `analysis/*.md`, les
+images s’écrivent `../sources/…` ou `../extracts/…`.
 
 Équivalent : `/deliver`
 

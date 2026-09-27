@@ -65,7 +65,8 @@
   // `mode: subagent` reste coincée sur « Starting / Delegating work » (l'invite
   // de permission du fils n'est jamais affichée). ingest/deliver/qa sont en
   // `mode: all` : /ingest tourne dans la session, plan peut encore déléguer
-  // via `task`.
+  // via `task`. /vision est l'agent `vision` (mode all), pas un raccourci
+  // `{model}` seul : une ancienne commande perso du meme nom est ecrasee.
   "command": {
     "intake": {
       "description": "Normaliser une nouvelle affaire et l'inventorier",
@@ -75,17 +76,17 @@
     "ingest": {
       "description": "Extraire toutes les sources vers extracts/",
       "agent": "ingest",
-      "template": "Utilise la skill doc-read. Appelle doc_extract sur sources/, puis rends un depouillement de 3 a 8 lignes par document : nature, grandeurs cles avec unites SI et ancre de page, tableaux utiles, manques. Signale tout NEEDS_OCR, method:vlm et vlm_disputed comme non fiable."
+      "template": "Utilise la skill doc-read. Si extracts/ a deja le .md et le .meta.json d'une source, LIS ce Markdown et n'appelle pas doc_extract. Exception : l'inventaire dit PERIME, les octets ont change, relire est faux, doc_extract(file=..., force=true) sur ce seul fichier. Appelle doc_extract seulement pour les sources sans miroir, sans force, layout et vlm par defaut. Une autre passe exige force=true sur ce seul fichier. Puis rends un depouillement de 3 a 8 lignes par document : nature, grandeurs cles avec unites SI et ancre de page, tableaux utiles, manques. Signale tout NEEDS_OCR, method:vlm et vlm_disputed comme non fiable."
     },
     "qa": {
       "description": "Controler un livrable contre les extraits",
       "agent": "qa",
-      "template": "Utilise la skill lab-qa. Controle le texte ci-dessous contre les extraits de preuve (extracts/ miroir de sources/) et NOTES.md. extracts/wiki/ est de la memoire, pas une mesure. Valeurs retrouvables a la page citee, unites SI coherentes, conditions de mesure comparables, valeurs method:vlm ou vlm_disputed marquees a confirmer, chiffres wiki a confirmer sauf spec adoptee dans NOTES.md, contradictions instruites, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
+      "template": "Utilise la skill lab-qa. Si $ARGUMENTS est un chemin output/*.md ou NOTES.md, lis ce fichier et appelle doc_check_citations(file=ce chemin) avant tout jugement. Si c'est du texte colle, dis que le controle mecanique exige un fichier sous output/ et controle quand meme le fond. Ne pas adoucir le rapport : FICHIER, PAGE, ABSENT et SANS_CITATION imposent LIVRABLE A REPRENDRE. Un ABSENT n'est pas excuse par un facteur 1000. A_CONFIRMER et WIKI restent a confirmer meme si le nombre est sur la page. Puis la grille : unites SI, conditions de mesure, contradictions, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
     },
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
       "agent": "deliver",
-      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown dans output/ (jamais extracts/), montre-le moi, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Aucune valeur sans source et page.\n\n$ARGUMENTS"
+      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown dans output/ (jamais extracts/). Chaque nombre imprime est suivi de [extracts/….md#page:N] (depuis output/ : ../extracts/….md#page:N). Appelle doc_check_citations(file=ce .md). Si le verdict machine est A REPRENDRE, montre le rapport et arrete-toi. Sinon montre le Markdown, attends ma validation, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Le script ne signe pas a ma place.\n\n$ARGUMENTS"
     },
     "lint": {
       "description": "Verifier qu'aucun parser n'a pollue l'affaire",
@@ -95,17 +96,22 @@
     "stage-image": {
       "description": "Enregistrer l'image du chat Kilo dans sources/images/",
       "agent": "plan",
-      "template": "L'utilisateur veut sauver l'image du chat dans sources/images/. Appelle UNIQUEMENT doc_stage_image. Si $ARGUMENTS est un nom de fichier, dest=$ARGUMENTS (le tool pose dans sources/images/) ; sinon demande un nom court en snake_case puis appelle le tool. Interdit : bash, Copy-Item, write_file, inventer un chemin, annoncer un succes sans le retour du tool. Apres succes : coller markdown (sources/images/…) dans NOTES.md ; coller markdown_from_output (../sources/images/…) dans output/*.md ou analysis/*.md.\n\n$ARGUMENTS"
+      "template": "L'utilisateur veut sauver l'image du chat dans sources/images/. Appelle UNIQUEMENT doc_stage_image. Si $ARGUMENTS est un nom de fichier, dest=$ARGUMENTS (le tool pose dans sources/images/) ; sinon demande un nom court en snake_case puis appelle le tool. Une image collee n'est pas une piece neuve. Si l'utilisateur a nomme le PDF / la figure d'origine : kind=excerpt from_file=sources/<fichier> (from_page / from_figure optionnels). Sinon appelle SANS kind : le tool refuse kind=original tant qu'il lit kilo.db. Colle le Markdown, DEMANDE, attends la reponse. Au tour suivant seulement : meme dest, kind=original ou kind=excerpt, sans recoller. Interdit : inventer un parent, bash, Copy-Item, write_file. Apres succes : coller markdown (sources/images/…) dans NOTES.md ; coller markdown_from_output (../sources/images/…) dans output/*.md ou analysis/*.md ; coller provenance_line sous l'image.\n\n$ARGUMENTS"
     },
     "render-pages": {
       "description": "Rasteriser une page PDF ou une figure vers PNG dans extracts/",
       "agent": "plan",
-      "template": "L'utilisateur veut une page PDF ou une figure en PNG pour la vision. Appelle UNIQUEMENT doc_render_pages. file est obligatoire. Deux cas, a ne pas confondre : (1) PAGE PDF citee (page 4, p.12, pages 3-5) → pages='4' (index de feuille, 1-based). (2) FIGURE / TABLEAU / SCHEMA / DIAGRAMME / GRAPHIQUE sans numero de page (figure 2, fig. 2, tableau 3, schema 1, diagramme 4, graphique 5) → figure='2' ou figure='tableau 3' ou figure='diagramme 4' ou figure='graphique 5'. Interdit : copier le numero de figure dans pages ; 'figure 2' n'est PAS pages='2'. Si ni page ni figure : STOP et demande. Pas all, pas *, pas un PDF entier. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Joindre le PNG au chat via @ Add Image pour la vision.\n\n$ARGUMENTS"
+      "template": "L'utilisateur veut une page PDF ou une figure en PNG pour la vision. Si extracts/<pdf>.pN.png existe deja et que le PDF n'est pas plus recent, sers-t'en et n'appelle pas doc_render_pages. Ne passe pas dpi ni force, sauf s'il demande de remplacer le fichier. Sinon appelle UNIQUEMENT doc_render_pages. file est obligatoire. Deux cas, a ne pas confondre : (1) PAGE PDF citee (page 4, p.12, pages 3-5) → pages='4' (index de feuille, 1-based). (2) FIGURE / TABLEAU / SCHEMA / DIAGRAMME / GRAPHIQUE sans numero de page (figure 2, fig. 2, tableau 3, schema 1, diagramme 4, graphique 5) → figure='2' ou figure='tableau 3' ou figure='diagramme 4' ou figure='graphique 5'. Interdit : copier le numero de figure dans pages ; 'figure 2' n'est PAS pages='2'. Si ni page ni figure : STOP et demande. Pas all, pas *, pas un PDF entier. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Pour decrire le PNG : doc_describe_image(file=chemin du PNG, focus=une question courte sans chiffre et sans liste). Si le tool refuse focus, relancer sans. Interdit : task agent vision, liste de noms, tensions, resume du chat. Ne pas inventer le contenu.\n\n$ARGUMENTS"
     },
     "wiki": {
       "description": "Chercher dans le wiki Confluence ATHENA-XIFU (memoire, pas preuve)",
       "agent": "plan",
-      "template": "Utilise la skill wiki. Confluence = contexte / procedure, pas une datasheet. Appelle wiki_search(query=$ARGUMENTS). Restitue TOUS les hits dans le chat, chaque titre en lien markdown [titre](url) cliquable. Ne filtre pas a 1-2 pages. Si l'utilisateur demande plus de resultats : relancer avec limit plus haut (max 25), pas un resume. N'appelle wiki_get ni wiki_stage tant qu'il n'a pas designe une page. PJ non telechargees : cherry-pick manuel sur le lien. Un chiffre wiki est a confirmer sauf spec interne adoptee dans NOTES.md. Interdit : ecrire sur le wiki, sortir de l'allowlist, traiter le wiki comme method:native.\n\n$ARGUMENTS"
+      "template": "Utilise la skill wiki. Confluence = contexte / procedure, pas une datasheet. Appelle wiki_search(query=$ARGUMENTS). Restitue TOUS les hits dans le message de chat, chaque titre en lien markdown [titre](url) cliquable, AVANT tout appel au tool question. Ce widget n'affiche que du texte brut (titre et id) : une liste seulement dedans laisse l'utilisateur sans URL. Ne filtre pas a 1-2 pages. Si l'utilisateur demande plus de resultats : relancer avec limit plus haut (max 25), pas un resume. N'appelle wiki_get ni wiki_stage tant qu'il n'a pas designe une page. PJ non telechargees : cherry-pick manuel sur le lien. Un chiffre wiki est a confirmer sauf spec interne adoptee dans NOTES.md. Interdit : ecrire sur le wiki, sortir de l'allowlist, traiter le wiki comme method:native.\n\n$ARGUMENTS"
+    },
+    "vision": {
+      "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",
+      "agent": "vision",
+      "template": "Tu lis les pixels de l'image jointe à ce message, ou du PNG cité ci-dessous (sources/images/ ou extracts/*.png). Tu écris en français, pour quelqu'un qui ne voit pas l'image : tout ce qui est écrit ou dessiné, aucun commentaire.\nLes quatre lignes suivantes disent où regarder. Elles ne sont pas le plan de ta réponse. Une figure peut en mélanger plusieurs.\n- Schéma ou synoptique : chaque bloc, sa forme, son libellé, le texte dedans ; chaque flèche, son origine, sa destination, son libellé, son sens.\n- Graphique : le type de tracé, les titres d'axes, les unités écrites, chaque courbe ou série, la légende.\n- Tableau : les en-têtes, puis chaque cellule lisible avec sa ligne et sa colonne.\n- Capture : les zones et le texte lisible.\nRecopie chaque libellé tel qu'il est écrit, abréviation comprise. Une forme ou un trait se décrit sans nom si aucun nom n'est écrit. N'invente aucun nom, aucun chiffre, aucune unité, aucune légende absents de la figure. Un mot qui n'est pas sur l'image est absent, même s'il est dans le texte qui suit. Texte illisible : [illisible]. Tu ne le devines pas.\nRends exactement ces lignes, dans cet ordre. Une ligne sans objet sur la figure se termine par « aucune ».\n- Sujet :\n- Éléments :\n- Liaisons :\n- Texte lu :\n- Tableaux / axes :\n- Zone : une position (haut, bas, gauche, droite) où un texte est illisible, ou « aucune »\n- Doutes :\nSi tu ne vois aucun pixel, dis-le en une phrase et arrête-toi. Ne pose aucun fichier. Ne délègue pas.\n\n$ARGUMENTS"
     }
   },
 
@@ -128,7 +134,17 @@
       "sources/**/*.pptx": "deny",
       "sources/**/*.odt": "deny",
       "sources/**/*.ods": "deny",
-      "*": "allow"
+      // Derniere regle qui matche : les refus d'images sont APRES `*`.
+      // `vision` n'a pas ces refus : son `*` rouvre la lecture des pixels.
+      "*": "allow",
+      "**/*.png": "deny",
+      "**/*.jpg": "deny",
+      "**/*.jpeg": "deny",
+      "**/*.webp": "deny",
+      "**/*.gif": "deny",
+      "**/*.tif": "deny",
+      "**/*.tiff": "deny",
+      "**/*.bmp": "deny"
     },
     "edit": {
       "**/*.py": "ask",
@@ -137,12 +153,13 @@
       "*": "allow"
     },
     "bash": {
-      "*extract.py*": "allow",
-      "*write_office.py*": "allow",
-      "*case_lint.py*": "allow",
-      "*stage_image.py*": "allow",
-      "*render_pages.py*": "allow",
-      "*wiki.py*": "allow",
+      "*agent-lab*extract.py*": "allow",
+      "*agent-lab*write_office.py*": "allow",
+      "*agent-lab*case_lint.py*": "allow",
+      "*agent-lab*check_citations.py*": "allow",
+      "*agent-lab*stage_image.py*": "allow",
+      "*agent-lab*render_pages.py*": "allow",
+      "*agent-lab*wiki.py*": "allow",
       "python analysis/*": "allow",
       "python -c*": "deny",
       "python -c *": "deny",
@@ -160,6 +177,7 @@
       "ingest": "allow",
       "deliver": "allow",
       "qa": "allow",
+      "vision": "deny",
       "*": "ask"
     }
   }

@@ -31,14 +31,20 @@ versionnée **adoptée par écrit dans NOTES.md**.
    maximum 25. Si l'utilisateur demande plus de résultats : relancer avec
    `limit="20"` (pas 8). `space=` seulement s'il est dans l'allowlist.
 
-   **Restitue la liste TELLE QUELLE** dans le chat, liens markdown inclus.
+   **Restitue la liste TELLE QUELLE** dans le message de chat, liens markdown
+   inclus. Le tool `question` n'affiche que du texte brut : titre et id, pas
+   d'URL cliquable. Colle donc la liste dans le chat **avant** cet appel.
+   Une liste seulement dans `question` laisse l'utilisateur sans lien.
    Ne filtre pas à 1–2 pages. N'appelle **pas** `wiki_get` ni `wiki_stage`
    tant que l'utilisateur n'a pas désigné une page.
-2. **`wiki_get(page_id="...")`** — seulement après un choix. Corps
-   **tronqué**, URL en lien markdown.
-3. **`wiki_stage(page_id="...")`** — seulement après un choix. Écrit
-   `extracts/wiki/<espace>/<id>_….md` et le journal `_index.json`. Sans
-   stage, l'info meurt à la compaction. Après succès : une ligne dans
+2. **`wiki_get(page_id="...")`** — seulement après un choix, et seulement si
+   la page n'est pas déjà sous `extracts/wiki/`. Sinon tu lis ce fichier.
+   Tu ne rappelles pas l'outil.
+3. **`wiki_stage(page_id="...")`** — seulement après un choix, une fois.
+   Écrit `extracts/wiki/<espace>/<id>_….md` et le journal `_index.json`.
+   Si l'index a déjà cette page, le tool renvoie le chemin sans rappeler
+   Confluence : tu lis le fichier, tu ne rappelles pas `wiki_stage`.
+   Sans stage, l'info meurt à la compaction. Après succès : une ligne dans
    `NOTES.md` (titre, date, URL, « mémoire, pas mesure »). N'adopte une
    spec chiffrée que si l'utilisateur le dit.
 4. **Repli CLI**, uniquement si le MCP est hors service :
@@ -58,7 +64,8 @@ l'exporte dans `sources/` puis `/ingest`.
 - Citer un fait wiki **seulement** vu en live (sans `wiki_stage`) dans un livrable
 - Envoyer le contenu wiki hors du gateway d'entreprise
 - Résumer une search à 1–2 pages « les plus utiles »
-- Omettre les liens markdown `[titre](url)` dans le chat
+- Omettre les liens markdown `[titre](url)` dans le message de chat
+- Mettre la liste de hits seulement dans le tool `question`
 
 ## Échec
 

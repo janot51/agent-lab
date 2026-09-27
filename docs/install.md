@@ -57,10 +57,18 @@ LAB_LLM_API_KEY=...
 MODEL_FLASH=<id DeepSeek Flash, tool-calling, sans thinking>
 MODEL_QWEN=<id Qwen, vision et Q&A, thinking éteint>
 MODEL_QWEN_THINK=<id Qwen DISTINCT, thinking allumé>
+# Sidonie : ID nu (souvent le même que MODEL_QWEN)
+# MODEL_VISION=<id Qwen vision>
+# Albert : ID déjà qualifié, le provider albert déjà présent est conservé
+# MODEL_VISION=albert/gemma-4-31b-it
+MODEL_VISION=
 ```
 
 `MODEL_QWEN_THINK` n'est pas un drapeau Kilo. Sur vLLM / SGLang, `enable_thinking`
 se règle dans le template de chat. Demande à l'administrateur **deux Model IDs**.
+`MODEL_VISION` est l'agent qui décrit les images. Un ID Albert déjà préfixé
+(`albert/gemma-4-31b-it`) ne reçoit pas un second préfixe `sidonie/`. Détail :
+[.env.example](../.env.example).
 
 ### Qui lit `.env` ?
 
@@ -107,7 +115,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `agent-lab-doc` → 12 tools
+1. Panneau Kilo → MCP `agent-lab-doc` → 14 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

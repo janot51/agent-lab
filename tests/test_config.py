@@ -51,6 +51,18 @@ def test_private_gateway_model_ids_are_accepted():
     assert blocking == [] and tolerated == []
 
 
+IMAGE_READ_DENY = (
+    "**/*.png",
+    "**/*.jpg",
+    "**/*.jpeg",
+    "**/*.webp",
+    "**/*.gif",
+    "**/*.tif",
+    "**/*.tiff",
+    "**/*.bmp",
+)
+
+
 def test_lock_zero_is_present(built: dict):
     """Verrou n.0 : l'agent ne doit pas recevoir de flux binaire illisible, car
     c'est ce bruit qui declenche « je vais coder un parser »."""
@@ -58,6 +70,10 @@ def test_lock_zero_is_present(built: dict):
     for extension in ("pdf", "docx", "xlsx", "pptx", "xls", "doc"):
         assert read[f"sources/**/*.{extension}"] == "deny"
     assert read["*"] == "allow", "l'agent doit garder la lecture du reste"
+    keys = list(read)
+    assert keys.index("*") < keys.index("**/*.png")
+    for pattern in IMAGE_READ_DENY:
+        assert read[pattern] == "deny"
 
 
 def test_mcp_declaration_matches_schema_shape(built: dict):
@@ -72,9 +88,9 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
     assert "cwd" not in server, "le cwd doit rester la racine du workspace"
 
 
-def test_all_four_agents_are_built_from_markdown(built: dict):
+def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
-    assert set(agents) == {"plan", "ingest", "deliver", "qa"}
+    assert set(agents) == {"plan", "ingest", "deliver", "qa", "vision"}
     for name, agent in agents.items():
         assert agent["prompt"].strip(), f"{name} sans prompt"
         assert agent["description"].strip(), f"{name} sans description"
@@ -85,6 +101,35 @@ def test_ingest_cannot_write_outside_extracts(built: dict):
     edit = built["agent"]["ingest"]["permission"]["edit"]
     assert edit["extracts/**/*.md"] == "allow"
     assert edit["*"] == "deny"
+
+
+def test_non_vision_agents_cannot_read_pixels(built: dict):
+    """La derniere regle qui matche gagne : le refus d'image est apres `*`."""
+    for name in ("plan", "ingest", "deliver", "qa"):
+        read = built["agent"][name]["permission"]["read"]
+        keys = list(read)
+        assert keys.index("*") < keys.index("**/*.png")
+        for pattern in IMAGE_READ_DENY:
+            assert read[pattern] == "deny", name
+    vision = built["agent"]["vision"]["permission"]["read"]
+    assert vision["*"] == "allow"
+    assert "**/*.png" not in vision
+
+
+def test_bash_allowlist_requires_agent_lab_path(built: dict):
+    bash = built["permission"]["bash"]
+    for script in (
+        "extract.py",
+        "write_office.py",
+        "case_lint.py",
+        "check_citations.py",
+        "stage_image.py",
+        "render_pages.py",
+        "wiki.py",
+    ):
+        key = f"*agent-lab*{script}*"
+        assert bash[key] == "allow"
+        assert f"*{script}*" not in bash
 
 
 def test_qa_is_strictly_read_only(built: dict):
@@ -101,7 +146,13 @@ def test_plan_cannot_run_commands_but_can_delegate(built: dict):
     assert task["ingest"] == "allow"
     assert task["deliver"] == "allow"
     assert task["qa"] == "allow"
+    assert task["vision"] == "deny"
     assert task["*"] == "deny"
+    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    assert "doc_describe_image" in text
+    assert "general" in text
+    assert "résumé du chat" in text
+    assert "Interdit : `task`" in text
 
 
 def test_doc_write_skill_keeps_drafts_out_of_extracts():
@@ -116,17 +167,32 @@ def test_doc_write_skill_keeps_drafts_out_of_extracts():
 def test_agent_models_resolve_to_the_declared_provider(built: dict):
     provider = next(iter(built["provider"]))
     for name, agent in built["agent"].items():
-        assert agent["model"].startswith(provider + "/"), (
-            f"{name} pointe vers un provider inconnu : {agent['model']}"
+        model = agent["model"]
+        if name == "vision" and not model.startswith(provider + "/"):
+            # MODEL_VISION deja qualifie (ex. albert/gemma-4-31b-it) : pas de
+            # second prefixe. Le catalogue de ce provider reste celui du user.
+            assert model.count("/") == 1, model
+            continue
+        assert model.startswith(provider + "/"), (
+            f"{name} pointe vers un provider inconnu : {model}"
         )
 
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "vision"} <= set(commands)
     assert commands["ingest"]["agent"] == "ingest"
     assert commands["qa"]["agent"] == "qa"
+    assert "doc_check_citations" in commands["qa"]["template"]
+    assert "output/" in commands["qa"]["template"]
+    assert "doc_check_citations" in commands["deliver"]["template"]
+    assert commands["vision"]["agent"] == "vision"
+    assert "model" not in commands["vision"]
+    assert "$ARGUMENTS" in commands["vision"]["template"]
+    assert "Liaisons" in commands["vision"]["template"]
+    assert "où regarder" in commands["vision"]["template"]
     assert commands["stage-image"]["agent"] == "plan"
+    assert "SANS kind" in commands["stage-image"]["template"]
     assert commands["render-pages"]["agent"] == "plan"
     assert commands["wiki"]["agent"] == "plan"
     for name, command in commands.items():
@@ -140,10 +206,14 @@ def test_plan_stages_chat_images_via_mcp():
     assert "Copy-Item" in text
     assert "../sources/" in text
     assert "sources/images/" in text
+    assert 'kind="excerpt"' in text
+    assert "n'est pas une pièce neuve" in text
+    assert "from_file" in text
     skill = (HOME / "skills" / "case-intake" / "SKILL.md").read_text(encoding="utf-8")
     assert "doc_stage_image" in skill
     assert "sauvegarde cette image" in skill
     assert "sources/images/" in skill
+    assert "kind=" in skill
 
 
 def test_plan_renders_named_pdf_pages_via_mcp():
@@ -158,7 +228,22 @@ def test_plan_renders_named_pdf_pages_via_mcp():
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*render_pages.py*" in bash
     assert "figure='2'" in bash
+    assert "n'appelle pas doc_render_pages" in bash
     assert "figure=" in text or 'figure="' in text
+    assert "ne rappelles pas" in text
+
+
+def test_existing_extract_is_read_not_rerun():
+    ingest = (HOME / "agents" / "ingest.md").read_text(encoding="utf-8")
+    assert "ne se relance pas" in ingest
+    assert "PERIME" in ingest
+    assert "force=true" in ingest
+    skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
+    assert "Lire l'extrait s'il existe" in skill
+    plan = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    assert "sans** miroir" in plan
+    bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
+    assert "n'appelle pas doc_extract" in bash
 
 
 def test_plan_searches_wiki_via_mcp():
@@ -167,8 +252,10 @@ def test_plan_searches_wiki_via_mcp():
     assert "wiki_stage" in text
     assert "extracts/wiki/" in text
     assert "[titre](url)" in text
+    assert "tool `question`" in text
     skill = (HOME / "skills" / "wiki" / "SKILL.md").read_text(encoding="utf-8")
     assert "cherche dans Confluence" in skill
+    assert "texte brut" in skill
     assert "TELLE QUELLE" in skill
     assert "wiki_create" in skill
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
@@ -179,7 +266,7 @@ def test_plan_searches_wiki_via_mcp():
 def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):
     """subtask:true + mode:subagent bloque Kilo VS Code : le fils reste sur
     Starting, le pere sur Delegating work, l'invite de permission n'apparait pas."""
-    for name in ("ingest", "deliver", "qa"):
+    for name in ("ingest", "deliver", "qa", "vision"):
         assert built["agent"][name]["mode"] == "all", name
         assert built["command"][name].get("subtask") is not True, name
 
@@ -242,6 +329,7 @@ def test_merge_overwrites_permissive_task_and_bash(built: dict):
     merged = detect_kilo.deep_merge(existing, {"permission": built["permission"]})
     assert merged["permission"]["task"]["*"] == "ask"
     assert merged["permission"]["task"]["deliver"] == "allow"
+    assert merged["permission"]["task"]["vision"] == "deny"
     assert merged["permission"]["bash"]["python -c *"] == "deny"
     assert merged["permission"]["external_directory"]["D:\\\\data\\\\*"] == "allow"
 
@@ -279,6 +367,139 @@ def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
     assert "autre-serveur" in written["mcp"]
     backups = list(tmp_path.glob("kilo.jsonc.bak-*"))
     assert len(backups) == 1
+
+
+def test_apply_repairs_user_command_missing_template(tmp_path, built):
+    """Un raccourci perso avec seulement `model` ne doit plus bloquer --apply.
+    `/vision` n'est plus cet exemple : le harnais l'ecrase (voir le test voisin)."""
+    existing = {
+        "command": {"raccourci": {"model": "sidonie/autre-modele"}},
+        "mcp": {"autre-serveur": {"type": "local", "command": ["echo"]}},
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    merged_raw = detect_kilo.deep_merge(existing, built)
+    blocking_before, _ = detect_kilo.validate(merged_raw, unknown="tolerate")
+    assert any("command/raccourci" in item and "template" in item for item in blocking_before)
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    shortcut = written["command"]["raccourci"]
+    assert shortcut["model"] == "sidonie/autre-modele"
+    assert shortcut["template"] == "$ARGUMENTS"
+    assert written["command"]["vision"]["agent"] == "vision"
+    assert "stage-image" in written["command"]
+    assert "render-pages" in written["command"]
+    assert "autre-serveur" in written["mcp"]
+
+
+def test_apply_overwrites_orphan_vision_command(tmp_path, monkeypatch):
+    """L'ancienne `/vision` {model} seul est remplacee par agent: vision.
+    Gemma Albert survit via MODEL_VISION, pas via la cle model de la commande."""
+    monkeypatch.setenv("MODEL_VISION", "albert/gemma-4-31b-it")
+    config, todo = detect_kilo.build_config()
+    assert "MODEL_VISION" not in todo
+    assert config["agent"]["vision"]["model"] == "albert/gemma-4-31b-it"
+    existing = {
+        "command": {"vision": {"model": "albert/gemma-4-31b-it"}},
+        "provider": {
+            "albert": {
+                "name": "Albert API",
+                "models": {"gemma-4-31b-it": {"name": "Gemma"}},
+            }
+        },
+        "mcp": {"autre-serveur": {"type": "local", "command": ["echo"]}},
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    vision = written["command"]["vision"]
+    assert vision["agent"] == "vision"
+    assert vision["template"].strip()
+    assert vision.get("subtask") is not True
+    assert "model" not in vision
+    assert written["agent"]["vision"]["model"] == "albert/gemma-4-31b-it"
+    assert written["provider"]["albert"]["models"]["gemma-4-31b-it"]["name"] == "Gemma"
+    assert written["agent"]["plan"]["permission"]["task"]["vision"] == "deny"
+    assert "autre-serveur" in written["mcp"]
+
+
+def test_model_vision_bare_id_is_prefixed_sidonie(monkeypatch):
+    monkeypatch.setenv("MODEL_VISION", "qwen-vl")
+    config, todo = detect_kilo.build_config()
+    assert config["agent"]["vision"]["model"] == "sidonie/qwen-vl"
+    assert config["agent"]["ingest"]["model"].startswith("sidonie/")
+    assert "MODEL_VISION" not in todo
+
+
+def test_missing_model_vision_is_a_todo(monkeypatch):
+    """Le todo ne doit pas dependre d'un .env deja rempli."""
+    real = detect_kilo.env_value
+
+    def fake(name, fallback):
+        if name == "MODEL_VISION":
+            return fallback
+        return real(name, fallback)
+
+    monkeypatch.setattr(detect_kilo, "env_value", fake)
+    _, todo = detect_kilo.build_config()
+    assert "MODEL_VISION" in todo
+
+
+def test_vision_skill_delegates_instead_of_seeing():
+    text = (HOME / "skills" / "vision" / "SKILL.md").read_text(encoding="utf-8")
+    assert "name: vision" in text
+    for phrase in (
+        "décris cette image",
+        "analyse le schéma",
+        "vision",
+        "DeepSeek",
+        "Gemma",
+        "load the vision skill",
+    ):
+        assert phrase in text, phrase
+    body = text.split("---", 2)[-1]
+    assert "task" in body
+    assert "`vision`" in body
+    assert "general" in body
+    assert "doc_render_pages" in body
+    assert "doc_stage_image" in body
+    assert "kind=original" in body
+    assert "kind=excerpt" in body
+    assert "/vision" in body
+    assert "Copy-Item" in body
+    assert "As-tu la vision" in body
+    assert "deepseek" in body
+    assert "seulement sans vision" in body
+    assert "albert/gemma-4-31b-it" in body
+    assert "résumé du chat" in body
+    assert "doc_describe_image" in body
+    assert "Interdit : `task`" in body
+    assert "orienter le regard" in body
+    assert "Liaisons" in body
+    assert "aucune" in body
+    assert "La grille de regard est déjà dans l'outil" in body
+
+
+def test_vision_agent_describes_without_writing(built: dict):
+    agent = built["agent"]["vision"]
+    assert agent["mode"] == "all"
+    assert "/" in agent["model"]
+    assert agent["permission"]["task"] == "deny"
+    assert agent["permission"]["bash"] == {"*": "deny"}
+    assert agent["permission"]["edit"] == {"*": "deny"}
+    read = agent["permission"]["read"]
+    assert read["sources/**/*.pdf"] == "deny"
+    assert read["*"] == "allow"
+    assert "n'inventes" in agent["prompt"] or "n'invente" in agent["prompt"]
+    assert "Sujet" in agent["prompt"]
+    assert "Liaisons" in agent["prompt"]
+    assert "Zone" in agent["prompt"]
+    assert "où regarder" in agent["prompt"]
+    assert "vocabulaire du brief" in agent["prompt"]
+    assert built["permission"]["task"]["vision"] == "deny"
 
 
 def test_apply_still_rejects_broken_patch(tmp_path, built):

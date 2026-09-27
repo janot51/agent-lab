@@ -170,7 +170,19 @@ def test_mcp_wrapper_formats_success(tmp_path: Path, monkeypatch):
     assert "![schema](sources/images/schema.png)" in text
     assert "![schema](../sources/images/schema.png)" in text
     assert (tmp_path / "sources" / "images" / "schema.png").is_file()
+    assert (tmp_path / "sources" / "images" / "schema.png.meta.json").is_file()
+    assert "provenance" in text.lower() or "Provenance" in text
     assert not (tmp_path / "sources" / "schema.png").exists()
+
+
+def test_mcp_refuses_original_on_chat_paste(tmp_path: Path, monkeypatch):
+    (tmp_path / "sources").mkdir()
+    monkeypatch.chdir(tmp_path)
+    text = mcp.doc_stage_image(dest="crop.png", kind="original")
+    assert "ECHEC" in text
+    assert "refuse" in text
+    assert "SANS kind" in text
+    assert not (tmp_path / "sources" / "images" / "crop.png").exists()
 
 
 def test_mcp_wrapper_does_not_invent_a_copy(tmp_path: Path, monkeypatch):
@@ -219,3 +231,155 @@ def test_images_directory_rejected(tmp_path: Path):
     _, err, code = si.stage_image(tmp_path, "sources/images/", src_path=str(src))
     assert code == 2
     assert "fichier" in err or "dossier" in err
+
+
+def test_sidecar_written_unspecified_by_default(tmp_path: Path):
+    (tmp_path / "sources").mkdir()
+    src = _write_png(tmp_path / "a.png")
+    report, err, code = si.stage_image(tmp_path, "power_on.png", src_path=str(src))
+    assert code == 0 and err == ""
+    assert report["kind"] == "unspecified"
+    assert report["markdown"] == "![power on](sources/images/power_on.png)"
+    assert report["markdown_from_output"] == "![power on](../sources/images/power_on.png)"
+    assert "ATTENTION" in report["provenance_line"]
+    sidecar = tmp_path / "sources" / "images" / "power_on.png.meta.json"
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert meta["kind"] == "unspecified"
+    assert meta["dest"] == "sources/images/power_on.png"
+    assert meta["produced_by"].startswith("agent-lab/stage_image.py@")
+
+
+def test_excerpt_requires_from_file(tmp_path: Path):
+    (tmp_path / "sources").mkdir()
+    src = _write_png(tmp_path / "a.png")
+    report, err, code = si.stage_image(
+        tmp_path, "crop.png", src_path=str(src), kind="excerpt"
+    )
+    assert report is None and code == 2
+    assert "from_file" in err
+
+
+def test_excerpt_sidecar_cites_parent(tmp_path: Path):
+    (tmp_path / "sources").mkdir()
+    (tmp_path / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    src = _write_png(tmp_path / "a.png")
+    report, err, code = si.stage_image(
+        tmp_path,
+        "schema_alim.png",
+        src_path=str(src),
+        kind="excerpt",
+        from_file="sources/spec.pdf",
+        from_page="7",
+        from_figure="2",
+    )
+    assert code == 0 and err == ""
+    assert report["kind"] == "excerpt"
+    assert report["parent"] == "sources/spec.pdf"
+    assert report["page"] == 7
+    assert report["figure"] == "2"
+    assert report["markdown"] == "![schema alim](sources/images/schema_alim.png)"
+    assert "*Extrait de sources/spec.pdf p.7 fig.2.*" == report["provenance_line"]
+    meta = json.loads(
+        (tmp_path / "sources" / "images" / "schema_alim.png.meta.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert meta["parent"] == "sources/spec.pdf"
+    assert meta["page"] == 7
+    assert meta["figure"] == "2"
+
+
+def test_from_file_without_kind_infers_excerpt(tmp_path: Path):
+    (tmp_path / "sources").mkdir()
+    (tmp_path / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    src = _write_png(tmp_path / "a.png")
+    report, _, code = si.stage_image(
+        tmp_path, "crop.png", src_path=str(src), from_file="spec.pdf"
+    )
+    assert code == 0
+    assert report["kind"] == "excerpt"
+    assert report["parent"] == "sources/spec.pdf"
+
+
+def test_original_rejects_from_file(tmp_path: Path):
+    (tmp_path / "sources").mkdir()
+    (tmp_path / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    src = _write_png(tmp_path / "a.png")
+    _, err, code = si.stage_image(
+        tmp_path,
+        "photo.png",
+        src_path=str(src),
+        kind="original",
+        from_file="sources/spec.pdf",
+    )
+    assert code == 2
+    assert "original" in err
+
+
+def test_existing_dest_updates_sidecar_without_kilo(tmp_path: Path, monkeypatch):
+    (tmp_path / "sources").mkdir()
+    (tmp_path / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4\n")
+    dest = _write_png(tmp_path / "sources" / "images" / "crop.png")
+    monkeypatch.delenv("KILO_DB", raising=False)
+    report, err, code = si.stage_image(
+        tmp_path,
+        "crop.png",
+        kind="excerpt",
+        from_file="sources/spec.pdf",
+        from_page="3",
+        from_figure="tableau 3",
+    )
+    assert code == 0 and err == ""
+    assert report["status"] == "skipped"
+    assert report["kind"] == "excerpt"
+    assert dest.read_bytes() == PNG
+    meta = json.loads(
+        (tmp_path / "sources" / "images" / "crop.png.meta.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert meta["kind"] == "excerpt"
+    assert meta["parent"] == "sources/spec.pdf"
+    assert meta["page"] == 3
+    assert "tableau 3" in report["provenance_line"]
+
+
+def test_chat_paste_rejects_original_before_kilo(tmp_path: Path, monkeypatch):
+    (tmp_path / "sources").mkdir()
+    called = []
+    monkeypatch.setattr(si, "find_kilo_db", lambda *_a, **_k: called.append(True))
+    report, err, code = si.stage_image(tmp_path, "crop.png", kind="original")
+    assert report is None and code == 2
+    assert "refuse" in err
+    assert called == []
+    assert not (tmp_path / "sources" / "images" / "crop.png").exists()
+
+
+def test_existing_file_accepts_original_without_kilo(tmp_path: Path, monkeypatch):
+    (tmp_path / "sources").mkdir()
+    _write_png(tmp_path / "sources" / "images" / "photo.png")
+    monkeypatch.setattr(
+        si, "find_kilo_db", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("kilo"))
+    )
+    report, err, code = si.stage_image(tmp_path, "photo.png", kind="original")
+    assert code == 0 and err == ""
+    assert report["kind"] == "original"
+    assert "Source originale" in report["provenance_line"]
+
+
+def test_original_sidecar_and_line(tmp_path: Path):
+    (tmp_path / "sources").mkdir()
+    src = _write_png(tmp_path / "a.png")
+    report, _, code = si.stage_image(
+        tmp_path, "plaque.png", src_path=str(src), kind="original"
+    )
+    assert code == 0
+    assert report["kind"] == "original"
+    assert "Source originale" in report["provenance_line"]
+    meta = json.loads(
+        (tmp_path / "sources" / "images" / "plaque.png.meta.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert meta["kind"] == "original"
+    assert meta["parent"] == ""

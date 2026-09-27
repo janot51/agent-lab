@@ -19,9 +19,16 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    Jamais dans `extracts/` : ce dossier n'appartient qu'à `doc_extract`.
    C'est ce Markdown que l'utilisateur relit et corrige : c'est la source de
    vérité, le binaire n'est qu'un rendu. Ne crée aucun répertoire.
-2. Fais valider le plan et les chiffres avant de générer. Un livrable faux et
-   bien mis en page est pire qu'un brouillon.
-3. Génère, **après** validation :
+2. Chaque nombre imprimé est suivi, sur la même ligne, de sa citation
+   `[extracts/….md#page:N]` (dans `output/*.md` : `../extracts/….md#page:N`).
+   Le nombre devant la citation est celui de la page. Une conversion SI se
+   place après : `50 mV [../extracts/….md#page:2] soit 0,05 V`.
+3. Appelle `doc_check_citations(file=output/<nom>.md)` avant tout binaire.
+   Si le verdict machine est `A REPRENDRE`, montre le rapport et arrête-toi.
+   `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` ne se négocient pas.
+   `/qa` fait la relecture complète. Le script ne signe pas à la place de
+   l'utilisateur : tu montres encore le Markdown et tu attends sa validation.
+4. Génère, **après** ce contrôle et cette validation :
    - `doc_write_docx(markdown=<texte validé>, out_path="output/x.docx")`
      (`markdown_path` seulement si le `.md` existe déjà sous `output/`),
    - `doc_write_xlsx(data_path, out_path)` pour un classeur, depuis un `.json`
@@ -29,8 +36,8 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    - `doc_write_pdf(markdown=<texte validé>, out_path="output/x.pdf")`.
    Ne cherche jamais `extracts/pv.md`. Si tu n'as pas l'outil write, `markdown=`
    suffit : le MCP pose le fichier dans `output/`.
-4. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
-5. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
+5. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
+6. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
 
 ## Markdown reconnu
 
@@ -100,8 +107,10 @@ dis-le à l'utilisateur.
 
 ## Contrat d'échec
 
-Tool indisponible → repli CLI unique :
+Tool d'écriture indisponible → repli CLI unique :
 `python "$AGENT_LAB_HOME/scripts/write_office.py" docx --in <md> --out output/<x>.docx`
+Contrôle de citations indisponible → repli CLI unique :
+`python "$AGENT_LAB_HOME/scripts/check_citations.py" --file output/<x>.md --root .`
 Si ça échoue aussi :
 
 `OUTIL MANQUANT: écriture <format> — <erreur> — correctif: <commande>`
