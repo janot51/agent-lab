@@ -209,6 +209,37 @@ def test_refuses_a_draft_outside_output(tmp_path: Path):
     assert "output/" in result.stderr
 
 
+def test_binding_rate_is_informative_and_verdict_stays_hard(tmp_path: Path):
+    """Un ABSENT reste un échec même si la plupart des nombres sont liés."""
+    case = make_case(tmp_path)
+    write_extract(case, "datasheet.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "0.612 A/W [extracts/datasheet.pdf.md#page:2]. "
+        "5 V [extracts/datasheet.pdf.md#page:2]. "
+        "612 mA [extracts/datasheet.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert report["verdict"].startswith("A REPRENDRE")
+    binding = report["binding"]
+    assert binding == {
+        "lies": 2,
+        "checked": 3,
+        "absents": 1,
+        "sans_citation": 0,
+        "pages_introuvables": 0,
+    }
+    text = run_script(
+        "check_citations.py",
+        ["--file", "output/note.md", "--root", "."],
+        case,
+    )
+    assert text.returncode == 1
+    assert "lies=2/3  absents=1  sans_citation=0  pages_introuvables=0" in text.stdout
+    assert "A REPRENDRE" in text.stdout
+
+
 def test_mcp_returns_the_machine_verdict(tmp_path: Path):
     import importlib.util
 

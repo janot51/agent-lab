@@ -70,4 +70,6 @@ verdict d'une ligne : `LIVRABLE RECEVABLE` ou `LIVRABLE À REPRENDRE`.
 Quand une contradiction doit être conservée, tu émets un bloc titré exactement
 `### À AJOUTER DANS NOTES.md — Contradictions` et tu précises : « À reporter par
 l'agent plan dans NOTES.md. » Tu ne l'écris pas toi-même — tu n'en as pas le
-droit, et c'est volontaire.
+droit, et c'est volontaire. Si tu émets ce bloc, colle-y la ligne `lies=` du
+rapport `doc_check_citations`. Ce taux est informatif : il n'adoucit pas
+`LIVRABLE À REPRENDRE`.

@@ -20,6 +20,7 @@ Codes de sortie
 ---------------
   0 nombres retrouves (avertissements possibles : vlm, wiki, mail)
   1 a reprendre (fichier, page, nombre absent, valeur sans citation)
+    La ligne lies=N/M est informative : elle ne change pas ce code.
   2 usage (pas output/*.md ni NOTES.md)
   3 fichier ou repertoire introuvable
 """
@@ -491,6 +492,35 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
     return report, 0, ""
 
 
+def binding_counts(report: Report) -> dict[str, int]:
+    """Taux informatif. Ne change ni le verdict ni le code de sortie.
+
+    lies = nombres retrouvés sur la page (OK, A_CONFIRMER, WIKI).
+    FICHIER, MAIL et SANS_VALEUR restent hors ratio.
+    """
+    lies = sum(1 for f in report.findings if f.code in {"OK", "A_CONFIRMER", "WIKI"})
+    absents = sum(1 for f in report.findings if f.code == "ABSENT")
+    sans = sum(1 for f in report.findings if f.code == "SANS_CITATION")
+    pages = sum(1 for f in report.findings if f.code == "PAGE")
+    return {
+        "lies": lies,
+        "checked": lies + absents + sans + pages,
+        "absents": absents,
+        "sans_citation": sans,
+        "pages_introuvables": pages,
+    }
+
+
+def binding_line(report: Report) -> str:
+    counts = binding_counts(report)
+    return (
+        f"lies={counts['lies']}/{counts['checked']}  "
+        f"absents={counts['absents']}  "
+        f"sans_citation={counts['sans_citation']}  "
+        f"pages_introuvables={counts['pages_introuvables']}"
+    )
+
+
 def verdict(report: Report) -> str:
     n_v, n_w = len(report.violations), len(report.warnings)
     if n_v:
@@ -519,6 +549,7 @@ def render(report: Report) -> str:
         lines.append("aucune valeur chiffrée citée ni nue")
     lines.append("")
     lines.append(verdict(report))
+    lines.append(binding_line(report))
     return "\n".join(lines)
 
 
@@ -551,6 +582,7 @@ def main(argv: list[str] | None = None) -> int:
                     "file": report.file,
                     "findings": [f.as_dict() for f in report.findings],
                     "verdict": verdict(report),
+                    "binding": binding_counts(report),
                 },
                 ensure_ascii=False,
                 indent=2,
