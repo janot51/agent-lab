@@ -247,6 +247,7 @@ class Result:
     warnings: list[str] = field(default_factory=list)
     error: str = ""
     numbers: list[dict[str, Any]] | None = None
+    toc: list[dict[str, Any]] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         d = {
@@ -486,12 +487,15 @@ def vlm_page(
 # --------------------------------------------------------------------------- #
 def extract_pdf(path: Path, opts: argparse.Namespace, res: Result) -> str:
     from pdf_numbers import native_numbers
+    from pdf_toc import toc_of
 
+    res.toc = toc_of(path)
     page_count, probe = pdf_probe(path, collect_numbers=True)
     span_map = {page: info.pop("number_spans", []) for page, info in probe.items()}
     res.units, res.unit_name = page_count, "pages"
     if page_count == 0:
         res.numbers = []
+        res.toc = res.toc or []
         res.warnings.append("PDF sans page")
         return ""
 
@@ -994,6 +998,8 @@ def extract_one(
     }
     if res.numbers is not None:
         meta["numbers"] = res.numbers
+    if res.toc is not None:
+        meta["toc"] = res.toc
     head = frontmatter(
         {
             "source": rel,

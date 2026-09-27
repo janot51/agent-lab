@@ -555,3 +555,116 @@ def test_stale_clears_after_force(sources: Path, tmp_path: Path):
     assert forced.returncode == 0, forced.stderr
     quality = json.loads(quality_path.read_text(encoding="utf-8"))
     assert quality["stale"] == []
+
+
+def _outline_case(tmp_path: Path) -> Path:
+    import pymupdf
+
+    sources = tmp_path / "sources"
+    sources.mkdir(parents=True)
+    doc = pymupdf.open()
+    for index in range(6):
+        page = doc.new_page()
+        page.insert_text(pymupdf.Point(72, 72), f"feuille {index + 1} tension 1.2 V")
+    doc.set_toc(
+        [
+            [1, "Absolute maximum ratings", 4],
+            [2, "Electrical", 5],
+            [1, "Package", 6],
+        ]
+    )
+    doc.save(sources / "outlined.pdf")
+    doc.close()
+    bare = pymupdf.open()
+    page = bare.new_page()
+    page.insert_text(
+        pymupdf.Point(72, 72),
+        "1. Absolute maximum ratings n'est pas un outline. 3.3 V",
+    )
+    bare.save(sources / "bare.pdf")
+    bare.close()
+    return tmp_path
+
+
+def _load_mcp(name: str):
+    import importlib.util
+
+    from conftest import HOME
+
+    spec = importlib.util.spec_from_file_location(name, HOME / "mcp" / "agent_lab_doc.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_toc_from_outline_only(tmp_path: Path):
+    case = _outline_case(tmp_path)
+    result = run_script(
+        "extract.py",
+        ["--in", "sources", "--out", "extracts", "--root", "."],
+        case,
+    )
+    assert result.returncode == 0, result.stderr
+    outlined = json.loads(
+        (case / "extracts" / "outlined.pdf.meta.json").read_text(encoding="utf-8")
+    )
+    assert outlined["toc"] == [
+        {"level": 1, "title": "Absolute maximum ratings", "page": 4},
+        {"level": 2, "title": "Electrical", "page": 5},
+        {"level": 1, "title": "Package", "page": 6},
+    ]
+    bare = json.loads((case / "extracts" / "bare.pdf.meta.json").read_text(encoding="utf-8"))
+    assert bare["toc"] == []
+    md = (case / "extracts" / "outlined.pdf.md").read_text(encoding="utf-8")
+    assert md.count("<!-- page:") == 6
+    assert "toc:" not in md.split("---", 2)[1]
+    index = json.loads((case / "extracts" / "_index.json").read_text(encoding="utf-8"))
+    assert all("toc" not in item and "numbers" not in item for item in index["files"])
+    (case / "extracts" / "outlined.pdf.meta.json").write_text(
+        json.dumps({"sha256": "ancien", "pages": 6, "unit_name": "pages"}),
+        encoding="utf-8",
+    )
+    missing = run_script(
+        "pdf_toc.py",
+        ["--file", "sources/outlined.pdf", "--section", "Absolute maximum", "--root", "."],
+        case,
+    )
+    assert missing.returncode == 0
+    assert missing.stdout.strip() == "pas de toc"
+
+
+def test_section_does_not_split_extract(tmp_path: Path):
+    case = _outline_case(tmp_path)
+    module = _load_mcp("agent_lab_doc_toc")
+    text = module.doc_extract(
+        case_dir=str(case),
+        file="sources/outlined.pdf",
+        section="Absolute maximum",
+    )
+    assert "Absolute maximum ratings : pages 4-5" in text
+    names = sorted(path.name for path in (case / "extracts").glob("*.md"))
+    assert names == ["outlined.pdf.md"]
+    body = (case / "extracts" / "outlined.pdf.md").read_text(encoding="utf-8")
+    assert body.count("<!-- page:") == 6
+    assert "<!-- page:1 method:" in body
+    electrical = module.doc_extract(
+        case_dir=str(case),
+        file="sources/outlined.pdf",
+        section="Electrical",
+    )
+    assert "Electrical : page 5" in electrical
+    figure = module.doc_extract(
+        case_dir=str(case),
+        file="sources/outlined.pdf",
+        section="Figure 2",
+    )
+    assert "section absente du toc" in figure
+    assert "pages 2-" not in figure
+    bare = module.doc_extract(
+        case_dir=str(case),
+        file="sources/bare.pdf",
+        section="Absolute maximum",
+    )
+    assert "pas de toc" in bare
+    assert len(list((case / "extracts").glob("*.md"))) == 2

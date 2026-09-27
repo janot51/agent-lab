@@ -65,6 +65,18 @@ Chaque passe d'extraction, y compris quand tout est inchangé, réécrit
 indexés, pages `native` qui contiennent un nombre sans span. L'inventaire
 n'écrit pas ce fichier. `doc_extract` en rend au plus vingt lignes.
 
+## TOC
+
+Si le PDF a un outline, `doc.get_toc()` est copié dans le meta :
+`toc: [{level, title, page}]`, page 1-based. Sans outline, `toc` vaut `[]`,
+y compris pour un scan. Les titres du Markdown ne deviennent pas un TOC.
+L'extrait reste un seul fichier, avec les mêmes ancres `<!-- page:N -->`.
+
+`doc_extract(section="Absolute maximum")` ne réextrait pas un chapitre. Il
+nomme les pages de cette entrée, de sa page jusqu'à la suivante de niveau
+inférieur ou égal. Meta ancien ou TOC vide : `pas de toc`. « Figure 2 » se
+rasterise avec `doc_render_pages`, ce n'est pas l'entrée de page 2.
+
 ## Méthode = niveau de confiance
 
 Ancre dans l'extrait :

@@ -284,6 +284,10 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         "that file only, and do not read the old extract. Idempotent: same bytes "
         "are skipped even if layout or vlm differ. A real second pass needs "
         "force=true on that one file. "
+        "Optional section= is a TOC title already in the PDF outline. It does not "
+        "limit extraction and does not split the markdown. The reply names the "
+        "pages covered by that entry. No outline: pas de toc. A figure number is "
+        "not a page: use doc_render_pages figure=. "
         "Lire un PDF, un Word, un Excel, un PowerPoint deja extrait = ouvrir "
         "extracts/, pas rappeler cet outil. "
         "file is optional. Prefer a path from the case root: sources/foo.pdf. "
@@ -300,6 +304,7 @@ def doc_extract(
     vlm: str = "off",
     vlm_verify: bool = False,
     vlm_max_pages: int = 20,
+    section: str = "",
 ) -> str:
     """Extraction vers extracts/. `file` : `sources/a.pdf` ou le nom seul dans `subdir`."""
     root = resolve_case(case_dir)
@@ -401,6 +406,25 @@ def doc_extract(
     summary = quality_summary(root)
     if summary:
         lines += ["", summary]
+    if (section or "").strip():
+        if not (file or "").strip():
+            lines.append("section exige file= un PDF. L'extrait n'est pas decoupe.")
+        else:
+            _code, out_s, err_s = run_script(
+                "pdf_toc.py",
+                [
+                    "--file",
+                    file.strip(),
+                    "--section",
+                    section.strip(),
+                    "--in",
+                    subdir,
+                    "--root",
+                    ".",
+                ],
+                root,
+            )
+            lines.append((out_s or err_s).strip() or "pas de toc")
     return "\n".join(lines)
 
 
