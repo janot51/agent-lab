@@ -429,3 +429,129 @@ def test_none_page_has_no_bbox(extracted: Path):
     assert module.native_numbers({1: span}, {1: "layout"}) == []
     kept = module.native_numbers({1: span}, {1: "native"})
     assert kept[0]["origin"] == "pdf" and kept[0]["bbox"] == [1.0, 2.0, 3.0, 4.0]
+
+
+QUALITY_KEYS = {
+    "tool",
+    "version",
+    "root",
+    "files",
+    "pages_by_method",
+    "needs_ocr",
+    "stale",
+    "vlm_disputed",
+    "numbers_indexed",
+    "numbers_pages_missing",
+}
+
+
+def test_quality_json_schema(extracted: Path):
+    quality = json.loads(
+        (extracted / "extracts" / "_quality.json").read_text(encoding="utf-8")
+    )
+    assert set(quality) == QUALITY_KEYS
+    assert quality["tool"] == "extract.py"
+    assert quality["version"] == "2.0.1"
+    assert Path(quality["root"]) == extracted.resolve()
+    assert quality["files"] >= 8
+    methods = quality["pages_by_method"]
+    assert methods["native"] > 0 and methods["layout"] > 0
+    assert methods["none"] > 0 and methods["vlm"] == 0
+    assert "scan_nocopy.pdf" in quality["needs_ocr"]
+    assert quality["stale"] == []
+    assert quality["vlm_disputed"] == []
+    assert quality["numbers_indexed"] > 0
+    missing = quality["numbers_pages_missing"]
+    assert "datasheet_2col.pdf#1" not in missing
+    assert "scan_nocopy.pdf#1" not in missing
+    assert "rapport_multipage.pdf#2" not in missing
+    assert "rapport_multipage.pdf#3" not in missing
+    assert all("#" in item for item in missing)
+
+
+def test_quality_rewritten_on_skip(extracted: Path):
+    import importlib.util
+
+    from conftest import HOME
+
+    path = extracted / "extracts" / "_quality.json"
+    path.write_text("{}\n", encoding="utf-8")
+    result = run_script(
+        "extract.py",
+        ["--file", "sources/notes.md", "--in", "sources", "--out", "extracts", "--root", "."],
+        extracted,
+    )
+    assert result.returncode == 0
+    assert "inchange" in result.stderr
+    quality = json.loads(path.read_text(encoding="utf-8"))
+    assert quality["tool"] == "extract.py"
+    assert quality["stale"] == []
+    spec = importlib.util.spec_from_file_location(
+        "agent_lab_doc_quality", HOME / "mcp" / "agent_lab_doc.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = module.doc_extract(case_dir=str(extracted), file="sources/notes.md")
+    assert "Qualite extracts/_quality.json" in text
+    block = text.split("Qualite extracts/_quality.json :", 1)[1].strip().splitlines()
+    assert len(block) <= 19
+
+
+def test_stale_clears_after_force(sources: Path, tmp_path: Path):
+    import shutil
+
+    (tmp_path / "sources").mkdir()
+    shutil.copy(sources / "notes.md", tmp_path / "sources" / "notes.md")
+    shutil.copy(sources / "datasheet_2col.pdf", tmp_path / "sources" / "datasheet_2col.pdf")
+    inventory = run_script(
+        "extract.py",
+        ["--inventory-only", "--in", "sources", "--root", ".", "--json-report", "-"],
+        tmp_path,
+    )
+    assert inventory.returncode == 0
+    assert not (tmp_path / "extracts" / "_quality.json").is_file()
+    first = run_script(
+        "extract.py",
+        ["--in", "sources", "--out", "extracts", "--root", "."],
+        tmp_path,
+    )
+    assert first.returncode == 0, first.stderr
+    notes = tmp_path / "sources" / "notes.md"
+    notes.write_text(notes.read_text(encoding="utf-8") + "\nligne ajoutee\n", encoding="utf-8")
+    skipped = run_script(
+        "extract.py",
+        [
+            "--file",
+            "sources/datasheet_2col.pdf",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+        ],
+        tmp_path,
+    )
+    assert skipped.returncode == 0, skipped.stderr
+    quality_path = tmp_path / "extracts" / "_quality.json"
+    quality = json.loads(quality_path.read_text(encoding="utf-8"))
+    assert quality["stale"] == ["notes.md"]
+    forced = run_script(
+        "extract.py",
+        [
+            "--file",
+            "sources/notes.md",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--force",
+        ],
+        tmp_path,
+    )
+    assert forced.returncode == 0, forced.stderr
+    quality = json.loads(quality_path.read_text(encoding="utf-8"))
+    assert quality["stale"] == []

@@ -1186,6 +1186,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     (out_dir / "_index.json").write_text(
         json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    write_quality(root, in_dir, out_dir)
 
     report["mode"] = "extract"
     report["out"] = str(out_dir)
@@ -1208,6 +1209,91 @@ def main(argv: Sequence[str] | None = None) -> int:
     if counts["failed"] or counts["unsupported"]:
         return 1
     return 0
+
+
+_PAGE_METHOD_RE = re.compile(r"<!--\s*page:(\d+)\s+method:(\w+)")
+
+
+def write_quality(root: Path, in_dir: Path, out_dir: Path) -> None:
+    """Agrège les metas déjà sur disque. Ne rouvre aucun PDF."""
+    pages: dict[str, int] = {"native": 0, "layout": 0, "vlm": 0, "none": 0}
+    needs_ocr: list[str] = []
+    stale: list[str] = []
+    disputed: list[str] = []
+    missing: list[str] = []
+    indexed = 0
+    files = 0
+    metas = [
+        path
+        for path in out_dir.rglob("*.meta.json")
+        if not any(part.startswith(".") for part in path.relative_to(out_dir).parts)
+    ]
+    for meta_path in sorted(metas):
+        try:
+            payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        source = payload.get("source")
+        if not isinstance(source, str) or not source:
+            continue
+        files += 1
+        methods = payload.get("methods")
+        if isinstance(methods, dict):
+            for key, value in methods.items():
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    continue
+                pages[str(key)] = pages.get(str(key), 0) + int(value)
+        if payload.get("needs_ocr"):
+            needs_ocr.append(source)
+        if payload.get("vlm_disputed_pages"):
+            disputed.append(source)
+        covered: set[int] = set()
+        numbers = payload.get("numbers")
+        if isinstance(numbers, list):
+            for entry in numbers:
+                if not isinstance(entry, dict) or entry.get("origin") != "pdf":
+                    continue
+                bbox = entry.get("bbox")
+                if not isinstance(bbox, list) or len(bbox) != 4:
+                    continue
+                indexed += 1
+                if entry.get("method") == "native" and isinstance(entry.get("page"), int):
+                    covered.add(entry["page"])
+        recorded = payload.get("sha256")
+        origin = in_dir / source
+        if origin.is_file() and isinstance(recorded, str) and recorded:
+            if sha256_file(origin) != recorded:
+                stale.append(source)
+        md_path = meta_path.with_name(meta_path.name.removesuffix(".meta.json") + ".md")
+        if not md_path.is_file():
+            continue
+        text = md_path.read_text(encoding="utf-8", errors="replace")
+        anchors = list(_PAGE_METHOD_RE.finditer(text))
+        for index, match in enumerate(anchors):
+            if match.group(2) != "native":
+                continue
+            page_no = int(match.group(1))
+            end = anchors[index + 1].start() if index + 1 < len(anchors) else len(text)
+            if page_no not in covered and NUM_RE.search(text[match.end() : end]):
+                missing.append(f"{source}#{page_no}")
+    quality = {
+        "tool": "extract.py",
+        "version": VERSION,
+        "root": str(root),
+        "files": files,
+        "pages_by_method": pages,
+        "needs_ocr": sorted(needs_ocr),
+        "stale": sorted(stale),
+        "vlm_disputed": sorted(disputed),
+        "numbers_indexed": indexed,
+        "numbers_pages_missing": sorted(missing),
+    }
+    (out_dir / "_quality.json").write_text(
+        json.dumps(quality, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def emit(report: dict[str, Any], opts: argparse.Namespace) -> None:

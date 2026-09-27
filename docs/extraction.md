@@ -59,6 +59,12 @@ même nombre) ; sinon le défaut reste `ABSENT`.
 
 Même SHA-256 et pas `--force` : ces bbox ne sont pas recalculées.
 
+Chaque passe d'extraction, y compris quand tout est inchangé, réécrit
+`extracts/_quality.json` à partir des metas déjà là : comptes par méthode,
+`needs_ocr`, fichiers `stale` (sha256 source différent du meta), nombres
+indexés, pages `native` qui contiennent un nombre sans span. L'inventaire
+n'écrit pas ce fichier. `doc_extract` en rend au plus vingt lignes.
+
 ## Méthode = niveau de confiance
 
 Ancre dans l'extrait :

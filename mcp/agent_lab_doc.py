@@ -398,7 +398,48 @@ def doc_extract(
             + ". Relancer avec vlm='auto', vlm_verify=true si le gateway accepte "
             "les images."
         )
+    summary = quality_summary(root)
+    if summary:
+        lines += ["", summary]
     return "\n".join(lines)
+
+
+def quality_summary(root: Path) -> str:
+    """Au plus 20 lignes lues de extracts/_quality.json. Pas un second tool."""
+    path = root / "extracts" / "_quality.json"
+    if not path.is_file():
+        return ""
+    try:
+        quality = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(quality, dict):
+        return ""
+    methods = quality.get("pages_by_method")
+    if not isinstance(methods, dict):
+        methods = {}
+    method_txt = " ".join(f"{key}={value}" for key, value in sorted(methods.items()))
+
+    def joined(key: str) -> str:
+        values = quality.get(key) or []
+        if not isinstance(values, list) or not values:
+            return "-"
+        return ", ".join(str(item) for item in values)
+
+    lines = [
+        "Qualite extracts/_quality.json :",
+        f"fichiers={quality.get('files', 0)}  nombres={quality.get('numbers_indexed', 0)}",
+        f"pages {method_txt}".rstrip(),
+        "needs_ocr=" + joined("needs_ocr"),
+        "stale=" + joined("stale"),
+        "vlm_disputed=" + joined("vlm_disputed"),
+    ]
+    missing = quality.get("numbers_pages_missing") or []
+    if isinstance(missing, list) and missing:
+        lines.append(
+            "numbers_pages_missing=" + ", ".join(str(item) for item in missing[:12])
+        )
+    return "\n".join(lines[:20])
 
 
 # --------------------------------------------------------------------------- #
