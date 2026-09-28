@@ -35,11 +35,19 @@ Un chiffre de mail atteste qu'on l'a écrit. Il n'atteste pas qu'une mesure est 
 
 Puis `mail_search(query="carte EP", sender="Pierre", after="YYYY-MM-DD", before="YYYY-MM-DD")`.
 
+Portée, en plus de la date :
+
+- Défaut `scope=recent` : `Courrier-recent.pst`, `Archive` de l'année civile en cours, `Archive` de l'année précédente. Une question sans année reste sur cette portée.
+- Une année nommée (« en 2019 », « mars 2021 ») : `year=2019` ou `year=2021`, avec `after` et `before` si le jour est connu. L'année en cours inclut aussi `Courrier-recent.pst`, parce que les derniers mois y sont. Une année passée n'inclut pas ce fichier.
+- « Toutes les archives », « depuis 2019 » : `scope=all`.
+
+La réponse nomme les fichiers interrogés. Tu gardes cette ligne.
+
 Trois issues :
 
 - Un seul hit : `mail_get(id=...)`. Tu réponds à partir de ce corps. Tu poses les questions, tu travailles le mail dans le chat. Tu demandes si on l'ancre. Pas de `mail_stage` sans un oui. Les pièces jointes sont nommées. Leurs octets ne partent dans `sources/` que si la consigne le demande, et seulement une fois le message ancré (`mail_export_attachment`).
 - Plusieurs hits : la liste **telle quelle** dans le message de chat. Le sujet est un lien vers un aperçu `.txt`, hors de l'affaire. Le href est un chemin sans scheme, entre chevrons, qui commence par `/` et finit par `.txt` : `[sujet](</C:/…/id.txt>)`. Tu gardes ce href tel quel, chevrons compris. `file:///`, `vscode://`, `outlook:`, un `.md` et un chemin seul en code span ne s'ouvrent pas au clic. Tu ne réécris pas les lignes et tu ne retires pas les URL. Le tool `question` n'affiche que du texte brut : colle la liste dans le chat avant de l'appeler. Pas de `mail_get`, pas de stage. L'utilisateur ouvre le lien, puis choisit. Le choix ouvre `mail_get`. L'ancrage attend encore un oui.
-- Aucun hit : on le dit. On n'élargit pas la date ni l'expéditeur en silence.
+- Aucun hit : on le dit, et on nomme la portée. On n'élargit pas la date, l'expéditeur, ni la portée (`scope`, `year`) en silence.
 
 Un oui, c'est « ancre », « stage », « garde-le dans l'affaire », ou la réponse oui à ta question. « Analyse ce mail » n'est pas un oui. `layer=piece` seulement si l'utilisateur dit que ce mail est une pièce. Déjà ancré : le tool renvoie le chemin, tu lis le fichier, tu ne rappelles pas l'outil.
 
@@ -61,7 +69,7 @@ Sans stage, l'info meurt à la compaction. Tant que le message n'est pas ancré,
 
 `mail.py index` relit un PST seulement si sa taille ou sa date a changé. Les autres ne sont pas ouverts. Outlook doit être fermé : le fichier est verrouillé tant qu'il le tient.
 
-`MAIL_PST` dans `.env` : au plus quatre fichiers. Un chemin hors liste est refusé. Le courrier encore sur le serveur se range dans un petit PST, une ou deux fois par jour. Les archives bougent plus rarement. Tu lances l'index toi-même, ou une tâche planifiée lance la même commande. Tu ne lances pas l'index depuis le chat.
+`MAIL_PST` dans `.env` : au plus 16 fichiers. Noms reconnus, sans tenir compte de la casse : `Archive_YYYY.pst` et `Courrier-recent.pst`. Un autre nom s'indexe, et n'entre dans la portée récente que par `scope=all`. Un chemin hors liste est refusé. `Courrier-recent.pst` reçoit le courrier des derniers mois, une ou deux fois par jour. Chaque `Archive_YYYY.pst` ne bouge qu'au rangement de son année. Tu lances l'index toi-même, ou une tâche planifiée lance la même commande. Tu ne lances pas l'index depuis le chat. L'index parcourt toute la liste : seul un fichier dont la taille ou la date a changé est relu.
 
 ```powershell
 python "$env:AGENT_LAB_HOME/scripts/mail.py" index

@@ -5,7 +5,9 @@ import json
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -17,6 +19,8 @@ from mail import (  # noqa: E402
     MailError,
     allowed_pst_paths,
     bound_to_utc,
+    archive_year,
+    cmd_diagnose,
     cmd_search,
     connect,
     decode_text,
@@ -31,6 +35,7 @@ from mail import (  # noqa: E402
     make_id,
     mark_indexed,
     search_rows,
+    select_pst_paths,
     settle_open_touches,
     stage_message,
     unstage_message,
@@ -96,13 +101,107 @@ def test_paris_civil_day_bounds():
     assert bound_to_utc("2026-01-15") == "2026-01-14T23:00:00Z"
 
 
-def test_allowlist_rejects_a_fifth_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    names = [str(tmp_path / f"{name}.pst") for name in ("a", "b", "c", "d", "e")]
+SCOPE_NOW = datetime(2026, 9, 28, 12, tzinfo=ZoneInfo("Europe/Paris"))
+
+
+def test_allowlist_rejects_past_the_ceiling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    names = [str(tmp_path / f"{index}.pst") for index in range(17)]
     monkeypatch.setenv("MAIL_PST", ";".join(names))
     monkeypatch.setenv("MAIL_INDEX_DIR", str(tmp_path / "index"))
     with pytest.raises(MailError) as exc:
         allowed_pst_paths()
     assert exc.value.code == 5
+
+
+def _named_pst_layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    names = (
+        "Archive_2019.pst",
+        "Archive_2025.pst",
+        "Archive_2026.pst",
+        "Courrier-recent.pst",
+        "boite.pst",
+    )
+    layout: dict[str, Path] = {}
+    for name in names:
+        path = tmp_path / name
+        path.write_bytes(name.encode())
+        layout[name] = path.resolve()
+    monkeypatch.setenv("MAIL_PST", ";".join(str(path) for path in layout.values()))
+    monkeypatch.setenv("MAIL_INDEX_DIR", str(tmp_path / "index"))
+    return layout
+
+
+def test_recent_scope_keeps_current_previous_and_hot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    layout = _named_pst_layout(tmp_path, monkeypatch)
+    paths = list(layout.values())
+    recent = select_pst_paths(paths, "recent", now=SCOPE_NOW)
+    assert [path.name for path in recent] == [
+        "Archive_2025.pst",
+        "Archive_2026.pst",
+        "Courrier-recent.pst",
+    ]
+    past = select_pst_paths(paths, year="2019", now=SCOPE_NOW)
+    assert [path.name for path in past] == ["Archive_2019.pst"]
+    current = select_pst_paths(paths, "all", "2026", now=SCOPE_NOW)
+    assert [path.name for path in current] == ["Archive_2026.pst", "Courrier-recent.pst"]
+    everyone = select_pst_paths(paths, "all", now=SCOPE_NOW)
+    assert [path.name for path in everyone] == [path.name for path in paths]
+    assert archive_year(tmp_path / "ARCHIVE_2024.PST") == 2024
+    report = cmd_diagnose()
+    assert "portee recente : Archive_2025.pst, Archive_2026.pst, Courrier-recent.pst" in report
+
+
+def test_search_skips_a_stale_archive_outside_the_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    layout = _named_pst_layout(tmp_path, monkeypatch)
+    conn = connect()
+    old = record(
+        layout["Archive_2019.pst"],
+        message_id="<old@cnes.fr>",
+        subject="carte EP 2019",
+        body="carte EP ancienne",
+        identifier=1,
+    )
+    current = record(
+        layout["Archive_2026.pst"],
+        message_id="<now@cnes.fr>",
+        subject="carte EP 2026",
+        body="carte EP actuelle",
+        identifier=2,
+    )
+    stray = record(
+        layout["boite.pst"],
+        message_id="<stray@cnes.fr>",
+        subject="carte EP boite",
+        body="carte EP ailleurs",
+        identifier=3,
+    )
+    for rec, path in (
+        (old, layout["Archive_2019.pst"]),
+        (current, layout["Archive_2026.pst"]),
+        (stray, layout["boite.pst"]),
+    ):
+        insert_record(conn, rec)
+        mark_indexed(conn, path, 1)
+    for name in ("Archive_2025.pst", "Courrier-recent.pst"):
+        mark_indexed(conn, layout[name], 0)
+    conn.commit()
+    layout["Archive_2019.pst"].write_bytes(b"changed")
+    text = cmd_search("carte EP", "", "", "", "8", now=SCOPE_NOW)
+    assert current["id"] in text
+    assert old["id"] not in text
+    assert stray["id"] not in text
+    assert "INDEX PERIME :" not in text
+    assert "Archive_2019.pst" not in text
+    assert "Portee recent : Archive_2025.pst, Archive_2026.pst, Courrier-recent.pst" in text
+    wide = cmd_search("carte EP", "", "", "", "8", scope="all", now=SCOPE_NOW)
+    assert current["id"] in wide
+    assert stray["id"] in wide
+    assert old["id"] not in wide
+    assert "INDEX PERIME : Archive_2019.pst" in wide
 
 
 def test_search_sender_date_and_excerpt(pst: Path, tmp_path: Path):
@@ -284,6 +383,37 @@ def test_index_skips_an_unchanged_file(pst: Path):
     assert left == 1
 
 
+def test_index_prints_each_step(pst: Path, capsys: pytest.CaptureFixture[str]):
+    conn = connect()
+
+    class Store:
+        def open_file(self, path: Path):
+            class Handle:
+                def close(self) -> None:
+                    return None
+
+            return Handle()
+
+        def iter_records(self, path: Path):
+            yield {"_skip": True}
+            yield record(pst)
+
+    summary = index_paths([pst], conn, store=Store())
+    err = capsys.readouterr().err
+    assert "index : 1 fichier(s)" in err
+    assert f"index 1/1 {pst.name} : lecture, {pst.stat().st_size} o" in err
+    assert f"index {pst.name} : 1 messages, 1 ignores," in err
+    assert f"index 1/1 {pst.name} : 1 messages, 1 ignores," in err
+    assert "index termine :" in err
+    assert "1 messages, 1 ignores," in summary
+    capsys.readouterr()
+    again = index_paths([pst], conn, store=Store())
+    skipped = capsys.readouterr().err
+    assert f"index 1/1 {pst.name} : inchange, 1 messages" in skipped
+    assert "lecture" not in skipped
+    assert "inchange, 1 messages" in again
+
+
 def test_changed_file_locked_keeps_its_rows(pst: Path):
     conn = connect()
     calls = {"n": 0}
@@ -378,17 +508,17 @@ def test_search_keeps_the_fresh_pst_when_the_other_is_stale(
     mark_indexed(conn, recent, 1)
     conn.commit()
     recent.write_bytes(b"changed")
-    text = cmd_search("carte EP", "", "", "", "8")
+    text = cmd_search("carte EP", "", "", "", "8", scope="all")
     assert archived["id"] in text
     assert hot["id"] not in text
     assert "INDEX PERIME" in text
     assert recent.name in text
-    empty = cmd_search("absent-total", "", "", "", "8")
+    empty = cmd_search("absent-total", "", "", "", "8", scope="all")
     assert "Aucun hit" in empty
     assert "INDEX PERIME" in empty
     archive.write_bytes(b"also-changed")
     with pytest.raises(MailError) as exc:
-        cmd_search("carte", "", "", "", "8")
+        cmd_search("carte", "", "", "", "8", scope="all")
     assert exc.value.code == 5
     assert "INDEX PERIME" in exc.value.message
 
@@ -694,7 +824,7 @@ def test_skill_describes_the_designation():
     assert "Aucun hit" in text
     assert "n'élargit pas" in text
     assert "tu montres les hits" in text
-    assert "quatre" in text
+    assert "16" in text
     assert "sans scheme" in text
     assert "entre chevrons" in text
     assert "code span" in text

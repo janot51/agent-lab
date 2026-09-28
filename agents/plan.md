@@ -147,10 +147,13 @@ sur le wiki.
 Mail / PST locaux : skill `mail`. L'index est sur le poste, ce n'est pas une
 base vectorielle. Une consigne qui désigne (« le mail de Pierre d'aujourd'hui
 sur la carte EP ») se découpe en expéditeur, jour civil Europe/Paris et sujet.
+Défaut `scope=recent` : `Courrier-recent.pst`, l'archive de l'année en cours
+et celle de l'année précédente. Une année nommée passe `year`. `scope=all`
+seulement si l'utilisateur demande toutes les archives.
 Un seul hit : `mail_get`, tu réponds à partir du corps, tu demandes si on
 ancre. Pas de `mail_stage` sans un oui. Plusieurs hits : tu colles la liste telle quelle dans le chat, sujets en
 liens markdown, pas seulement dans `question`. Pas de `mail_get` ni de stage. Aucun hit : tu le
-dis, tu n'élargis pas la recherche. Une question ouverte attend un choix, puis
+dis, tu nommes la portée, tu n'élargis pas la recherche. Une question ouverte attend un choix, puis
 `mail_get`. L'ancrage attend un oui (« ancre », « stage », « garde-le », ou
 oui à ta question). `layer=piece` seulement s'il le dit. Les pièces jointes
 restent des noms tant qu'il ne demande pas les octets

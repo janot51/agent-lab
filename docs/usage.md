@@ -228,7 +228,7 @@ toi-même, une fois :
 python "$env:AGENT_LAB_HOME/scripts/mail.py" index
 ```
 
-`MAIL_PST` accepte au plus quatre fichiers. Le courrier encore sur le serveur se range dans un petit PST, une ou deux fois par jour. Les archives bougent plus rarement. Outlook fermé, la même commande relit seulement les fichiers dont la taille ou la date a changé. Elle se colle telle quelle dans le Planificateur de tâches. Une recherche continue sur les fichiers à jour. Un fichier en retard est nommé dans la réponse, et un message de ce fichier ne s'ouvre pas tant que son index n'a pas été relancé.
+`MAIL_PST` accepte au plus 16 fichiers. Noms reconnus : `Archive_YYYY.pst` et `Courrier-recent.pst`. `Courrier-recent.pst` reçoit le courrier des derniers mois, une ou deux fois par jour. Chaque archive annuelle ne bouge qu'au rangement de son année. Outlook fermé, la même commande relit seulement les fichiers dont la taille ou la date a changé. Elle se colle telle quelle dans le Planificateur de tâches. Une recherche par défaut (`scope=recent`) porte sur `Courrier-recent.pst`, l'archive de l'année en cours et celle de l'année précédente. Une année nommée passe `year`. `scope=all` interroge toute la liste. La réponse nomme les fichiers interrogés. Un fichier en retard dans cette portée est nommé, et un message de ce fichier ne s'ouvre pas tant que son index n'a pas été relancé. Un PST hors portée n'est pas un fichier en retard.
 
 Équivalent : `/mail le mail de Pierre d'aujourd'hui sur la carte EP`
 

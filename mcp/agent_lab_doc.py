@@ -1092,7 +1092,7 @@ def wiki_unstage(page_id: str, case_dir: str = "") -> str:
 MAIL_REMEDY = (
     "si aucun PST n'est a jour : python $AGENT_LAB_HOME/scripts/mail.py index. "
     "Outlook ferme. La commande ne relit que les fichiers modifies. "
-    "MAIL_PST dans $AGENT_LAB_HOME/.env, quatre PST au plus. "
+    "MAIL_PST dans $AGENT_LAB_HOME/.env, 16 PST au plus. "
     "N'ecris PAS de parseur PST dans l'affaire. "
     "Un chiffre de mail est a confirmer."
 )
@@ -1114,9 +1114,15 @@ MAIL_REMEDY = (
         "sur la carte EP: one hit then mail_get and ask before mail_stage; several "
         "hits, wait, no mail_get yet; zero hits, say so and do not widen the query. "
         "An open question does not get or stage before the user picks a message. "
-        "Stage only after an explicit yes. A trailing INDEX PERIME or "
-        "INDEX ABSENT notice means those files were excluded: still paste the "
-        "hits, name the late files, give the index command, do not run it. "
+        "Stage only after an explicit yes. scope=recent (default) searches "
+        "Courrier-recent.pst, Archive of the current civil year, and Archive of "
+        "the previous year. A named year passes year=YYYY (current year also "
+        "includes Courrier-recent.pst). scope=all only when the user asks for "
+        "every archive. Do not widen scope, year, date, or sender on zero hits. "
+        "The reply names the files searched. A trailing INDEX PERIME or "
+        "INDEX ABSENT notice means those files in the scope were excluded: "
+        "still paste the hits, name the late files, give the index command, "
+        "do not run it. A PST outside the scope is not a late file. "
         "Recherche mail Outlook / PST."
     )
 )
@@ -1126,6 +1132,8 @@ def mail_search(
     after: str = "",
     before: str = "",
     limit: str = "8",
+    scope: str = "recent",
+    year: str = "",
     case_dir: str = "",
 ) -> str:
     """Hits mail sans corps complet."""
@@ -1137,6 +1145,10 @@ def mail_search(
         args += ["--before", before.strip()]
     if limit.strip():
         args += ["--limit", limit.strip()]
+    if scope.strip():
+        args += ["--scope", scope.strip()]
+    if year.strip():
+        args += ["--year", year.strip()]
     code, stdout, stderr = run_script("mail.py", args, root)
     if code != 0 or not stdout.strip():
         return fail(code, stderr or stdout, MAIL_REMEDY)

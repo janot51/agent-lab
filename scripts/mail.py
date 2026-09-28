@@ -10,7 +10,7 @@ Usage
 -----
   mail.py diagnose
   mail.py index          # relit seulement les PST dont la taille ou la date a change
-  mail.py search --query "carte EP" [--sender Pierre] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit 8]
+  mail.py search --query "carte EP" [--sender Pierre] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit 8] [--scope recent|all] [--year YYYY]
   mail.py get --id <id> [--max-chars 4000] [--root .]
   mail.py stage --id <id> --layer memoire|piece --root .
   mail.py unstage --id <id> --root .
@@ -30,6 +30,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,7 +43,9 @@ VERSION = "1.1.0"
 PARIS = ZoneInfo("Europe/Paris")
 DEFAULT_HITS = 8
 MAX_HITS = 25
-MAX_PST = 4
+MAX_PST = 16
+INDEX_PROGRESS_EVERY = 500
+INDEX_PROGRESS_SECONDS = 15
 MAX_STAGED = 100
 EXCERPT_LEN = 180
 GET_CHARS = 4000
@@ -65,7 +68,7 @@ SEARCH_RENDER_RULE = (
     "un seul hit → mail_get, reponds a partir du corps, demande si on ancre. "
     "Pas de mail_stage sans un oui. "
     "Plusieurs hits → liste, pas de get ni de stage, attends le choix. "
-    "Aucun hit → dis-le, n'elargis pas la date ni l'expediteur. "
+    "Aucun hit → dis-le, n'elargis pas la date, l'expediteur, ni la portee. "
     "Question ouverte → liste, get seulement apres un choix, stage seulement apres un oui. "
     "Un avis INDEX PERIME ou INDEX ABSENT en fin de message : montre quand meme les hits, "
     "nomme les fichiers en retard, donne la commande, ne lance pas l'index. "
@@ -76,6 +79,9 @@ SEARCH_RENDER_RULE = (
 
 WORD_RE = re.compile(r"\w+", re.UNICODE)
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ARCHIVE_NAME_RE = re.compile(r"^archive_(\d{4})\.pst$", re.IGNORECASE)
+RECENT_PST_NAME = "courrier-recent.pst"
+YEAR_RE = re.compile(r"^\d{4}$")
 MESSAGE_ID_RE = re.compile(r"^Message-ID:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 FROM_RE = re.compile(r"^From:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 TAG_RE = re.compile(r"<[^>]+>")
@@ -157,6 +163,88 @@ def assert_allowed(pst: str) -> Path:
         if str(path).casefold() == target.casefold():
             return path
     raise MailError(5, "PST hors allowlist MAIL_PST. Pas de lecture hors liste.")
+
+
+def current_civil_year(now: datetime | None = None) -> int:
+    moment = now if now is not None else datetime.now(PARIS)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=PARIS)
+    else:
+        moment = moment.astimezone(PARIS)
+    return moment.year
+
+
+def archive_year(path: Path) -> int | None:
+    match = ARCHIVE_NAME_RE.match(path.name)
+    if match is None:
+        return None
+    return int(match.group(1))
+
+
+def is_recent_pst(path: Path) -> bool:
+    return path.name.casefold() == RECENT_PST_NAME
+
+
+def select_pst_paths(
+    paths: list[Path],
+    scope: str = "recent",
+    year: str = "",
+    now: datetime | None = None,
+) -> list[Path]:
+    """Fichiers de la portee. year gagne sur scope. Defaut : annee courante,
+    annee precedente, et Courrier-recent.pst.
+    """
+    wanted = (year or "").strip()
+    chosen = (scope or "").strip().lower()
+    if wanted:
+        if not YEAR_RE.fullmatch(wanted):
+            raise MailError(2, "year : quatre chiffres, ex. 2021.")
+        if chosen not in {"", "recent", "all", "year"}:
+            raise MailError(2, "scope : recent ou all.")
+        return _paths_for_year(paths, int(wanted), now)
+    if chosen in {"", "recent"}:
+        return _paths_for_recent(paths, now)
+    if chosen == "all":
+        return list(paths)
+    raise MailError(2, "scope : recent ou all.")
+
+
+def _paths_for_year(paths: list[Path], target: int, now: datetime | None) -> list[Path]:
+    civil = current_civil_year(now)
+    selected = [
+        path
+        for path in paths
+        if archive_year(path) == target or (target == civil and is_recent_pst(path))
+    ]
+    if selected:
+        return selected
+    expected = f"Archive_{target}.pst"
+    if target == civil:
+        expected += ", Courrier-recent.pst"
+    raise MailError(5, f"Portee annee {target} : aucun {expected} dans MAIL_PST.")
+
+
+def _paths_for_recent(paths: list[Path], now: datetime | None) -> list[Path]:
+    civil = current_civil_year(now)
+    keep = {civil, civil - 1}
+    selected = [
+        path for path in paths if is_recent_pst(path) or archive_year(path) in keep
+    ]
+    if selected:
+        return selected
+    raise MailError(
+        5,
+        "Portee recente : aucun Courrier-recent.pst, "
+        f"Archive_{civil}.pst ni Archive_{civil - 1}.pst dans MAIL_PST. "
+        "scope=all interroge toute la liste.",
+    )
+
+
+def scope_note(paths: list[Path], scope: str, year: str) -> str:
+    wanted = (year or "").strip()
+    label = f"annee {wanted}" if wanted else ((scope or "recent").strip().lower() or "recent")
+    names = ", ".join(path.name for path in paths)
+    return f"Portee {label} : {names}."
 
 
 def decode_bytes(raw: bytes) -> str:
@@ -563,7 +651,7 @@ def gap_message(gaps: list[str], *, partial: bool) -> str:
         lines.append(
             "Montre les hits des PST a jour. Nomme les fichiers en retard. "
             "Donne la commande. Ne lance pas l'index. "
-            "N'elargis pas la date ni l'expediteur. "
+            "N'elargis pas la date, l'expediteur, ni la portee. "
             "Si la question porte sur le courrier du jour et qu'un fichier en retard "
             "peut le contenir, dis que ces messages ne sont pas dans ce resultat."
         )
@@ -751,14 +839,19 @@ def format_hit(row: sqlite3.Row, index: int) -> str:
     )
 
 
-def format_search(rows: list[sqlite3.Row]) -> str:
+def format_search(rows: list[sqlite3.Row], scope_note_text: str = "") -> str:
+    note = f"{scope_note_text}\n\n" if scope_note_text else ""
     if not rows:
         return (
             f"{LAYER_NOTE}\n\n"
+            f"{note}"
             "Aucun hit.\n"
-            "Ne pas elargir la date ni l'expediteur en silence."
+            "Ne pas elargir la date, l'expediteur, ni la portee en silence."
         )
-    lines = [LAYER_NOTE, "", SEARCH_RENDER_RULE, "", f"{len(rows)} hit(s)"]
+    lines = [LAYER_NOTE, ""]
+    if scope_note_text:
+        lines.extend([scope_note_text, ""])
+    lines.extend([SEARCH_RENDER_RULE, "", f"{len(rows)} hit(s)"])
     for index, row in enumerate(rows, start=1):
         lines.append(format_hit(row, index))
     return "\n".join(lines)
@@ -1416,6 +1509,28 @@ class PffStore:
             handle.close()
 
 
+def index_note(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def format_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} o"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} Ko"
+    if size < 1024 * 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} Mo"
+    return f"{size / (1024 * 1024 * 1024):.1f} Go"
+
+
+def format_elapsed(seconds: float) -> str:
+    whole = max(0, int(seconds))
+    if whole < 60:
+        return f"{whole} s"
+    minutes, secs = divmod(whole, 60)
+    return f"{minutes} min {secs} s"
+
+
 def index_paths(
     paths: list[Path],
     conn: sqlite3.Connection,
@@ -1424,7 +1539,9 @@ def index_paths(
 ) -> str:
     reader = store or PffStore()
     lines = [f"{TOOL} {VERSION}"]
-    for path in paths:
+    total = len(paths)
+    index_note(f"index : {total} fichier(s)")
+    for ordinal, path in enumerate(paths, start=1):
         if not path.is_file():
             raise MailError(5, f"PST ABSENT : {path}")
         if not force and pst_status(conn, path) == "fresh":
@@ -1432,8 +1549,12 @@ def index_paths(
                 "SELECT COUNT(*) AS n FROM messages WHERE pst = ?",
                 (str(path),),
             ).fetchone()["n"]
-            lines.append(f"{path.name} : inchange, {count} messages")
+            line = f"{path.name} : inchange, {count} messages"
+            lines.append(line)
+            index_note(f"index {ordinal}/{total} {line}")
             continue
+        size = path.stat().st_size
+        index_note(f"index {ordinal}/{total} {path.name} : lecture, {format_size(size)}")
         probe = reader.open_file(path)
         probe.close()
         delete_pst_rows(conn, str(path))
@@ -1441,6 +1562,8 @@ def index_paths(
         count = 0
         skipped = 0
         batch = 0
+        started = time.monotonic()
+        last_note = started
         for rec in reader.iter_records(path):
             if rec.get("_skip"):
                 skipped += 1
@@ -1448,14 +1571,32 @@ def index_paths(
             insert_record(conn, rec)
             count += 1
             batch += 1
-            if batch >= 500:
+            now = time.monotonic()
+            due = (
+                count == 1
+                or batch >= INDEX_PROGRESS_EVERY
+                or now - last_note >= INDEX_PROGRESS_SECONDS
+            )
+            if batch >= INDEX_PROGRESS_EVERY:
                 conn.commit()
                 batch = 0
-                print(f"index {path.name}: {count}", file=sys.stderr)
+            if due:
+                index_note(
+                    f"index {path.name} : {count} messages, "
+                    f"{skipped} ignores, {format_elapsed(now - started)}"
+                )
+                last_note = now
         mark_indexed(conn, path, count)
         conn.commit()
-        lines.append(f"{path.name} : {count} messages, {skipped} ignores")
-    lines.append(f"index : {index_db_path()}")
+        line = (
+            f"{path.name} : {count} messages, {skipped} ignores, "
+            f"{format_elapsed(time.monotonic() - started)}"
+        )
+        lines.append(line)
+        index_note(f"index {ordinal}/{total} {line}")
+    done = f"index termine : {index_db_path()}"
+    lines.append(done)
+    index_note(done)
     return "\n".join(lines)
 
 
@@ -1469,6 +1610,11 @@ def cmd_diagnose(conn: sqlite3.Connection | None = None) -> str:
             f"index : {index_db_path()}",
             f"allowlist : {len(paths)}",
         ]
+        try:
+            recent = select_pst_paths(paths, "recent")
+            lines.append("portee recente : " + ", ".join(path.name for path in recent))
+        except MailError as exc:
+            lines.append(exc.message)
         try:
             import pypff  # noqa: F401
 
@@ -1487,16 +1633,26 @@ def cmd_diagnose(conn: sqlite3.Connection | None = None) -> str:
             db.close()
 
 
-def cmd_search(query: str, sender: str, after: str, before: str, limit: str) -> str:
-    paths = allowed_pst_paths()
+def cmd_search(
+    query: str,
+    sender: str,
+    after: str,
+    before: str,
+    limit: str,
+    scope: str = "recent",
+    year: str = "",
+    now: datetime | None = None,
+) -> str:
+    selected = select_pst_paths(allowed_pst_paths(), scope, year, now)
+    note = scope_note(selected, scope, year)
     conn = connect()
     try:
-        settle_open_touches(conn, paths)
-        fresh, gaps = partition_paths(conn, paths)
+        settle_open_touches(conn, selected)
+        fresh, gaps = partition_paths(conn, selected)
         if not fresh:
-            raise MailError(5, gap_message(gaps, partial=False))
+            raise MailError(5, note + "\n" + gap_message(gaps, partial=False))
         rows = search_rows(conn, query, sender, after, before, parse_limit(limit), fresh)
-        text = format_search(rows)
+        text = format_search(rows, note)
         if gaps:
             text += "\n\n" + gap_message(gaps, partial=True)
         return text
@@ -1557,6 +1713,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("--after", default="")
     p_search.add_argument("--before", default="")
     p_search.add_argument("--limit", default=str(DEFAULT_HITS))
+    p_search.add_argument("--scope", default="recent", help="recent ou all")
+    p_search.add_argument("--year", default="", help="Archive_YYYY, et Courrier-recent si annee en cours")
     p_get = sub.add_parser("get", help="corps tronque, sans ecrire")
     p_get.add_argument("--id", required=True)
     p_get.add_argument("--max-chars", default=str(GET_CHARS))
@@ -1591,7 +1749,17 @@ def main(argv: list[str] | None = None) -> int:
                 conn.close()
             return 0
         if args.command == "search":
-            print(cmd_search(args.query, args.sender, args.after, args.before, args.limit))
+            print(
+                cmd_search(
+                    args.query,
+                    args.sender,
+                    args.after,
+                    args.before,
+                    args.limit,
+                    args.scope,
+                    args.year,
+                )
+            )
             return 0
         if args.command == "get":
             root = Path(args.root).expanduser().resolve()
