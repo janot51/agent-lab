@@ -33,7 +33,9 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
    Aucun chemin absolu à connaître. `file="sources/nom.ext"` (relatif à la
    racine) ou `file="nom.ext"` (cherché dans `sources/`). Défauts :
    `layout=auto`, `vlm=off`, sans `force`. Ne remplis pas ces arguments
-   pour « être complet ».
+   pour « être complet ». Un fichier `LOURD` ne part pas dans le lot.
+   `allow_heavy=true` seulement après un oui de l'utilisateur, sur ce seul
+   fichier. Pas de second essai automatique.
 3. **Repli CLI, uniquement si le serveur MCP est hors service** :
    `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
    `$AGENT_LAB_HOME` est une variable d'environnement. Ne code jamais un chemin en dur.

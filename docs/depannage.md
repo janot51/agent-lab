@@ -27,12 +27,14 @@ bloquent pas.
 | L'agent cite le wiki comme une mesure | Skill wiki non chargée, ou `wiki_stage` sauté | Chiffre wiki = « à confirmer ». Ancrer, NOTES.md « mémoire » |
 | L'agent relance `doc_extract` alors que `extracts/` est plein | La consigne commençait par « extraire », ou `layout` / `vlm` changés | Lire le `.md`. L'inventaire marque `DEJA EXTRAIT`. Sans `force=true`, les octets inchangés ne sont pas réécrits |
 | L'inventaire dit `PERIME` | Le fichier dans `sources/` a changé, l'extrait garde l'ancien sha256 | Ne pas citer cet extrait. `doc_extract(file=…, force=true)` sur ce seul fichier |
+| L'inventaire ou l'extraction reste bloqué sur un fichier | PDF, classeur, DOCX ou PPTX qui ne revient pas | Le lot continue. Le fichier est `LOURD`. `allow_heavy=true` seulement après un oui, sur ce fichier |
 | Image cassée dans l'aperçu de `output/*.md` | Lien `](sources/` ou `](extracts/` sans `../` | `../sources/…` ou `../extracts/…`. `case_lint` avertit `LIEN` |
 | `plan` refuse de lire un PNG | Verrou voulu : seuls `vision` et `doc_describe_image` voient les pixels | Passer le chemin à `doc_describe_image`. Ne pas élargir `permission.read` |
 | L'agent rasterise à nouveau une page déjà en PNG | `dpi` ou `force` remplis, ou second appel | Servir `extracts/<pdf>.pN.png`. `force` seulement si l'utilisateur demande de remplacer |
 | L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
 | Retirer un mail ou une page déjà ancrée | Effacer le `.md` à la main laisse la ligne du journal | `mail_unstage(id=…)` ou `wiki_unstage(page_id=…)`, seulement après un oui. Le tool liste les citations restantes sans les réécrire |
 | Recherche Confluence sans lien cliquable | La liste est seulement dans le widget `question` (texte brut, titre + id) | Les URL sont dans le message de chat, `[titre](url)`, avant le widget. Relancer `/wiki` |
+| Lien mail « lire » qui ne s'ouvre pas | Le href a été réécrit en `C:/`, `/C:/` ou `file:///` : le webview retire ces formes | Le href doit rester `extracts/mail/_preview/….txt`, chemin relatif, sans lecteur. Relancer la recherche |
 | L'agent télécharge des PJ Confluence | Hors contrat v1 | URL + noms seulement. Cherry-pick manuel |
 | L'agent rend la page 2 pour « figure 2 » | Confusion figure / page | `figure="2"` (légende localisée). `pages` = index de feuille PDF seulement |
 | Colonnes de datasheet entrelacées | Page routée en `layout` | `doc_extract(file=..., layout="off")` sur ce fichier |

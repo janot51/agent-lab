@@ -175,7 +175,10 @@ def mirror_state(root: Path, subdir: str, source: str) -> str:
         "Cheap, O(1). Use this FIRST on any new case folder, before "
         "deciding what to extract. PERIME means the source bytes changed: "
         "do not read that extract, doc_extract(file=..., force=true) on that "
-        "file only. Inventaire d'un dossier d'affaire : pages, "
+        "file only. A file that does not answer in time is LOURD: it stays in "
+        "the list and is excluded from a batch extract. "
+        "doc_extract(file=..., allow_heavy=true) only after the user agrees, "
+        "on that one file. Inventaire d'un dossier d'affaire : pages, "
         "feuilles, diapositives, fichiers scannes, extraits perimes."
     )
 )
@@ -230,6 +233,8 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         flags = []
         if item["needs_ocr"]:
             flags.append("NEEDS_OCR")
+        if item.get("heavy"):
+            flags.append("LOURD")
         if not item["supported"]:
             flags.append("NON PRIS EN CHARGE")
         suffix = f"  [{' '.join(flags)}]" if flags else ""
@@ -247,9 +252,22 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         )
     if report["unsupported"]:
         lines.append("Non pris en charge : " + ", ".join(report["unsupported"]))
-    pending = [name for name, state in states.items() if state == "A EXTRAIRE"]
+    pending = [
+        name
+        for name, state in states.items()
+        if state == "A EXTRAIRE" and name not in set(report.get("heavy") or [])
+    ]
     stale = [name for name, state in states.items() if state == "PERIME"]
+    heavy = list(report.get("heavy") or [])
     lines.append("\nCes comptages sont reels, pas estimes.")
+    if heavy:
+        lines.append(
+            "LOURD : sonde interrompue, ces fichiers ne partent pas dans une "
+            "extraction groupee. doc_extract(file=..., allow_heavy=true) "
+            "seulement apres accord sur ce fichier : "
+            + ", ".join(heavy)
+            + "."
+        )
     if stale:
         lines.append(
             "PERIME : les octets ont change, relire l'extrait est faux. "
@@ -257,7 +275,7 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
             + ", ".join(stale)
             + "."
         )
-    if not pending and not stale:
+    if not pending and not stale and not heavy:
         lines.append(
             "Tous les extraits sont deja la. Prochaine etape : lire extracts/ "
             "par tranches. Ne rappelle pas doc_extract."
@@ -292,7 +310,11 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         "extracts/, pas rappeler cet outil. "
         "file is optional. Prefer a path from the case root: sources/foo.pdf. "
         "A bare name foo.pdf is looked up in subdir (default sources/). "
-        "Do not retry with force=true when the error is 'fichier absent'."
+        "Do not retry with force=true when the error is 'fichier absent'. "
+        "allow_heavy=true removes the per-file time budget. Use it only after "
+        "the user agrees, on one LOURD file. Do not retry a heavy file "
+        "automatically. A batch without allow_heavy leaves a file that exceeds "
+        "the budget and continues with the others."
     )
 )
 def doc_extract(
@@ -305,6 +327,7 @@ def doc_extract(
     vlm_verify: bool = False,
     vlm_max_pages: int = 20,
     section: str = "",
+    allow_heavy: bool = False,
 ) -> str:
     """Extraction vers extracts/. `file` : `sources/a.pdf` ou le nom seul dans `subdir`."""
     root = resolve_case(case_dir)
@@ -328,6 +351,8 @@ def doc_extract(
         args.append("--force")
     if vlm_verify:
         args.append("--vlm-verify")
+    if allow_heavy:
+        args.append("--allow-heavy")
 
     code, stdout, stderr = run_script("extract.py", args, root)
     if code == 4:
@@ -355,6 +380,7 @@ def doc_extract(
         "skipped": "inchange(s)",
         "unsupported": "non pris en charge",
         "failed": "echec(s)",
+        "heavy": "lourd(s)",
     }
     lines = [
         f"Extraction de {root.name} : "
@@ -385,6 +411,15 @@ def doc_extract(
             lines.append(f"    ! {warning}")
         if item.get("error"):
             lines.append(f"    ECHEC : {item['error']}")
+
+    heavy = [item["source"] for item in report["files"] if item.get("status") == "heavy"]
+    if heavy:
+        lines.append(
+            "LOURD : extraction interrompue. Pas de second essai automatique. "
+            "doc_extract(file=..., allow_heavy=true) apres accord, sur ce seul fichier : "
+            + ", ".join(heavy)
+            + "."
+        )
 
     if counts.get("skipped"):
         lines.append(f"({counts['skipped']} fichier(s) inchange(s), non reextraits)")
@@ -1107,9 +1142,11 @@ MAIL_REMEDY = (
         "UTC instants, or YYYY-MM-DD civil days in Europe/Paris (start of that "
         "local day). Default limit=8, max 25. Paste every hit into the chat with "
         "one summary line each. The subject is a markdown link whose href is a "
-        "scheme-less path in angle brackets, starting with / and ending in .txt. "
-        "Keep that href. file:///, vscode://, outlook: and a bare code span do "
-        "not open. Paste that list into the chat before any question-tool call. "
+        "case-relative path extracts/mail/_preview/<id>.txt, with no scheme and "
+        "no drive letter. Keep that href. C:/, /C:/, file:///, vscode://, "
+        "outlook: and a bare code span do not open. The preview txt is not an "
+        "anchor and is not cited. Paste that list into the chat before any "
+        "question-tool call. "
         "A designation such as mail de Pierre aujourd'hui "
         "sur la carte EP: one hit then mail_get and ask before mail_stage; several "
         "hits, wait, no mail_get yet; zero hits, say so and do not widen the query. "
@@ -1119,10 +1156,11 @@ MAIL_REMEDY = (
         "the previous year. A named year passes year=YYYY (current year also "
         "includes Courrier-recent.pst). scope=all only when the user asks for "
         "every archive. Do not widen scope, year, date, or sender on zero hits. "
-        "The reply names the files searched. A trailing INDEX PERIME or "
-        "INDEX ABSENT notice means those files in the scope were excluded: "
-        "still paste the hits, name the late files, give the index command, "
-        "do not run it. A PST outside the scope is not a late file. "
+        "The reply names the files searched. A trailing INDEX PERIME notice "
+        "means Outlook likely touched the file: the hits from SQLite are still "
+        "included. Paste them, name the warning, give the index command, do not "
+        "run it. INDEX ABSENT means that file has no rows and was excluded. "
+        "A PST outside the scope is not a late file. "
         "Recherche mail Outlook / PST."
     )
 )

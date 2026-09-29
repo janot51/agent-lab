@@ -44,7 +44,9 @@ Procédure : regarde d'abord `extracts/`. Un `.md` accompagné de son
 octets ont changé : ne lis pas cet extrait, `doc_extract(file=…, force=true)`
 sur ce seul fichier. Un seul `doc_extract` ensuite,
 sans `file` seulement s'il reste des sources sans miroir, sans `force`,
-`layout` et `vlm` laissés par défaut. Si tu cibles un fichier manquant :
+`layout` et `vlm` laissés par défaut. Un fichier `LOURD` ne part pas dans
+ce lot. `allow_heavy=true` seulement après un oui, sur ce seul fichier.
+Si tu cibles un fichier manquant :
 `file="sources/nom.ext"` ou le nom seul. Une autre passe (`layout`, `vlm`)
 exige `force=true` sur ce seul fichier. Ensuite lecture par tranches, puis
 3 à 8 lignes par document — nature du document, grandeurs clés avec unités

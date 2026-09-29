@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: mail.py  v1.1.0
+agent-lab :: mail.py  v1.2.0
 
 Index local des PST en allowlist, hors de l'affaire. Lecture seule, aucun
 appel reseau. La recherche tape SQLite FTS. Seul un message designe est
@@ -10,7 +10,7 @@ Usage
 -----
   mail.py diagnose
   mail.py index          # relit seulement les PST dont la taille ou la date a change
-  mail.py search --query "carte EP" [--sender Pierre] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit 8] [--scope recent|all] [--year YYYY]
+  mail.py search --query "carte EP" [--sender Pierre] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit 8] [--scope recent|all] [--year YYYY] [--root .]
   mail.py get --id <id> [--max-chars 4000] [--root .]
   mail.py stage --id <id> --layer memoire|piece --root .
   mail.py unstage --id <id> --root .
@@ -39,7 +39,8 @@ from zoneinfo import ZoneInfo
 
 SCRIPTS = Path(__file__).resolve().parent
 TOOL = "agent-lab/mail.py"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
+PREVIEW_REL = Path("extracts") / "mail" / "_preview"
 PARIS = ZoneInfo("Europe/Paris")
 DEFAULT_HITS = 8
 MAX_HITS = 25
@@ -56,11 +57,13 @@ LAYER_NOTE = (
 )
 SEARCH_RENDER_RULE = (
     "RESTITUE CETTE LISTE TELLE QUELLE dans le message de chat. "
-    "Le sujet est un lien markdown. Son href est le chemin entre chevrons, "
-    "sans scheme : il commence par / et finit par .txt. "
-    "Garde ce href tel quel, chevrons compris. "
-    "Pas de file:///, pas de vscode://, pas de outlook:, pas de .md, "
+    "Le sujet est un lien markdown. Son href est un chemin relatif de l'affaire : "
+    "il commence par extracts/mail/_preview/ et finit par .txt. "
+    "Garde ce href tel quel. "
+    "Pas de barre initiale, pas de chevrons, pas de C:, pas de /C:, "
+    "pas de file:///, pas de vscode://, pas de outlook:, pas de .md, "
     "pas un chemin seul en code span : ces formes ne s'ouvrent pas. "
+    "Un apercu .txt n'est pas un ancrage : pas de journal, on ne le cite pas. "
     "Le tool question n'affiche que du texte brut : colle la liste dans le chat "
     "AVANT de l'appeler. Une liste seulement dans question laisse l'utilisateur "
     "sans lien. Ne reecris pas les lignes, ne retire pas les URL. "
@@ -70,10 +73,10 @@ SEARCH_RENDER_RULE = (
     "Plusieurs hits → liste, pas de get ni de stage, attends le choix. "
     "Aucun hit → dis-le, n'elargis pas la date, l'expediteur, ni la portee. "
     "Question ouverte → liste, get seulement apres un choix, stage seulement apres un oui. "
-    "Un avis INDEX PERIME ou INDEX ABSENT en fin de message : montre quand meme les hits, "
-    "nomme les fichiers en retard, donne la commande, ne lance pas l'index. "
-    "Si la question porte sur le courrier du jour et que ce fichier est dans l'avis, "
-    "dis que ces messages ne sont pas dans ce resultat. "
+    "Un avis INDEX PERIME en fin de message : les hits de ce fichier sont deja dans le resultat. "
+    "Montre-les. Nomme l'avertissement, donne la commande, ne lance pas l'index. "
+    "Ce n'est pas une exclusion : Outlook change souvent la date ou la taille en ouvrant le PST. "
+    "Un avis INDEX ABSENT ou PST ABSENT : ce fichier n'a pas de lignes, dis-le. "
     f"Plafond d'affichage {MAX_HITS}."
 )
 
@@ -631,33 +634,44 @@ def status_line(path: Path, status: str) -> str:
 def partition_paths(
     conn: sqlite3.Connection, paths: list[Path]
 ) -> tuple[list[Path], list[str]]:
-    fresh: list[Path] = []
+    """Fichiers deja indexes, meme perimes, plus les avertissements.
+
+    Un PST perime reste cherchable : les lignes sont dans SQLite. Outlook
+    change souvent la date ou la taille en ouvrant le fichier. Seuls un
+    index absent et un fichier absent n'ont rien a interroger.
+    """
+    searchable: list[Path] = []
     gaps: list[str] = []
     for path in paths:
         status = pst_status(conn, path)
-        if status == "fresh":
-            fresh.append(path)
-        else:
-            line = status_line(path, status)
-            if line:
-                gaps.append(line)
-    return fresh, gaps
+        if status in {"fresh", "stale"}:
+            searchable.append(path)
+        line = status_line(path, status)
+        if line:
+            gaps.append(line)
+    return searchable, gaps
 
 
 def gap_message(gaps: list[str], *, partial: bool) -> str:
-    lines = list(gaps)
-    if partial:
-        lines.append("Ces fichiers sont exclus de la recherche.")
+    stale = [line for line in gaps if line.startswith("INDEX PERIME")]
+    blocked = [line for line in gaps if line not in stale]
+    lines: list[str] = []
+    if stale:
+        lines.extend(stale)
         lines.append(
-            "Montre les hits des PST a jour. Nomme les fichiers en retard. "
-            "Donne la commande. Ne lance pas l'index. "
-            "N'elargis pas la date, l'expediteur, ni la portee. "
-            "Si la question porte sur le courrier du jour et qu'un fichier en retard "
-            "peut le contenir, dis que ces messages ne sont pas dans ce resultat."
+            "Ces fichiers ont change depuis le dernier index. "
+            "Les hits viennent quand meme de SQLite. "
+            "Outlook suffit souvent a changer la date ou la taille, sans nouveau message. "
+            "Nomme cet avertissement. Donne la commande. Ne lance pas l'index. "
+            "N'elargis pas la date, l'expediteur, ni la portee."
         )
-    else:
-        lines.append("La recherche ne reindexe pas toute seule.")
-    lines.append(INDEX_COMMAND)
+    if blocked:
+        lines.extend(blocked)
+        lines.append("Ces fichiers n'ont pas de lignes dans l'index : ils sont exclus.")
+        if not partial:
+            lines.append("La recherche ne reindexe pas toute seule.")
+    if stale or blocked:
+        lines.append(INDEX_COMMAND)
     return "\n".join(lines)
 
 
@@ -699,29 +713,46 @@ def settle_open_touches(
 
 
 def freshness_report(conn: sqlite3.Connection, paths: list[Path]) -> str:
-    fresh, gaps = partition_paths(conn, paths)
-    if not gaps:
+    _searchable, gaps = partition_paths(conn, paths)
+    return gap_message(gaps, partial=True)
+
+
+def pst_on_allowlist(pst: str) -> Path:
+    target = str(Path(pst)).casefold()
+    for path in allowed_pst_paths():
+        if str(path).casefold() == target:
+            return path
+    raise MailError(5, "message hors allowlist MAIL_PST.")
+
+
+def index_lag_note(conn: sqlite3.Connection, pst: str) -> str:
+    """Avertissement si le fichier a bouge. N'empeche pas de lire SQLite."""
+    match = pst_on_allowlist(pst)
+    status = pst_status(conn, match)
+    if status == "fresh":
         return ""
-    lines = list(gaps)
-    if fresh:
-        lines.append("Les autres fichiers restent cherchables.")
-    lines.append("La recherche ne reindexe pas toute seule.")
-    lines.append(INDEX_COMMAND)
-    return "\n".join(lines)
+    if status == "stale":
+        return (
+            f"{status_line(match, status)}\n"
+            "Le texte vient de l'index SQLite, pas d'une relecture du PST.\n"
+            + INDEX_COMMAND
+        )
+    return gap_message([status_line(match, status)], partial=False)
 
 
 def require_fresh_pst(conn: sqlite3.Connection, pst: str) -> None:
-    target = str(Path(pst)).casefold()
-    match = None
-    for path in allowed_pst_paths():
-        if str(path).casefold() == target:
-            match = path
-            break
-    if match is None:
-        raise MailError(5, "message hors allowlist MAIL_PST.")
-    if pst_status(conn, match) == "fresh":
+    """Reserve a l'export : les octets viennent du fichier, pas de SQLite."""
+    match = pst_on_allowlist(pst)
+    status = pst_status(conn, match)
+    if status == "fresh":
         return
-    raise MailError(5, freshness_report(conn, [match]))
+    raise MailError(
+        5,
+        f"{status_line(match, status)}\n"
+        "Export refuse : les octets viennent du PST, pas de SQLite. "
+        "Relance l'index, Outlook ferme.\n"
+        + INDEX_COMMAND,
+    )
 
 
 def parse_limit(raw: str) -> int:
@@ -772,8 +803,8 @@ def search_rows(
     return list(conn.execute(sql, params))
 
 
-def preview_dir() -> Path:
-    path = index_db_path().parent / "preview"
+def preview_dir(root: Path) -> Path:
+    path = root.resolve() / PREVIEW_REL
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -783,19 +814,20 @@ def link_label(value: str) -> str:
     return text or "(sans sujet)"
 
 
-def preview_href(path: Path) -> str:
-    # Le webview retire un href file: ou vscode: avant le clic : le sujet reste
-    # bleu, getAttribute("href") est vide. Un chemin qui commence par / est
-    # conserve, RW l'ouvre, et .txt evite le visualiseur markdown.
-    # Un code span du meme chemin est refuse : validateFiles n'accepte que
-    # le workspace.
-    text = path.resolve().as_posix()
-    if len(text) >= 2 and text[1] == ":":
-        text = "/" + text
-    return text
+def preview_href(path: Path, root: Path) -> str:
+    # Le webview retire un href file:, vscode: ou C: avant le clic.
+    # Un /C: passe DOMPurify, mais le modele le reecrit en C: (</C: ressemble
+    # a une balise) et le clic ne mene nulle part. Un chemin relatif du
+    # workspace, avec un point dans le nom, est ouvert par Kilo.
+    # Un code span du meme chemin hors workspace est refuse : validateFiles
+    # n'accepte que l'affaire.
+    rel = path.resolve().relative_to(root.resolve()).as_posix()
+    if rel.startswith("/") or ":" in rel or rel.startswith("."):
+        raise MailError(5, f"href d'apercu inutilisable : {rel}")
+    return rel
 
 
-def write_preview(row: sqlite3.Row) -> str:
+def write_preview(row: sqlite3.Row, root: Path) -> str:
     sender = row["sender_name"] or "?"
     if row["sender_address"]:
         sender = f"{sender} <{row['sender_address']}>"
@@ -819,19 +851,19 @@ def write_preview(row: sqlite3.Row) -> str:
             "",
         ]
     )
-    dest = preview_dir() / f"{row['id']}.txt"
+    dest = preview_dir(root) / f"{row['id']}.txt"
     dest.write_text(page, encoding="utf-8")
-    return preview_href(dest)
+    return preview_href(dest, root)
 
 
-def format_hit(row: sqlite3.Row, index: int) -> str:
+def format_hit(row: sqlite3.Row, index: int, root: Path) -> str:
     try:
         attachments = json.loads(row["attachments_json"] or "[]")
     except json.JSONDecodeError:
         attachments = []
     names = ", ".join(item.get("name") or "" for item in attachments if item.get("name")) or "-"
     sender = row["sender_name"] or row["sender_address"] or "?"
-    link = f"[{link_label(row['subject'])}](<{write_preview(row)}>)"
+    link = f"[{link_label(row['subject'])}]({write_preview(row, root)})"
     return (
         f"{index}. {link}  id={row['id']}  date={row['sent_utc'] or '?'} "
         f"de={sender}  pst={row['pst_name']}  pj={names}\n"
@@ -839,7 +871,11 @@ def format_hit(row: sqlite3.Row, index: int) -> str:
     )
 
 
-def format_search(rows: list[sqlite3.Row], scope_note_text: str = "") -> str:
+def format_search(
+    rows: list[sqlite3.Row],
+    scope_note_text: str = "",
+    root: Path | None = None,
+) -> str:
     note = f"{scope_note_text}\n\n" if scope_note_text else ""
     if not rows:
         return (
@@ -851,9 +887,10 @@ def format_search(rows: list[sqlite3.Row], scope_note_text: str = "") -> str:
     lines = [LAYER_NOTE, ""]
     if scope_note_text:
         lines.extend([scope_note_text, ""])
+    case = (root or Path.cwd()).resolve()
     lines.extend([SEARCH_RENDER_RULE, "", f"{len(rows)} hit(s)"])
     for index, row in enumerate(rows, start=1):
-        lines.append(format_hit(row, index))
+        lines.append(format_hit(row, index, case))
     return "\n".join(lines)
 
 
@@ -1012,7 +1049,7 @@ def stage_message(conn: sqlite3.Connection, root: Path, short_id: str, layer: st
         )
     if len(messages) >= MAX_STAGED:
         raise MailError(5, f"plafond {MAX_STAGED} messages stages dans cette affaire.")
-    require_fresh_pst(conn, row["pst"])
+    lag = index_lag_note(conn, row["pst"])
     try:
         attachments = json.loads(row["attachments_json"] or "[]")
     except json.JSONDecodeError:
@@ -1040,11 +1077,13 @@ def stage_message(conn: sqlite3.Connection, root: Path, short_id: str, layer: st
     )
     data["messages"] = messages
     write_case_index(root, data)
+    notice = f"\n\n{lag}" if lag else ""
     return (
         f"{LAYER_NOTE}\n\n"
         f"Ancre : {rel}\n"
         "Lis ce fichier. Ne rappelle pas mail_get ni mail_stage.\n"
         f"A coller dans NOTES.md : {notes_line(row, chosen, rel)}"
+        f"{notice}"
     )
 
 
@@ -1642,19 +1681,23 @@ def cmd_search(
     scope: str = "recent",
     year: str = "",
     now: datetime | None = None,
+    root: Path | None = None,
 ) -> str:
     selected = select_pst_paths(allowed_pst_paths(), scope, year, now)
     note = scope_note(selected, scope, year)
     conn = connect()
     try:
         settle_open_touches(conn, selected)
-        fresh, gaps = partition_paths(conn, selected)
-        if not fresh:
+        searchable, gaps = partition_paths(conn, selected)
+        if not searchable:
             raise MailError(5, note + "\n" + gap_message(gaps, partial=False))
-        rows = search_rows(conn, query, sender, after, before, parse_limit(limit), fresh)
-        text = format_search(rows, note)
-        if gaps:
-            text += "\n\n" + gap_message(gaps, partial=True)
+        rows = search_rows(
+            conn, query, sender, after, before, parse_limit(limit), searchable
+        )
+        text = format_search(rows, note, root)
+        notice = gap_message(gaps, partial=True)
+        if notice:
+            text += "\n\n" + notice
         return text
     finally:
         conn.close()
@@ -1666,14 +1709,17 @@ def cmd_get(short_id: str, max_chars: str, root: Path) -> str:
     try:
         settle_open_touches(conn, paths)
         row = fetch_message(conn, short_id, paths)
-        require_fresh_pst(conn, row["pst"])
+        lag = index_lag_note(conn, row["pst"])
         entry = staged_entry(root, row["id"])
         staged = str(entry.get("path")) if entry else ""
         try:
             cap = int(max_chars)
         except ValueError:
             cap = GET_CHARS
-        return format_get(row, cap, staged)
+        text = format_get(row, cap, staged)
+        if lag:
+            text += "\n\n" + lag
+        return text
     finally:
         conn.close()
 
@@ -1715,6 +1761,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("--limit", default=str(DEFAULT_HITS))
     p_search.add_argument("--scope", default="recent", help="recent ou all")
     p_search.add_argument("--year", default="", help="Archive_YYYY, et Courrier-recent si annee en cours")
+    p_search.add_argument("--root", default=".", help="affaire : apercu extracts/mail/_preview/")
     p_get = sub.add_parser("get", help="corps tronque, sans ecrire")
     p_get.add_argument("--id", required=True)
     p_get.add_argument("--max-chars", default=str(GET_CHARS))
@@ -1758,6 +1805,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.limit,
                     args.scope,
                     args.year,
+                    root=Path(args.root).expanduser().resolve(),
                 )
             )
             return 0

@@ -46,7 +46,7 @@ La réponse nomme les fichiers interrogés. Tu gardes cette ligne.
 Trois issues :
 
 - Un seul hit : `mail_get(id=...)`. Tu réponds à partir de ce corps. Tu poses les questions, tu travailles le mail dans le chat. Tu demandes si on l'ancre. Pas de `mail_stage` sans un oui. Les pièces jointes sont nommées. Leurs octets ne partent dans `sources/` que si la consigne le demande, et seulement une fois le message ancré (`mail_export_attachment`).
-- Plusieurs hits : la liste **telle quelle** dans le message de chat. Le sujet est un lien vers un aperçu `.txt`, hors de l'affaire. Le href est un chemin sans scheme, entre chevrons, qui commence par `/` et finit par `.txt` : `[sujet](</C:/…/id.txt>)`. Tu gardes ce href tel quel, chevrons compris. `file:///`, `vscode://`, `outlook:`, un `.md` et un chemin seul en code span ne s'ouvrent pas au clic. Tu ne réécris pas les lignes et tu ne retires pas les URL. Le tool `question` n'affiche que du texte brut : colle la liste dans le chat avant de l'appeler. Pas de `mail_get`, pas de stage. L'utilisateur ouvre le lien, puis choisit. Le choix ouvre `mail_get`. L'ancrage attend encore un oui.
+- Plusieurs hits : la liste **telle quelle** dans le message de chat. Le sujet est un lien vers un aperçu `.txt`. Le href est un chemin relatif de l'affaire, sans scheme et sans lecteur : `extracts/mail/_preview/<id>.txt`. Tu gardes ce href tel quel. Pas de barre initiale, pas de chevrons. `C:/`, `/C:/`, `file:///`, `vscode://`, `outlook:`, un `.md` et un chemin seul en code span ne s'ouvrent pas au clic. Tu ne réécris pas les lignes et tu ne retires pas les URL. Le tool `question` n'affiche que du texte brut : colle la liste dans le chat avant de l'appeler. Pas de `mail_get`, pas de stage. L'utilisateur ouvre le lien, puis choisit. Le choix ouvre `mail_get`. L'ancrage attend encore un oui. L'aperçu n'est pas une pièce : il n'est pas dans `_index.json`, on ne le cite pas.
 - Aucun hit : on le dit, et on nomme la portée. On n'élargit pas la date, l'expéditeur, ni la portée (`scope`, `year`) en silence.
 
 Un oui, c'est « ancre », « stage », « garde-le dans l'affaire », ou la réponse oui à ta question. « Analyse ce mail » n'est pas un oui. `layer=piece` seulement si l'utilisateur dit que ce mail est une pièce. Déjà ancré : le tool renvoie le chemin, tu lis le fichier, tu ne rappelles pas l'outil.
@@ -77,9 +77,10 @@ python "$env:AGENT_LAB_HOME/scripts/mail.py" index
 
 Trois issues :
 
-- Hits, puis un avis `INDEX PERIME` ou `INDEX ABSENT` : tu montres les hits, tu nommes les fichiers en retard, tu donnes la commande. Tu ne lances pas l'index. Tu n'élargis pas la date ni l'expéditeur. Si la question porte sur le courrier du jour et que ce fichier est dans l'avis, tu dis que ces messages ne sont pas dans ce résultat.
-- Erreur sans hit, aucun PST à jour : tu t'arrêtes et tu donnes la commande. Tu n'inventes pas un parseur.
-- `mail_get`, `mail_stage` ou `mail_export_attachment` répond `INDEX PERIME` pour ce message : tu t'arrêtes. Tu ne cherches pas un autre id du même fichier.
+- Hits, puis un avis `INDEX PERIME` : tu montres les hits, y compris ceux de ce fichier. L'index SQLite est lu quand même. Tu nommes l'avertissement, tu donnes la commande. Tu ne lances pas l'index. Tu n'élargis pas la date, l'expéditeur, ni la portée. Outlook suffit souvent à changer la date ou la taille en ouvrant le PST.
+- Avis `INDEX ABSENT` ou `PST ABSENT` : ce fichier n'a pas de lignes. Tu le dis. Tu ne lances pas l'index.
+- Erreur sans hit, aucun PST indexé : tu t'arrêtes et tu donnes la commande. Tu n'inventes pas un parseur.
+- `mail_get` et `mail_stage` lisent SQLite. Un `INDEX PERIME` en fin de réponse est un avertissement : tu continues. `mail_export_attachment` répond `INDEX PERIME` : tu t'arrêtes, les octets viennent du fichier, pas de l'index.
 
 ## Interdits
 

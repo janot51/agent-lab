@@ -90,8 +90,9 @@ def test_preview_escapes_html(pst: Path, tmp_path: Path):
     insert_record(conn, rec)
     conn.commit()
     rows = search_rows(conn, "carte", "", "", "", 8, [pst])
-    format_search(rows)
-    page = (tmp_path / "index" / "preview" / f"{rec['id']}.txt").read_text(encoding="utf-8")
+    case = tmp_path / "affaire"
+    format_search(rows, root=case)
+    page = (case / "extracts" / "mail" / "_preview" / f"{rec['id']}.txt").read_text(encoding="utf-8")
     assert "voir <script>alert(1)</script>" in page
     assert "<!DOCTYPE" not in page
 
@@ -190,18 +191,21 @@ def test_search_skips_a_stale_archive_outside_the_scope(
         mark_indexed(conn, layout[name], 0)
     conn.commit()
     layout["Archive_2019.pst"].write_bytes(b"changed")
-    text = cmd_search("carte EP", "", "", "", "8", now=SCOPE_NOW)
+    text = cmd_search("carte EP", "", "", "", "8", now=SCOPE_NOW, root=tmp_path / "affaire")
     assert current["id"] in text
     assert old["id"] not in text
     assert stray["id"] not in text
     assert "INDEX PERIME :" not in text
     assert "Archive_2019.pst" not in text
     assert "Portee recent : Archive_2025.pst, Archive_2026.pst, Courrier-recent.pst" in text
-    wide = cmd_search("carte EP", "", "", "", "8", scope="all", now=SCOPE_NOW)
+    wide = cmd_search(
+        "carte EP", "", "", "", "8", scope="all", now=SCOPE_NOW, root=tmp_path / "affaire"
+    )
     assert current["id"] in wide
     assert stray["id"] in wide
-    assert old["id"] not in wide
+    assert old["id"] in wide
     assert "INDEX PERIME : Archive_2019.pst" in wide
+    assert "viennent quand meme de SQLite" in wide
 
 
 def test_search_sender_date_and_excerpt(pst: Path, tmp_path: Path):
@@ -232,17 +236,21 @@ def test_search_sender_date_and_excerpt(pst: Path, tmp_path: Path):
     assert [row["id"] for row in rows] == [today["id"]]
     assert rows[0]["excerpt"] == "La carte EP tient 3,2 V sur le banc."
     assert "Suite" not in rows[0]["excerpt"]
-    text = format_search(rows)
+    case = tmp_path / "affaire"
+    text = format_search(rows, root=case)
     assert "un seul hit" in text
     assert today["id"] in text
-    found = re.search(r"\]\(<([^>]+)>\)", text)
+    found = re.search(r"\]\(([^)]+)\)", text)
     assert found, text
     href = found.group(1)
-    assert href.endswith(f"/{today['id']}.txt")
+    assert href == f"extracts/mail/_preview/{today['id']}.txt"
     assert "://" not in href
-    assert f"[{today['subject']}](<{href}>)" in text
-    # Meme allowlist que DOMPurify 3.4.13 dans le webview Kilo, et le rejet
-    # de scheme de RW. file: et C: sont retires ou ignores. /C: passe.
+    assert ":" not in href
+    assert not href.startswith("/")
+    assert f"[{today['subject']}]({href})" in text
+    # Meme allowlist que DOMPurify 3.4.13 dans le webview Kilo.
+    # C:/ et file: sont retires. Un chemin relatif du workspace passe,
+    # et Kilo l'ouvre. Le modele reecrit </C: en <C: : ce href n'a pas de lecteur.
     kept = re.compile(
         r"^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):"
         r"|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))",
@@ -252,15 +260,9 @@ def test_search_sender_date_and_excerpt(pst: Path, tmp_path: Path):
     assert kept.match(href)
     assert scheme.match(href) is None
     assert scheme.match("file:")
-    if os.name == "nt":
-        assert href[0] == "/" and href[2] == ":"
-        # C:/… sans la barre, et file:///…, sont retires par la meme allowlist.
-        assert kept.match(href[1:]) is None
-        assert kept.match("file:///" + href[1:]) is None
-        disk = Path(href[1:])
-    else:
-        assert href.startswith("/")
-        disk = Path(href)
+    assert kept.match("C:/" + href) is None
+    assert kept.match("file:///" + href) is None
+    disk = case / href
     assert disk.is_file()
     assert "." in disk.name
     page = disk.read_text(encoding="utf-8")
@@ -508,19 +510,20 @@ def test_search_keeps_the_fresh_pst_when_the_other_is_stale(
     mark_indexed(conn, recent, 1)
     conn.commit()
     recent.write_bytes(b"changed")
-    text = cmd_search("carte EP", "", "", "", "8", scope="all")
+    text = cmd_search("carte EP", "", "", "", "8", scope="all", root=tmp_path / "affaire")
     assert archived["id"] in text
-    assert hot["id"] not in text
+    assert hot["id"] in text
     assert "INDEX PERIME" in text
+    assert "viennent quand meme de SQLite" in text
     assert recent.name in text
-    empty = cmd_search("absent-total", "", "", "", "8", scope="all")
+    empty = cmd_search("absent-total", "", "", "", "8", scope="all", root=tmp_path / "affaire")
     assert "Aucun hit" in empty
     assert "INDEX PERIME" in empty
     archive.write_bytes(b"also-changed")
-    with pytest.raises(MailError) as exc:
-        cmd_search("carte", "", "", "", "8", scope="all")
-    assert exc.value.code == 5
-    assert "INDEX PERIME" in exc.value.message
+    both = cmd_search("carte", "", "", "", "8", scope="all", root=tmp_path / "affaire")
+    assert archived["id"] in both
+    assert hot["id"] in both
+    assert "INDEX PERIME" in both
 
 
 def test_stage_refuses_the_stale_pst_and_anchors_the_fresh_one(
@@ -545,13 +548,13 @@ def test_stage_refuses_the_stale_pst_and_anchors_the_fresh_one(
     recent.write_bytes(b"changed")
     case = tmp_path / "affaire"
     case.mkdir()
-    with pytest.raises(MailError) as exc:
-        stage_message(conn, case, hot["id"], "memoire")
-    assert exc.value.code == 5
-    assert "INDEX PERIME" in exc.value.message
-    assert list((case / "extracts" / "mail").glob("*.md")) == []
+    anchored_hot = stage_message(conn, case, hot["id"], "memoire")
+    assert "Ancre :" in anchored_hot
+    assert "INDEX PERIME" in anchored_hot
+    assert list((case / "extracts" / "mail").glob("*.md"))
     anchored = stage_message(conn, case, archived["id"], "memoire")
     assert "Ancre :" in anchored
+    assert "INDEX PERIME" not in anchored
 
 
 def test_export_does_not_open_a_stale_pst(pst: Path, tmp_path: Path):
@@ -672,13 +675,18 @@ def test_size_change_is_not_treated_as_an_outlook_touch(pst: Path):
     assert "INDEX PERIME" in freshness_report(conn, [pst])
 
 
-def test_preview_href_keeps_a_space_and_drops_the_scheme(tmp_path: Path):
-    href = preview_href(tmp_path / "Mes documents" / "id.txt")
-    assert href.endswith("/Mes documents/id.txt")
+def test_preview_href_stays_relative_when_the_case_path_has_a_space(tmp_path: Path):
+    root = tmp_path / "Mes documents"
+    dest = root / "extracts" / "mail" / "_preview" / "id.txt"
+    dest.parent.mkdir(parents=True)
+    dest.write_text("x", encoding="utf-8")
+    href = preview_href(dest, root)
+    assert href == "extracts/mail/_preview/id.txt"
     assert "://" not in href
     assert "file:" not in href.lower()
-    if os.name == "nt":
-        assert href.startswith("/") and href[2] == ":"
+    assert ":" not in href
+    assert "Mes documents" not in href
+    assert not href.startswith("/")
 
 
 def _staged_case(pst: Path, tmp_path: Path, **overrides):
@@ -826,5 +834,5 @@ def test_skill_describes_the_designation():
     assert "tu montres les hits" in text
     assert "16" in text
     assert "sans scheme" in text
-    assert "entre chevrons" in text
+    assert "extracts/mail/_preview/" in text
     assert "code span" in text

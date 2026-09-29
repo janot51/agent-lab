@@ -41,6 +41,10 @@ Usage
   extract.py --inventory-only --in sources --json-report -
   extract.py --in sources --out extracts --vlm auto --vlm-max-pages 20 --vlm-verify
 
+Un fichier qui ne repond pas est marque heavy et le lot continue :
+20 s a l'inventaire, 180 s a l'extraction. --allow-heavy retire le plafond
+d'extraction, sur l'appel entier.
+
 Environnement, uniquement pour le tier VLM (desactive par defaut)
 -----------------------------------------------------------------
   LAB_GATEWAY_URL   base OpenAI-compatible, ex. https://llm.intra.corp/v1
@@ -62,12 +66,16 @@ import io
 import json
 import logging
 import os
+import queue
 import re
+import subprocess
 import sys
+import threading
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 EXTRACTOR = "agent-lab/extract.py"
 VERSION = "2.0.1"
@@ -81,6 +89,12 @@ DEFAULT_DIGIT_RATIO = 0.15
 MAX_CSV_ROWS = 400
 MAX_SHEET_ROWS = 800
 MAX_CELL_CHARS = 300
+# Plafond par fichier, demarre a l'envoi du chemin au worker. Au-dela, le
+# worker est tue et le lot continue. --allow-heavy retire le plafond
+# d'extraction seulement.
+DEFAULT_INVENTORY_BUDGET_S = 20.0
+DEFAULT_EXTRACT_BUDGET_S = 180.0
+WORKER_READY_TIMEOUT_S = 60.0
 
 PDF_EXT = {".pdf"}
 DOCX_EXT = {".docx"}
@@ -132,6 +146,28 @@ def image_excerpt_note(sidecar: dict[str, Any]) -> str:
     if figure:
         bits.append(f"fig.{figure}" if figure.isdigit() else figure)
     return " ".join(bits)
+
+
+def maybe_probe_sleep(path: Path) -> None:
+    """Delai de test. AGENT_LAB_PROBE_SLEEP_ON limite aux noms listes."""
+    raw = (os.environ.get("AGENT_LAB_PROBE_SLEEP_S") or "").strip()
+    if not raw:
+        return
+    try:
+        delay = float(raw)
+    except ValueError:
+        return
+    if delay <= 0:
+        return
+    selector = (os.environ.get("AGENT_LAB_PROBE_SLEEP_ON") or "").strip()
+    if selector:
+        wanted = {part.strip() for part in selector.split(",") if part.strip()}
+        rel = path.as_posix()
+        if path.name not in wanted and rel not in wanted and not any(
+            rel.endswith("/" + name) for name in wanted
+        ):
+            return
+    time.sleep(delay)
 
 
 def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
@@ -234,7 +270,7 @@ def anchor(page: int, method: str, disputed: Sequence[str] = ()) -> str:
 @dataclass
 class Result:
     rel: str
-    status: str = "ok"            # ok | skipped | unsupported | failed
+    status: str = "ok"            # ok | skipped | unsupported | failed | heavy
     kind: str = ""
     out: str = ""
     sha256: str = ""
@@ -328,11 +364,12 @@ def _to_markdown(path: Path, pages: list[int] | None, layout: bool) -> dict[int,
 
 
 def pdf_probe(
-    path: Path, *, collect_numbers: bool = False
+    path: Path, *, collect_numbers: bool = False, tables: bool = True
 ) -> tuple[int, dict[int, dict[str, Any]]]:
     """Sondage par page : caracteres natifs, densite numerique, filets.
     collect_numbers lit les spans de la page deja ouverte. L'inventaire
-    laisse ce flag a False."""
+    laisse ce flag a False et tables a False : il ne garde que le nombre
+    de pages et les pages sans texte. find_tables peut ne jamais revenir."""
     import pymupdf
 
     from pdf_numbers import collect_page_numbers
@@ -343,9 +380,12 @@ def pdf_probe(
         for index in range(doc.page_count):
             page = doc[index]
             text = page.get_text() or ""
-            try:
-                n_tables = len(page.find_tables().tables)
-            except Exception:  # moteur de tableaux capricieux sur PDF exotique
+            if tables:
+                try:
+                    n_tables = len(page.find_tables().tables)
+                except Exception:  # moteur de tableaux capricieux sur PDF exotique
+                    n_tables = 0
+            else:
                 n_tables = 0
             info[index + 1] = {
                 "chars": len(text.strip()),
@@ -814,6 +854,7 @@ def pick_extractor(suffix: str):
 # Inventaire : cout O(1), aucune extraction
 # --------------------------------------------------------------------------- #
 def inventory_one(path: Path) -> dict[str, Any]:
+    maybe_probe_sleep(path)
     suffix = path.suffix.lower()
     entry: dict[str, Any] = {
         "extension": suffix,
@@ -826,7 +867,7 @@ def inventory_one(path: Path) -> dict[str, Any]:
     }
     try:
         if suffix in PDF_EXT:
-            count, probe = pdf_probe(path)
+            count, probe = pdf_probe(path, tables=False)
             blank = [p for p, i in probe.items() if not i["has_text"]]
             entry.update(
                 units=count,
@@ -890,17 +931,31 @@ def inventory_one(path: Path) -> dict[str, Any]:
 # Orchestration
 # --------------------------------------------------------------------------- #
 def iter_sources(in_dir: Path) -> list[Path]:
+    """Ne descend pas dans un lien ou une jonction : une jonction vers un
+    parent bloquerait la promenade avant le premier fichier."""
     skip_dirs = {"extracts", "output", "analysis", ".git", ".venv", "__pycache__"}
-    files = []
-    for path in sorted(in_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        if any(part in skip_dirs or part.startswith(".") for part in path.parts):
-            continue
-        if path.name.endswith(".meta.json"):
-            continue
-        files.append(path)
-    return files
+    isjunction = getattr(os.path, "isjunction", None)
+    files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(in_dir, followlinks=False):
+        kept: list[str] = []
+        for name in dirnames:
+            if name in skip_dirs or name.startswith("."):
+                continue
+            child = Path(dirpath) / name
+            try:
+                if child.is_symlink() or (isjunction and isjunction(child)):
+                    continue
+            except OSError:
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in filenames:
+            if name.startswith(".") or name.endswith(".meta.json"):
+                continue
+            path = Path(dirpath) / name
+            if path.is_file():
+                files.append(path)
+    return sorted(files)
 
 
 def options_signature(opts: argparse.Namespace) -> str:
@@ -919,6 +974,7 @@ def extract_one(
 ) -> Result:
     rel = path.relative_to(in_dir).as_posix()
     res = Result(rel=rel)
+    maybe_probe_sleep(path)
     suffix = path.suffix.lower()
     func, kind = pick_extractor(suffix)
     res.kind = kind or suffix.lstrip(".")
@@ -1101,15 +1157,388 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--vlm-max-pages", type=int, default=20, help="plafond d'appels VLM")
     ap.add_argument("--vlm-verify", action="store_true", help="double lecture 200/288 dpi")
     ap.add_argument("--inventory-only", action="store_true", help="inventaire, sans extraire")
+    ap.add_argument(
+        "--inventory-worker",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    ap.add_argument(
+        "--extract-worker",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    ap.add_argument(
+        "--allow-heavy",
+        action="store_true",
+        help="extraction sans plafond par fichier",
+    )
+    ap.add_argument(
+        "--probe-budget",
+        type=float,
+        default=0,
+        help="secondes par fichier, 0 = 20 a l'inventaire et 180 a l'extraction",
+    )
     ap.add_argument("--json-report", default="", help="'-' pour stdout, sinon un chemin")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--version", action="version", version=f"{EXTRACTOR} {VERSION}")
     return ap
 
 
+def _emit_line(payload: dict[str, Any]) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _readline(stream: Any, timeout: float | None) -> str | None:
+    """None : le delai est depasse. Chaine vide : fin de flux."""
+    box: queue.Queue[str | None] = queue.Queue(maxsize=1)
+
+    def _read() -> None:
+        try:
+            box.put(stream.readline())
+        except Exception:
+            box.put("")
+
+    threading.Thread(target=_read, daemon=True).start()
+    try:
+        if timeout is None:
+            return box.get()
+        return box.get(timeout=timeout)
+    except queue.Empty:
+        return None
+
+
+def _stop_proc(proc: subprocess.Popen[str], *, kill: bool) -> None:
+    if proc.poll() is None:
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except Exception:
+            pass
+        if kill:
+            proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    drain = getattr(proc, "drain_thread", None)
+    if drain is not None:
+        drain.join(timeout=2)
+
+
+def _spawn(cmd: list[str]) -> subprocess.Popen[str]:
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+
+    def _drain() -> None:
+        if proc.stderr is None:
+            return
+        for line in proc.stderr:
+            sys.stderr.write(line)
+            sys.stderr.flush()
+
+    thread = threading.Thread(target=_drain, daemon=True)
+    thread.start()
+    proc.drain_thread = thread  # type: ignore[attr-defined]
+    return proc
+
+
+def _await_ready(proc: subprocess.Popen[str]) -> bool:
+    if proc.stdout is None:
+        return False
+    line = _readline(proc.stdout, WORKER_READY_TIMEOUT_S)
+    if not line or not line.strip():
+        return False
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError:
+        return False
+    return payload.get("ready") is True
+
+
+def _script_cmd(*args: str) -> list[str]:
+    return [sys.executable, str(Path(__file__).resolve()), *args]
+
+
+def _budget_note(kind: str, budget: float | None) -> str:
+    if budget is None:
+        return f"{kind} interrompue"
+    return f"{kind} interrompue apres {budget:g} s"
+
+
+def heavy_inventory_entry(path: Path, rel: str, budget: float | None) -> dict[str, Any]:
+    suffix = path.suffix.lower()
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    return {
+        "source": rel,
+        "extension": suffix,
+        "bytes": size,
+        "units": None,
+        "unit_name": "",
+        "needs_ocr": False,
+        "supported": pick_extractor(suffix)[0] is not None,
+        "note": _budget_note("sonde", budget),
+        "heavy": True,
+    }
+
+
+def heavy_extract_entry(path: Path, rel: str, budget: float | None) -> dict[str, Any]:
+    suffix = path.suffix.lower()
+    _func, kind = pick_extractor(suffix)
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    return {
+        "source": rel,
+        "status": "heavy",
+        "kind": kind or suffix.lstrip("."),
+        "extract": "",
+        "sha256": "",
+        "bytes": size,
+        "pages": 0,
+        "methods": {},
+        "needs_ocr": False,
+        "warnings": [_budget_note("extraction", budget)],
+    }
+
+
+def supervise_files(
+    files: list[Path],
+    in_dir: Path,
+    budget: float | None,
+    spawn: Callable[[], subprocess.Popen[str]],
+    on_timeout: Callable[[Path, str, float | None], dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int, str]:
+    """Un worker pour le lot. S'il depasse le budget, on le tue et on reprend."""
+    pending = [path.resolve() for path in files]
+    entries: list[dict[str, Any]] = []
+    proc: subprocess.Popen[str] | None = None
+
+    def start() -> str | None:
+        nonlocal proc
+        proc = spawn()
+        if proc.stdout is None or proc.stdin is None:
+            return "worker sans tuyau"
+        if not _await_ready(proc):
+            return "worker muet au demarrage"
+        return None
+
+    fatal = start()
+    if fatal:
+        if proc is not None:
+            _stop_proc(proc, kill=True)
+        return entries, 1, fatal
+
+    try:
+        while pending:
+            path = pending[0]
+            try:
+                rel = path.relative_to(in_dir).as_posix()
+            except ValueError:
+                rel = path.name
+            assert proc is not None and proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(
+                json.dumps({"path": str(path), "source": rel}, ensure_ascii=False) + "\n"
+            )
+            proc.stdin.flush()
+            line = _readline(proc.stdout, budget)
+            if line is None or not line.strip():
+                if line is None:
+                    log.warning("budget depasse : %s", rel)
+                else:
+                    log.warning("worker arrete pendant %s", rel)
+                _stop_proc(proc, kill=True)
+                entries.append(on_timeout(path, rel, budget))
+                pending.pop(0)
+                if not pending:
+                    proc = None
+                    break
+                fatal = start()
+                if fatal:
+                    return entries, 1, fatal
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                log.warning("reponse illisible : %s", rel)
+                _stop_proc(proc, kill=True)
+                entries.append(on_timeout(path, rel, budget))
+                pending.pop(0)
+                if not pending:
+                    proc = None
+                    break
+                fatal = start()
+                if fatal:
+                    return entries, 1, fatal
+                continue
+            if payload.get("status") == "missing_dependency":
+                return entries, 4, str(payload.get("error") or "dependance manquante")
+            entries.append(payload)
+            pending.pop(0)
+        return entries, 0, ""
+    finally:
+        if proc is not None:
+            _stop_proc(proc, kill=False)
+
+
+def _read_job() -> dict[str, Any] | None:
+    raw = sys.stdin.readline()
+    if not raw:
+        return None
+    raw = raw.strip()
+    if not raw:
+        return None
+    return json.loads(raw)
+
+
+def run_inventory_worker() -> int:
+    _emit_line({"ready": True})
+    while True:
+        try:
+            req = _read_job()
+        except json.JSONDecodeError as exc:
+            _emit_line({"source": "?", "note": f"inventaire impossible : {exc}", "heavy": False})
+            continue
+        if req is None:
+            return 0
+        path = Path(req.get("path") or "")
+        source = str(req.get("source") or path.name)
+        try:
+            entry = {"source": source}
+            entry.update(inventory_one(path))
+        except Exception as exc:
+            entry = heavy_inventory_entry(path, source, None)
+            entry["heavy"] = False
+            entry["note"] = f"inventaire impossible : {exc}"
+        _emit_line(entry)
+
+
+def run_extract_worker(opts: argparse.Namespace) -> int:
+    root = Path(opts.root).resolve()
+    in_dir = (root / opts.in_dir) if not Path(opts.in_dir).is_absolute() else Path(opts.in_dir)
+    out_dir = (root / opts.out_dir) if not Path(opts.out_dir).is_absolute() else Path(opts.out_dir)
+    in_dir, out_dir = in_dir.resolve(), out_dir.resolve()
+    opts.vlm_cache = out_dir / ".cache" / "vlm"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    signature = options_signature(opts)
+    _emit_line({"ready": True})
+    while True:
+        try:
+            req = _read_job()
+        except json.JSONDecodeError as exc:
+            _emit_line({"source": "?", "status": "failed", "error": str(exc), "methods": {}, "warnings": []})
+            continue
+        if req is None:
+            return 0
+        path = Path(req.get("path") or "")
+        try:
+            res = extract_one(path, in_dir, out_dir, opts, signature)
+        except MissingDependency as exc:
+            _emit_line({"status": "missing_dependency", "error": str(exc)})
+            return 4
+        except Exception as exc:
+            source = str(req.get("source") or path.name)
+            failed = heavy_extract_entry(path, source, None)
+            failed["status"] = "failed"
+            failed["warnings"] = []
+            failed["error"] = f"{type(exc).__name__}: {exc}"
+            _emit_line(failed)
+            continue
+        _emit_line(res.as_dict())
+
+
+def _extract_worker_cmd(
+    opts: argparse.Namespace, in_dir: Path, out_dir: Path, root: Path
+) -> list[str]:
+    cmd = _script_cmd(
+        "--extract-worker",
+        "--in",
+        str(in_dir),
+        "--out",
+        str(out_dir),
+        "--root",
+        str(root),
+        "--layout",
+        opts.layout,
+        "--table-digit-ratio",
+        str(opts.table_digit_ratio),
+        "--vlm",
+        opts.vlm,
+        "--vlm-max-pages",
+        str(opts.vlm_max_pages),
+    )
+    if opts.force:
+        cmd.append("--force")
+    if opts.vlm_verify:
+        cmd.append("--vlm-verify")
+    if opts.verbose:
+        cmd.append("-v")
+    return cmd
+
+
+def _file_budget(opts: argparse.Namespace, default: float) -> float | None:
+    if opts.allow_heavy and not opts.inventory_only:
+        return None
+    if opts.probe_budget > 0:
+        return opts.probe_budget
+    return default
+
+
+def _finish_inventory(
+    report: dict[str, Any], items: list[dict[str, Any]], opts: argparse.Namespace
+) -> int:
+    report["mode"] = "inventory"
+    report["files"] = items
+    totals: dict[str, int] = {}
+    for item in items:
+        if item.get("units"):
+            totals[item["unit_name"]] = totals.get(item["unit_name"], 0) + item["units"]
+    report["totals"] = totals
+    report["needs_ocr"] = [i["source"] for i in items if i.get("needs_ocr")]
+    report["unsupported"] = [i["source"] for i in items if not i.get("supported")]
+    heavy = [i["source"] for i in items if i.get("heavy")]
+    if heavy:
+        report["heavy"] = heavy
+    emit(report, opts)
+    log.info(
+        "inventaire : %d fichiers, %s, %d a OCR, %d non pris en charge",
+        len(items),
+        ", ".join(f"{v} {k}" for k, v in sorted(totals.items())) or "0 unite",
+        len(report["needs_ocr"]),
+        len(report["unsupported"]),
+    )
+    if heavy:
+        log.info("lourds : %s", ", ".join(heavy))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     opts = build_parser().parse_args(argv)
     setup_logging(opts.verbose)
+    if opts.inventory_worker:
+        return run_inventory_worker()
+    if opts.extract_worker:
+        return run_extract_worker(opts)
 
     root = Path(opts.root).resolve()
     in_dir = (root / opts.in_dir) if not Path(opts.in_dir).is_absolute() else Path(opts.in_dir)
@@ -1145,49 +1574,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
 
     if opts.inventory_only:
-        items = []
-        for path in files:
-            try:
-                rel = path.relative_to(in_dir).as_posix()
-            except ValueError:
-                rel = path.name
-            entry = {"source": rel}
-            entry.update(inventory_one(path))
-            items.append(entry)
-        report["mode"] = "inventory"
-        report["files"] = items
-        totals: dict[str, int] = {}
-        for item in items:
-            if item["units"]:
-                totals[item["unit_name"]] = totals.get(item["unit_name"], 0) + item["units"]
-        report["totals"] = totals
-        report["needs_ocr"] = [i["source"] for i in items if i["needs_ocr"]]
-        report["unsupported"] = [i["source"] for i in items if not i["supported"]]
-        emit(report, opts)
-        log.info(
-            "inventaire : %d fichiers, %s, %d a OCR, %d non pris en charge",
-            len(items),
-            ", ".join(f"{v} {k}" for k, v in sorted(totals.items())) or "0 unite",
-            len(report["needs_ocr"]),
-            len(report["unsupported"]),
+        budget = _file_budget(opts, DEFAULT_INVENTORY_BUDGET_S)
+        items, code, message = supervise_files(
+            files,
+            in_dir,
+            budget,
+            lambda: _spawn(_script_cmd("--inventory-worker")),
+            heavy_inventory_entry,
         )
-        return 0
+        if code:
+            log.error("%s", message)
+            return code
+        return _finish_inventory(report, items, opts)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    signature = options_signature(opts)
-    results: list[Result] = []
-    try:
-        for path in files:
-            results.append(extract_one(path, in_dir, out_dir, opts, signature))
-    except MissingDependency as exc:
-        log.error("dependance manquante : %s", exc)
-        return 4
+    budget = _file_budget(opts, DEFAULT_EXTRACT_BUDGET_S)
+    entries, code, message = supervise_files(
+        files,
+        in_dir,
+        budget,
+        lambda: _spawn(_extract_worker_cmd(opts, in_dir, out_dir, root)),
+        heavy_extract_entry,
+    )
+    if code:
+        log.error("%s", message)
+        return code
 
+    signature = options_signature(opts)
     index = {
         "generated_at": now_iso(),
         "extractor": f"{EXTRACTOR} {VERSION}",
         "signature": signature,
-        "files": [r.as_dict() for r in results],
+        "files": entries,
     }
     (out_dir / "_index.json").write_text(
         json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -1196,14 +1614,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     report["mode"] = "extract"
     report["out"] = str(out_dir)
-    report["files"] = [r.as_dict() for r in results]
+    report["files"] = entries
     counts = {
-        status: sum(1 for r in results if r.status == status)
-        for status in ("ok", "skipped", "unsupported", "failed")
+        status: sum(1 for item in entries if item.get("status") == status)
+        for status in ("ok", "skipped", "unsupported", "failed", "heavy")
     }
     report["counts"] = counts
-    report["needs_ocr"] = [r.rel for r in results if r.needs_ocr]
-    report["vlm_disputed"] = [r.rel for r in results if r.disputed_pages]
+    report["needs_ocr"] = [item["source"] for item in entries if item.get("needs_ocr")]
+    report["vlm_disputed"] = [
+        item["source"] for item in entries if item.get("vlm_disputed_pages")
+    ]
     emit(report, opts)
     log.info(
         "termine : %d ok, %d inchanges, %d non pris en charge, %d echecs",
@@ -1212,6 +1632,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         counts["unsupported"],
         counts["failed"],
     )
+    if counts["heavy"]:
+        log.info("lourds : %d", counts["heavy"])
     if counts["failed"] or counts["unsupported"]:
         return 1
     return 0

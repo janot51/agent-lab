@@ -40,6 +40,8 @@ exploitable et de dire ce qu'il contient, sans rien interpréter.
 4. Rapporte en français, de façon dense :
    - nombre de fichiers par type et volume total (pages, feuilles, diapos),
    - fichiers marqués `NEEDS_OCR`, nommés un par un,
+   - fichiers marqués `LOURD`, nommés un par un. Tu ne les proposes pas dans
+     l'extraction. `allow_heavy=true` seulement après un oui, sur ce fichier,
    - fichiers non pris en charge, avec ce qu'il faudrait en faire,
    - et rien d'autre. Pas de résumé de contenu : tu ne l'as pas lu.
 5. Écris la section « Inventaire » de `NOTES.md` avec ces chiffres.

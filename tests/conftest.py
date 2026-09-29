@@ -39,7 +39,12 @@ def extracted(sources: Path, tmp_path_factory) -> Path:
     return case
 
 
-def run_script(name: str, args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+def run_script(
+    name: str, args: list[str], cwd: Path, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    merged = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    if env:
+        merged.update(env)
     return subprocess.run(
         [sys.executable, str(HOME / "scripts" / name), *args],
         cwd=str(cwd),
@@ -47,5 +52,5 @@ def run_script(name: str, args: list[str], cwd: Path) -> subprocess.CompletedPro
         text=True,
         encoding="utf-8",
         errors="replace",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
+        env=merged,
     )

@@ -228,6 +228,8 @@ def test_inventory_is_real_and_cheap(extracted: Path):
     assert by_name["rapport_multipage.pdf"]["units"] == 3
     assert set(report["needs_ocr"]) == {"rapport_multipage.pdf", "scan_nocopy.pdf"}
     assert report["unsupported"] == []
+    assert "heavy" not in report
+    assert all(not item.get("heavy") for item in report["files"])
 
 
 def test_index_and_provenance_are_written(extracted: Path):
@@ -257,6 +259,103 @@ def test_inventory_stdout_keeps_accented_filenames(sources: Path, tmp_path: Path
     )
     assert result.returncode == 0, result.stderr
     assert "Présentation_EP_BBM.pdf" in result.stdout
+
+
+def _slow_env(name: str) -> dict[str, str]:
+    return {
+        "AGENT_LAB_PROBE_SLEEP_S": "1.5",
+        "AGENT_LAB_PROBE_SLEEP_ON": name,
+    }
+
+
+def test_inventory_marks_a_slow_file_and_continues(tmp_path: Path):
+    """Un fichier muet est LOURD. Le voisin est quand meme compte."""
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    (sources / "lent.txt").write_text("a\n", encoding="utf-8")
+    (sources / "voisin.txt").write_text("b\n", encoding="utf-8")
+    result = run_script(
+        "extract.py",
+        [
+            "--inventory-only",
+            "--in",
+            "sources",
+            "--root",
+            ".",
+            "--json-report",
+            "-",
+            "--probe-budget",
+            "0.4",
+        ],
+        tmp_path,
+        env=_slow_env("lent.txt"),
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    by_name = {item["source"]: item for item in report["files"]}
+    assert by_name["lent.txt"]["heavy"] is True
+    assert "sonde interrompue" in by_name["lent.txt"]["note"]
+    assert by_name["voisin.txt"]["units"] == 1
+    assert "heavy" not in by_name["voisin.txt"]
+    assert report["heavy"] == ["lent.txt"]
+
+
+def test_extract_skips_a_slow_file_until_allow_heavy(tmp_path: Path):
+    """Le plafond tue le fichier lent sans ecrire d'extrait. allow_heavy attend."""
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    (sources / "lent.txt").write_text("mesure 1\n", encoding="utf-8")
+    (sources / "voisin.txt").write_text("mesure 2\n", encoding="utf-8")
+    env = _slow_env("lent.txt")
+    blocked = run_script(
+        "extract.py",
+        [
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--json-report",
+            "-",
+            "--probe-budget",
+            "0.4",
+        ],
+        tmp_path,
+        env=env,
+    )
+    assert blocked.returncode == 0, blocked.stderr
+    report = json.loads(blocked.stdout)
+    by_name = {item["source"]: item for item in report["files"]}
+    assert by_name["lent.txt"]["status"] == "heavy"
+    assert by_name["voisin.txt"]["status"] == "ok"
+    assert not (tmp_path / "extracts" / "lent.txt.md").exists()
+    assert (tmp_path / "extracts" / "voisin.txt.md").is_file()
+
+    allowed = run_script(
+        "extract.py",
+        [
+            "--file",
+            "lent.txt",
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--json-report",
+            "-",
+            "--allow-heavy",
+            "--probe-budget",
+            "0.4",
+        ],
+        tmp_path,
+        env=env,
+    )
+    assert allowed.returncode == 0, allowed.stderr
+    body = json.loads(allowed.stdout)
+    assert body["files"][0]["status"] == "ok"
+    assert "mesure 1" in (tmp_path / "extracts" / "lent.txt.md").read_text(encoding="utf-8")
 
 
 def test_extract_accented_filename_via_file_arg(sources: Path, tmp_path: Path):

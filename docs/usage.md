@@ -214,9 +214,9 @@ ne filtres pas. Tu ouvres la PJ toi-même. Tu n’ancres une page dans
 > Analyse le mail de Pierre d'aujourd'hui sur la carte EP
 
 Tu dois voir le corps du mail dans le chat, et la réponse à partir de ce
-corps. Rien n'est écrit dans `extracts/mail/` tant que tu n'as pas dit oui à
-l'ancrage. S'il y a plusieurs messages ce jour-là, tu vois la liste dans le chat, chaque
-sujet en lien. Le href est un chemin sans scheme, entre chevrons, qui commence par `/` et finit par `.txt`. Le clic ouvre cet aperçu dans l'éditeur, hors de l'affaire. Tu lis, puis
+corps. La recherche pose seulement un aperçu `.txt` dans `extracts/mail/_preview/` pour que le lien s'ouvre. L'ancrage, le `.md` et la ligne de `_index.json` attendent un oui.
+S'il y a plusieurs messages ce jour-là, tu vois la liste dans le chat, chaque
+sujet en lien. Le href est un chemin relatif `extracts/mail/_preview/….txt`, sans scheme et sans lecteur. Le clic ouvre cet aperçu dans l'éditeur. Tu lis, puis
 tu désignes. Le corps n'est ouvert pour le travail qu'après ton choix. Un chiffre de
 mail reste « à confirmer ». Les pièces jointes sont nommées. Leurs fichiers
 n'entrent dans `sources/` que si tu le demandes, une fois le message ancré.
@@ -228,7 +228,7 @@ toi-même, une fois :
 python "$env:AGENT_LAB_HOME/scripts/mail.py" index
 ```
 
-`MAIL_PST` accepte au plus 16 fichiers. Noms reconnus : `Archive_YYYY.pst` et `Courrier-recent.pst`. `Courrier-recent.pst` reçoit le courrier des derniers mois, une ou deux fois par jour. Chaque archive annuelle ne bouge qu'au rangement de son année. Outlook fermé, la même commande relit seulement les fichiers dont la taille ou la date a changé. Elle se colle telle quelle dans le Planificateur de tâches. Une recherche par défaut (`scope=recent`) porte sur `Courrier-recent.pst`, l'archive de l'année en cours et celle de l'année précédente. Une année nommée passe `year`. `scope=all` interroge toute la liste. La réponse nomme les fichiers interrogés. Un fichier en retard dans cette portée est nommé, et un message de ce fichier ne s'ouvre pas tant que son index n'a pas été relancé. Un PST hors portée n'est pas un fichier en retard.
+`MAIL_PST` accepte au plus 16 fichiers. Noms reconnus : `Archive_YYYY.pst` et `Courrier-recent.pst`. `Courrier-recent.pst` reçoit le courrier des derniers mois, une ou deux fois par jour. Chaque archive annuelle ne bouge qu'au rangement de son année. Outlook fermé, la même commande relit seulement les fichiers dont la taille ou la date a changé. Elle se colle telle quelle dans le Planificateur de tâches. Une recherche par défaut (`scope=recent`) porte sur `Courrier-recent.pst`, l'archive de l'année en cours et celle de l'année précédente. Une année nommée passe `year`. `scope=all` interroge toute la liste. La réponse nomme les fichiers interrogés. Un fichier dont la date ou la taille a changé est nommé en avertissement. La recherche, la lecture et l'ancrage continuent sur SQLite. L'export d'une pièce jointe, lui, relit le PST et refuse ce fichier tant que l'index n'a pas été relancé. Un PST hors portée n'est pas un fichier en retard.
 
 Équivalent : `/mail le mail de Pierre d'aujourd'hui sur la carte EP`
 

@@ -65,6 +65,11 @@ Chaque passe d'extraction, y compris quand tout est inchangé, réécrit
 indexés, pages `native` qui contiennent un nombre sans span. L'inventaire
 n'écrit pas ce fichier. `doc_extract` en rend au plus vingt lignes.
 
+Un fichier qui ne répond pas est `LOURD` et le lot continue : 20 s à
+l'inventaire, sans `find_tables`, 180 s à l'extraction. `allow_heavy=true`
+retire le plafond d'extraction, sur ce fichier, après accord. L'inventaire
+ne descend pas dans une jonction.
+
 ## TOC
 
 Si le PDF a un outline, `doc.get_toc()` est copié dans le meta :
