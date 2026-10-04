@@ -100,8 +100,9 @@ Ce qui n'a pas sa place ici :
    refus. `Get-ChildItem`, `dir`, `ls` n'ont pas de carte d'approbation.
    Kilo retire aussi l'outil `edit` / `write` si la dernière règle `edit` est
    `*: deny`, et l'outil `task` si la dernière règle `task` est `*: deny`.
-   Sur `chef`, ces refus sont en tête : `NOTES.md`, `AGENTS.md`, `output/*.md`
-   et `output/**/*.md` sont après, de même qu'`ingest`, `deliver` et `qa`.
+   Sur `chef`, ces refus sont en tête : `NOTES.md`, `AGENTS.md`, `output/*.md`,
+   `output/**/*.md` et `analysis/**/*.py` sont après, de même qu'`ingest`,
+   `deliver` et `qa`.
    Kilo transforme chaque `*` en `.*` et compare le chemin **relatif au
    worktree**. Une affaire qui n'est pas un dépôt git a le worktree `/` :
    le chemin testé est `Users/.../affaire/output/fichier.md`, et `output/*.md`
@@ -125,7 +126,7 @@ davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
 | Agent | Mode | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `chef` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `chef` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | non ; `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
 | `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
 | `deliver` | all | Flash | `output/`, brouillons md | `write_office.py` |
 | `qa` | all | Qwen thinking | **rien** | **rien** |
@@ -133,8 +134,10 @@ davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
 `qa` appelle d'abord `doc_check_citations` sur `output/*.md` ou `NOTES.md`, puis
 instruit le reste. Il émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`.
-`chef` l'écrit. Le menu Kilo affiche Plan (`options.displayName`).
-La clé `plan` est désactivée : Kilo réécrit ce nom en mode plan, fichier hors dossier.
+`chef` l'écrit. Le menu Kilo affiche **Chef** (`options.displayName`), pas « Plan » :
+Kilo réserve la clé `plan` pour son mode natif (fichiers hors dossier) ; un libellé
+Plan prête à confusion avec ce mode et avec l'ancien dialecte `Lab Plan`.
+La clé `plan` est désactivée dans la config (`disable: true`).
 Laisser une contradiction dans le chat est un défaut : elle meurt à la compaction.
 
 Ne pas déléguer en subagent : l'arbitrage d'une contradiction, et la décision

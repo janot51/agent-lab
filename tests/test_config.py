@@ -115,7 +115,7 @@ def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
     assert set(agents) == {"plan", "chef", "ingest", "deliver", "qa", "vision"}
     assert agents["plan"] == {"disable": True}
-    assert agents["chef"]["options"]["displayName"] == "Plan"
+    assert agents["chef"]["options"]["displayName"] == "Chef"
     assert built["default_agent"] == "chef"
     for name, agent in agents.items():
         if name == "plan":
@@ -470,7 +470,7 @@ def test_merge_moves_the_seat_off_code_and_reserved_plan(built: dict):
     )
     assert merged["default_agent"] == "chef"
     assert merged["agent"]["plan"] == {"disable": True}
-    assert merged["agent"]["chef"]["options"]["displayName"] == "Plan"
+    assert merged["agent"]["chef"]["options"]["displayName"] == "Chef"
     kept = detect_kilo.deep_merge(
         {"default_agent": "ask"},
         {"default_agent": built["default_agent"]},
@@ -496,7 +496,7 @@ def test_apply_replaces_stale_plan_agent(tmp_path, built):
     written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
     assert written["default_agent"] == "chef"
     assert written["agent"]["plan"] == {"disable": True}
-    assert written["agent"]["chef"]["options"]["displayName"] == "Plan"
+    assert written["agent"]["chef"]["options"]["displayName"] == "Chef"
 
 
 def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
@@ -589,7 +589,7 @@ def test_apply_overwrites_orphan_vision_command(tmp_path, monkeypatch):
     assert written["provider"]["albert"]["models"]["gemma-4-31b-it"]["name"] == "Gemma"
     assert written["agent"]["plan"] == {"disable": True}
     assert written["agent"]["chef"]["permission"]["task"]["vision"] == "deny"
-    assert written["agent"]["chef"]["options"]["displayName"] == "Plan"
+    assert written["agent"]["chef"]["options"]["displayName"] == "Chef"
     assert "autre-serveur" in written["mcp"]
 
 

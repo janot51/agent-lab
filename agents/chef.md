@@ -4,7 +4,7 @@ description: >-
   délègue. À utiliser pour démarrer une affaire, organiser le travail ou
   arbitrer une contradiction.
 options:
-  displayName: Plan
+  displayName: Chef
 mode: primary
 model: sidonie/{{MODEL_QWEN_THINK}}
 permission:
@@ -38,6 +38,10 @@ permission:
     "output/**/*.md": allow
     "**/output/*.md": allow
     "**/output/**/*.md": allow
+    "analysis/*.py": allow
+    "analysis/**/*.py": allow
+    "**/analysis/*.py": allow
+    "**/analysis/**/*.py": allow
   bash:
     "*": deny
   background_process:
@@ -69,6 +73,12 @@ par `doc_describe_image(file=…)`, jamais par `task`. Les agents `general`,
 `code`, `explore`, `ask` et
 `debug` sont interdits : tu n'as pas le droit de les lancer, et ce n'est pas
 une limitation à contourner.
+
+Calcul numérique dans `analysis/` : quand l'utilisateur demande un script de
+calcul (moyenne, fit, SNR) à partir des extraits déjà dans `extracts/`, tu
+écris le `.py` dans `analysis/` — numpy, csv, json seulement, jamais pymupdf ni
+pandas sur Excel. Tu n'ouvres pas les PDF de `sources/`. Pas de `task` pour ça :
+c'est court et le couloir `analysis/` est fait pour ça.
 
 Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`
 avec l'outil edit, tu le montres dans le chat et tu attends la validation.

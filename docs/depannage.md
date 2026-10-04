@@ -13,6 +13,8 @@ bloquent pas.
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
 | L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 25 tools ; ouvrir le dossier **affaire** |
+| `code dossier` ouvre un VS Code sans Kilo / mauvaise version | Deux installs : `C:\Program Files\…` avant `%LOCALAPPDATA%\Programs\…` dans le PATH | Ouvrir avec `& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe" <affaire>`. Voir [ACCEPTANCE.md](ACCEPTANCE.md) |
+| `Copy-Item` : `DirectoryExist` sur `affaire-acceptation` | Relance du bloc de préparation sans `-Force` | `Copy-Item … -Recurse -Force`, ou supprimer `%TEMP%\affaire-acceptation` puis relancer |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
 | L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 25 tools |
@@ -35,7 +37,7 @@ bloquent pas.
 | L'inventaire ou l'extraction reste bloqué sur un fichier | PDF, classeur, DOCX ou PPTX qui ne revient pas | Le lot continue. Le fichier est `LOURD`. `allow_heavy=true` seulement après un oui, sur ce fichier |
 | Image cassée dans l'aperçu de `output/*.md` | Lien `](sources/` ou `](extracts/` sans `../` | `../sources/…` ou `../extracts/…`. `case_lint` avertit `LIEN` |
 | `chef` refuse de lire un PNG | Verrou voulu : seuls `vision` et `doc_describe_image` voient les pixels | Passer le chemin à `doc_describe_image`. Ne pas élargir `permission.read` |
-| Mode Plan (`chef`) : `edit` `*` `deny` en écrivant un `.md` dans `output/`, le mode Code y arrive | Affaire hors git : worktree Kilo = `/`, chemin testé `Users/.../output/fichier.md`. `output/*.md` ne matche pas | `detect_kilo.py --apply`, fermer puis rouvrir VS Code. Les allows sont `**/output/*.md`, `**/NOTES.md`, `**/AGENTS.md` |
+| Agent **Chef** (`chef`) : `edit` `*` `deny` en écrivant un `.md` dans `output/`, le mode Code y arrive | Affaire hors git : worktree Kilo = `/`, chemin testé `Users/.../output/fichier.md`. `output/*.md` ne matche pas | `detect_kilo.py --apply`, fermer puis rouvrir VS Code. Les allows sont `**/output/*.md`, `**/NOTES.md`, `**/AGENTS.md` |
 | L'agent rasterise à nouveau une page déjà en PNG | `dpi` ou `force` remplis, ou second appel | Servir `extracts/<pdf>.pN.png`. `force` seulement si l'utilisateur demande de remplacer |
 | L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
 | Retirer un mail ou une page déjà ancrée | Effacer le `.md` à la main laisse la ligne du journal | `mail_unstage(id=…)` ou `wiki_unstage(page_id=…)`, seulement après un oui. Le tool liste les citations restantes sans les réécrire |
