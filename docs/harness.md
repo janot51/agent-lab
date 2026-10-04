@@ -44,6 +44,58 @@ flowchart TB
 | Périmètre de droits + modèle | Agent (`agents/*.md`) | Un glob `deny` est un garde-fou, pas une consigne |
 | Rituel qu'on ne retape pas | Commande `/` | `/intake` impose les points d'arrêt |
 
+## Prompt toujours présent
+
+Une consigne a un seul texte. On ne la recopie pas d'un fichier à l'autre.
+Cette page gagne si un futur correctif recolle un mode d'emploi dans la carte.
+
+| Texte | Quand Kilo l'envoie | Ce qu'il a le droit de contenir |
+|---|---|---|
+| Corps de `agents/*.md` | Chaque tour, priorité la plus haute | La carte : quel tool, quel skill, quel premier geste est interdit |
+| `description` d'un skill | Chaque tour, quelques lignes | Le déclencheur : verbes, extensions, quand charger. Plafond Kilo : 1 024 caractères. Pas le mode d'emploi, et pas une phrase qui contredit le corps |
+| Corps de `skills/*/SKILL.md` | Seulement si le modèle charge le skill | La procédure |
+| `templates/AGENTS.case.md` | Chaque tour, tant que le fichier est à la racine de l'affaire | Le rangement du dossier, la confiance `method:vlm`, la phrase `OUTIL MANQUANT` |
+| Champ `instructions` du MCP | Chaque tour, tant que le serveur est connecté | Un paragraphe : à quoi sert le serveur |
+| Docstring d'un tool | Chaque tour, dans le schéma | Une ligne : ce que l'argument fait |
+| Texte renvoyé par un tool qui refuse | Seulement au tour de l'appel faux | Le correctif de cet argument |
+| `scripts/*.py` | Jamais, tant qu'aucun tool ne les nomme | L'implémentation. Invisible pour le modèle |
+
+Le premier geste interdit reste dans la carte, en une phrase. Le chargement
+d'un skill est une décision du modèle, pas une garantie. DeepSeek et Qwen,
+ceux que ce harness fait tourner, ratent ce geste si la carte est vide. Le
+`deny` de permission reste le verrou : la phrase ne l'ouvre pas et ne le
+remplace pas.
+
+Sources, relues le 4 octobre 2026.
+
+Kilo charge les skills ainsi : au démarrage, seulement le nom, la description
+et le chemin ; le corps entre dans le contexte quand la description matche.
+La doc le dit pour garder l'agent rapide tout en ayant le détail à la demande
+([Skills](https://kilo.ai/docs/customize/skills)). Le prompt d'agent est la
+source de priorité 1, toujours présente. `AGENTS.md` à la racine l'est aussi,
+et Kilo demande de le garder concis. Un `AGENTS.md` de sous-dossier n'est lu
+que lorsque l'agent ouvre un fichier de ce dossier
+([agents.md](https://kilo.ai/docs/customize/agents-md)). Les instructions d'un
+serveur MCP sont ajoutées au contexte tant que le serveur est connecté, et
+Kilo dit de couper les serveurs inutiles pour raccourcir le prompt
+([Using MCP](https://kilo.ai/docs/automate/mcp/using-in-kilo-code)). Le blog
+Kilo du 17 juillet 2026 sépare les deux leviers : le prompt conseille, la
+permission `deny` garantit. Refuser un skill n'enlève pas sa description du
+prompt. Un modèle ouvert a besoin de plus de structure qu'un modèle frontier,
+qui est ralenti par le même texte
+([un agent par modèle](https://blog.kilo.ai/p/match-skills-to-models-with-custom)).
+
+La spec Agent Skills, que Kilo implémente, est la même idée côté 2026 :
+divulgation progressive, le plus petit ensemble de tokens utiles, pas de
+copie entre le corps du skill et ses annexes
+([context engineering](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents),
+[Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills)).
+
+Kilo ne publie pas la phrase « une consigne, un seul fichier ». Elle se déduit
+du tableau de chargement ci-dessus. Le format court du champ `instructions`
+MCP non plus : Kilo injecte ce champ à chaque tour et demande de réduire le
+prompt, il ne fixe pas un nombre de lignes.
+
 Décrire une image, trois pièces qui vont ensemble :
 
 | Pièce | Rôle |

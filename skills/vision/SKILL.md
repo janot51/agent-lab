@@ -9,9 +9,9 @@ description: >-
   albert/deepseek-v4-flash, delegate to Gemma, albert/gemma-4-31b-it.
   Also sources/images/*.png and extracts/*.pdf.pN.png. This file is the
   vision skill. The model in this chat decides first: if it has vision
-  (Gemma, Qwen), it describes the pixels itself. Only a text model
-  (DeepSeek, albert/deepseek-v4-flash) calls task agent vision, which runs
-  albert/gemma-4-31b-it. Do not invent pixels. Do not delegate if you can see.
+  (Gemma, Qwen), it describes the pixels itself. A text model
+  (DeepSeek, albert/deepseek-v4-flash) calls doc_describe_image. It does
+  not call task agent vision. Do not invent pixels. Do not delegate if you can see.
 ---
 
 # vision
@@ -55,10 +55,10 @@ figure se termine par « aucune ».
 
 Tu **n'as pas** la vision si ton Model ID contient `deepseek` (y compris
 `albert/deepseek-v4-flash`), ou si aucun pixel ne t'est montré. Interdit de
-décrire ou d'inventer. Seulement dans ce cas, la suite de cette skill :
-`task`, agent `vision`. Ce fils tourne sur le modèle multimodal
-(`MODEL_VISION`, chez Albert : `albert/gemma-4-31b-it`). Tu ne lances pas
-le Model ID comme si c'était un agent.
+décrire ou d'inventer. Seulement dans ce cas, la section 4 :
+`doc_describe_image`. Le modèle qui voit les pixels est
+`albert/gemma-4-31b-it`. Tu ne le lances pas comme un agent, et tu ne lances
+pas `task` agent `vision`.
 
 ## 2. Image encore dans un PDF
 

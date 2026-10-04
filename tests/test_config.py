@@ -113,7 +113,7 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
 
 def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
-    assert set(agents) == {"plan", "chef", "ingest", "deliver", "qa", "vision"}
+    assert set(agents) == {"plan", "chef", "ingest", "deliver", "qa", "vision", "lint"}
     assert agents["plan"] == {"disable": True}
     assert agents["chef"]["options"]["displayName"] == "Chef"
     assert built["default_agent"] == "chef"
@@ -262,6 +262,8 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
     assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "vision"} <= set(commands)
     assert commands["ingest"]["agent"] == "ingest"
+    assert commands["lint"]["agent"] == "lint"
+    assert "case_lint" in commands["lint"]["template"]
     assert commands["qa"]["agent"] == "qa"
     assert "doc_check_citations" in commands["qa"]["template"]
     assert "output/" in commands["qa"]["template"]
@@ -290,33 +292,36 @@ def test_plan_stages_chat_images_via_mcp():
     text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "doc_stage_image" in text
     assert "Copy-Item" in text
-    assert "../sources/" in text
     assert "sources/images/" in text
-    assert 'kind="excerpt"' in text
     assert "n'est pas une pièce neuve" in text
-    assert "from_file" in text
+    assert "Skill `case-intake`" in text
     skill = (HOME / "skills" / "case-intake" / "SKILL.md").read_text(encoding="utf-8")
     assert "doc_stage_image" in skill
     assert "sauvegarde cette image" in skill
     assert "sources/images/" in skill
     assert "kind=" in skill
+    assert 'kind="excerpt"' in skill
+    assert "from_file" in skill
+    assert "../sources/" in skill
+    assert "Copy-Item" in skill
 
 
 def test_plan_renders_named_pdf_pages_via_mcp():
     text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "doc_render_pages" in text
-    assert "extracts/*.pdf.md" in text
+    assert "n'est pas une page" in text
+    assert "Skill `doc-read`" in text
     skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
     assert "doc_render_pages" in skill
     assert "rends la page 4" in skill
     assert "figure=" in skill
     assert "analyse la figure 2" in skill
+    assert "extracts/*.pdf.md" in skill
+    assert "ne rappelles pas" in skill
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*render_pages.py*" in bash
     assert "figure='2'" in bash
     assert "n'appelle pas doc_render_pages" in bash
-    assert "figure=" in text or 'figure="' in text
-    assert "ne rappelles pas" in text
 
 
 def test_existing_extract_is_read_not_rerun():
@@ -334,34 +339,42 @@ def test_existing_extract_is_read_not_rerun():
 
 def test_plan_searches_wiki_via_mcp():
     text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
+    assert "skill `wiki`" in text
     assert "wiki_search" in text
     assert "wiki_stage" in text
-    assert "wiki_unstage" in text
-    assert "extracts/wiki/" in text
-    assert "[titre](url)" in text
-    assert "tool `question`" in text
+    assert "skill `mail`" in text
+    assert "mail_search" in text
+    assert "mail_stage" in text
     skill = (HOME / "skills" / "wiki" / "SKILL.md").read_text(encoding="utf-8")
     assert "cherche dans Confluence" in skill
     assert "texte brut" in skill
     assert "TELLE QUELLE" in skill
     assert "wiki_create" in skill
+    assert "wiki_unstage" in skill
+    assert "extracts/wiki/" in skill
+    assert "[titre](url)" in skill
+    assert "tool `question`" in skill
+    assert "enlève-le de l'affaire" in skill
+    mail = (HOME / "skills" / "mail" / "SKILL.md").read_text(encoding="utf-8")
+    assert "mail_unstage" in mail
+    assert "enlève-le de l'affaire" in mail
+    assert "scope=recent" in mail
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*wiki.py*" in bash
     assert 'CONFLUENCE_TOKEN' not in bash
-    mail = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
-    assert "mail_unstage" in mail
-    assert "enlève-le de l'affaire" in mail
     assert "wiki_unstage seulement apres un oui" in bash
     assert "mail_unstage seulement apres un oui" in bash
 
 
 def test_plan_searches_carte_via_mcp():
     text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
+    assert "skill `carte`" in text
     assert "carte_search" in text
     assert "carte_stage" in text
-    assert "carte_report" in text
     skill = (HOME / "skills" / "carte" / "SKILL.md").read_text(encoding="utf-8")
     assert "carte_search" in skill
+    assert "carte_report" in skill
+    assert "pages=all" in skill
     assert "TELLE QUELLE" in skill
     assert "XIFU" not in skill and "Athena" not in skill
     script = (HOME / "scripts" / "carte.py").read_text(encoding="utf-8")
@@ -369,6 +382,13 @@ def test_plan_searches_carte_via_mcp():
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*carte.py*" in bash
     assert "carte_stage seulement apres un oui" in bash
+
+
+def test_chef_prompt_does_not_repeat_skill_procedures():
+    """La carte nomme le tool. Le mode d'emploi reste dans le skill."""
+    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
+    for phrase in ("scope=recent", "pages=all", "[titre](url)"):
+        assert phrase not in text, phrase
 
 
 def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):

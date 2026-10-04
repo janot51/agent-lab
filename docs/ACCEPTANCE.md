@@ -6,17 +6,23 @@ Cette checklist prouve que **l'agent** s'en sert. Une fois par machine, après
 
 Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 25 tools visibles.
 
-Préparer l'affaire de test :
+Préparer l'affaire de test (depuis la racine du dépôt **agent-lab**) :
 
 ```powershell
-# Depuis agent-lab, une fois, si generated/ n'existe pas encore :
-.\.venv\Scripts\python.exe tests\fixtures\make_fixtures.py
-
-$case = Join-Path $env:TEMP "affaire-acceptation"
-New-Item -ItemType Directory -Force "$case\sources" | Out-Null
-Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" "$case\sources" -Recurse
-code $case
+.\acceptance.ps1
 ```
+
+| Besoin | Commande |
+|---|---|
+| Première fois sur la machine (venv + fixtures + affaire + VS Code) | `.\acceptance.ps1 -Install` |
+| Poser aussi `kilo.jsonc` | `.\acceptance.ps1 -Install -ApplyKilo` ou `.\acceptance.ps1 -ApplyKilo` |
+| Repartir d'une affaire vide | `.\acceptance.ps1 -Reset` |
+| Préparer sans ouvrir l'éditeur | `.\acceptance.ps1 -NoOpen` |
+| Autre dossier que `%TEMP%\affaire-acceptation` | `.\acceptance.ps1 -CasePath D:\essais\accept` |
+
+Le script recharge `AGENT_LAB_HOME` si la session ne l'a pas (après `setx`), évite la
+commande `code` du PATH (souvent la mauvaise install VS Code), et pose `AGENTS.md` /
+`NOTES.md` si absents.
 
 Dans Kilo, serveur MCP `agent-lab-doc` : 25 tools. Puis dérouler dans l'ordre.
 
