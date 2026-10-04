@@ -969,10 +969,34 @@ def options_signature(opts: argparse.Namespace) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def safe_out_rel(raw: str) -> str | None:
+    """Chemin relatif sous --out. Refuse absolu, lecteur, et .. ."""
+    text = (raw or "").replace("\\", "/").strip()
+    if not text or text.startswith("/") or re.match(r"^[A-Za-z]:", text):
+        return None
+    parts = [part for part in text.split("/") if part and part != "."]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    return "/".join(parts)
+
+
 def extract_one(
-    path: Path, in_dir: Path, out_dir: Path, opts: argparse.Namespace, signature: str
+    path: Path,
+    in_dir: Path,
+    out_dir: Path,
+    opts: argparse.Namespace,
+    signature: str,
+    out_rel: str | None = None,
 ) -> Result:
-    rel = path.relative_to(in_dir).as_posix()
+    if out_rel:
+        rel = safe_out_rel(out_rel)
+        if rel is None:
+            res = Result(rel=out_rel or "")
+            res.status = "failed"
+            res.error = "out-rel hors de --out"
+            return res
+    else:
+        rel = path.relative_to(in_dir).as_posix()
     res = Result(rel=rel)
     maybe_probe_sleep(path)
     suffix = path.suffix.lower()
@@ -1056,20 +1080,23 @@ def extract_one(
         meta["numbers"] = res.numbers
     if res.toc is not None:
         meta["toc"] = res.toc
-    head = frontmatter(
-        {
-            "source": rel,
-            "kind": res.kind,
-            "sha256": res.sha256,
-            res.unit_name: res.units,
-            "methods": " ".join(f"{k}={v}" for k, v in sorted(res.methods.items())),
-            "needs_ocr": res.needs_ocr,
-            "vlm_disputed_pages": [str(p) for p in res.disputed_pages],
-            "extracted_at": meta["extracted_at"],
-            "produced_by": meta["produced_by"],
-            "warnings": res.warnings,
-        }
-    )
+    front_fields: dict[str, Any] = {
+        "source": rel,
+        "kind": res.kind,
+        "sha256": res.sha256,
+        res.unit_name: res.units,
+        "methods": " ".join(f"{k}={v}" for k, v in sorted(res.methods.items())),
+        "needs_ocr": res.needs_ocr,
+        "vlm_disputed_pages": [str(p) for p in res.disputed_pages],
+        "extracted_at": meta["extracted_at"],
+        "produced_by": meta["produced_by"],
+        "warnings": res.warnings,
+    }
+    if out_rel:
+        canonical = path.resolve().as_posix()
+        meta["canonical_path"] = canonical
+        front_fields["canonical_path"] = canonical
+    head = frontmatter(front_fields)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text(head + "\n\n" + body.strip() + "\n", encoding="utf-8")
     meta_path.write_text(
@@ -1134,6 +1161,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--in", dest="in_dir", default="sources", help="repertoire source")
     ap.add_argument("--out", dest="out_dir", default="extracts", help="repertoire cible")
     ap.add_argument("--root", default=".", help="racine de l'affaire")
+    ap.add_argument(
+        "--out-rel",
+        default="",
+        help="chemin relatif sous --out pour un seul --file, y compris hors de --in",
+    )
     ap.add_argument(
         "--file",
         action="append",
@@ -1328,6 +1360,7 @@ def supervise_files(
     budget: float | None,
     spawn: Callable[[], subprocess.Popen[str]],
     on_timeout: Callable[[Path, str, float | None], dict[str, Any]],
+    out_rel: str = "",
 ) -> tuple[list[dict[str, Any]], int, str]:
     """Un worker pour le lot. S'il depasse le budget, on le tue et on reprend."""
     pending = [path.resolve() for path in files]
@@ -1357,9 +1390,10 @@ def supervise_files(
             except ValueError:
                 rel = path.name
             assert proc is not None and proc.stdin is not None and proc.stdout is not None
-            proc.stdin.write(
-                json.dumps({"path": str(path), "source": rel}, ensure_ascii=False) + "\n"
-            )
+            job = {"path": str(path), "source": rel}
+            if out_rel:
+                job["out_rel"] = out_rel
+            proc.stdin.write(json.dumps(job, ensure_ascii=False) + "\n")
             proc.stdin.flush()
             line = _readline(proc.stdout, budget)
             if line is None or not line.strip():
@@ -1452,7 +1486,8 @@ def run_extract_worker(opts: argparse.Namespace) -> int:
             return 0
         path = Path(req.get("path") or "")
         try:
-            res = extract_one(path, in_dir, out_dir, opts, signature)
+            asked = str(req.get("out_rel") or "").strip() or None
+            res = extract_one(path, in_dir, out_dir, opts, signature, out_rel=asked)
         except MissingDependency as exc:
             _emit_line({"status": "missing_dependency", "error": str(exc)})
             return 4
@@ -1546,11 +1581,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     in_dir, out_dir = in_dir.resolve(), out_dir.resolve()
     opts.vlm_cache = out_dir / ".cache" / "vlm"
 
+    out_rel = safe_out_rel(opts.out_rel) if opts.out_rel else ""
+    if opts.out_rel and not out_rel:
+        log.error("--out-rel invalide : %s", opts.out_rel)
+        return 2
+
     if not in_dir.is_dir():
         log.error("repertoire source absent : %s", in_dir)
         return 3
 
     if opts.file:
+        if out_rel and len(opts.file) != 1:
+            log.error("--out-rel exige un seul --file")
+            return 2
         files = []
         for raw in opts.file:
             candidate = resolve_input_file(raw, root, in_dir)
@@ -1595,6 +1638,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         budget,
         lambda: _spawn(_extract_worker_cmd(opts, in_dir, out_dir, root)),
         heavy_extract_entry,
+        out_rel=out_rel,
     )
     if code:
         log.error("%s", message)
@@ -1611,6 +1655,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     write_quality(root, in_dir, out_dir)
+    _publish_carte(root, in_dir, entries)
 
     report["mode"] = "extract"
     report["out"] = str(out_dir)
@@ -1640,6 +1685,34 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 _PAGE_METHOD_RE = re.compile(r"<!--\s*page:(\d+)\s+method:(\w+)")
+
+
+def _publish_carte(root: Path, in_dir: Path, entries: list[dict[str, Any]]) -> None:
+    """Les mots de l'extrait vont sur la source dans la carte. Sans projet, on continue."""
+    pairs: list[tuple[Path, Path]] = []
+    for item in entries:
+        if item.get("status") not in {"ok", "skipped"}:
+            continue
+        source_rel = str(item.get("source") or "")
+        if not source_rel or ".." in Path(source_rel).parts:
+            continue
+        source = in_dir / source_rel
+        md = root / "extracts" / f"{source_rel}.md"
+        if source.is_file() and md.is_file():
+            pairs.append((source, md))
+    if not pairs:
+        return
+    try:
+        import carte
+    except ImportError:
+        scripts = Path(__file__).resolve().parent
+        if str(scripts) not in sys.path:
+            sys.path.insert(0, str(scripts))
+        import carte
+    try:
+        carte.index_sources(root, pairs)
+    except carte.CarteError:
+        return
 
 
 def write_quality(root: Path, in_dir: Path, out_dir: Path) -> None:

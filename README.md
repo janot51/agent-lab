@@ -16,10 +16,11 @@ ce gateway.
 
 | Je suis… | Je commence ici |
 |---|---|
-| Devant une affaire, toolbox déjà posée | **[docs/usage.md](docs/usage.md)** — inventaire, extraction, question, livrable, lint |
+| Devant une affaire, toolbox déjà posée | **[docs/usage.md](docs/usage.md)** — inventaire, carte du projet, extraction, livrable |
 | Sur une machine neuve | **[docs/install.md](docs/install.md)** — clone, `.\install.ps1 -SelfTest`, `.env`, `-ApplyConfig`, rouvrir VS Code |
 | En train de casser | **[docs/depannage.md](docs/depannage.md)** puis `doctor.py` |
 | En train de modifier le harness | **[docs/harness.md](docs/harness.md)**, **[docs/evolutions.md](docs/evolutions.md)**, **[docs/maintainer.md](docs/maintainer.md)** |
+| En train de filmer une séance Kilo pour voir si un verrou a tenu | **[docs/film.md](docs/film.md)** — Pellicule, puis l'enquêteur dans Cursor |
 
 Index complet : [docs/README.md](docs/README.md).
 
@@ -36,7 +37,7 @@ copy .env.example .env   # puis renseigner le gateway et les trois Model IDs
 ```
 
 **Fermer et rouvrir VS Code.** Ouvrir un dossier d'**affaire**, pas ce dépôt.
-Vérifier 20 tools `agent-lab-doc`. Coller [docs/premiere-session.md](docs/premiere-session.md)
+Vérifier 25 tools `agent-lab-doc`. Coller [docs/premiere-session.md](docs/premiere-session.md)
 si les commandes `/` n'apparaissent pas.
 
 Détail, Linux, hors-ligne, qui lit `.env` : [docs/install.md](docs/install.md).

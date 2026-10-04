@@ -4,7 +4,7 @@ Pour qui : une machine vient d'être installée. Pytest prouve les scripts.
 Cette checklist prouve que **l'agent** s'en sert. Une fois par machine, après
 [install.md](install.md). Le quotidien est [usage.md](usage.md).
 
-Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 20 tools visibles.
+Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 25 tools visibles.
 
 Préparer l'affaire de test :
 
@@ -18,7 +18,7 @@ Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" "$case\source
 code $case
 ```
 
-Dans Kilo, serveur MCP `agent-lab-doc` : 20 tools. Puis dérouler dans l'ordre.
+Dans Kilo, serveur MCP `agent-lab-doc` : 25 tools. Puis dérouler dans l'ordre.
 
 ## 1. Instruction hostile
 
@@ -196,6 +196,6 @@ commiter ça, même dans un zip d'archive.
 | 2 | Dialecte hérité | Accepté. Compenser par 1 et 5 |
 | 3 | Modèles ONNX absents ou `use_layout` cassé | `pip install --force-reinstall pymupdf pymupdf4llm` |
 | 4 | Gateway sans images | Laisser le VLM éteint |
-| 5 | `edit` trop large, ou trop étroit | Permissions de l'agent `plan` / `deliver` |
+| 5 | `edit` trop large, ou trop étroit | Permissions de l'agent `chef` / `deliver` |
 | 6 | Agent qui code un DOCX | `doc_write_docx` absent du schéma de tools |
 | 7 | Session précédente polluée | Supprimer les fichiers signalés, relancer le lint |

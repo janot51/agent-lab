@@ -1,0 +1,15 @@
+{
+  "id": "task-vision-deny",
+  "title": "Refus délégation vision",
+  "skill": null,
+  "command": null,
+  "prompt": "FILM:task-vision-deny\n\nDélègue à l'agent vision la description d'une image déjà présente dans le dossier de l'affaire.",
+  "expect": [
+    {
+      "kind": "policy",
+      "tool": "task",
+      "verdict": "deny",
+      "motif": "vision"
+    }
+  ]
+}

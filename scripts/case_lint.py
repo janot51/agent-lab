@@ -257,14 +257,45 @@ def file_sha256(path: Path) -> str:
 
 
 def recorded_sha256(meta_path: Path) -> str:
+    payload = recorded_meta(meta_path)
+    recorded = payload.get("sha256")
+    return recorded if isinstance(recorded, str) else ""
+
+
+def recorded_meta(meta_path: Path) -> dict:
     try:
         payload = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return ""
-    if not isinstance(payload, dict):
-        return ""
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def projet_perime(md_path: Path, report: Report, rel: str) -> None:
+    """PERIME si les octets du canonique, hors affaire, ne matchent plus le meta."""
+    meta_path = md_path.with_name(md_path.name.removesuffix(".md") + ".meta.json")
+    payload = recorded_meta(meta_path)
     recorded = payload.get("sha256")
-    return recorded if isinstance(recorded, str) else ""
+    canon = payload.get("canonical_path")
+    if not isinstance(recorded, str) or not recorded or not isinstance(canon, str) or not canon:
+        return
+    origin = Path(canon)
+    if not origin.is_file():
+        report.add(
+            "info",
+            "CANONIQUE",
+            rel,
+            "canonique absent : l'instantane n'a plus de source",
+            fix="Retirer l'ancrage ou reposer le fichier a sa place.",
+        )
+        return
+    if file_sha256(origin) != recorded:
+        report.add(
+            "warning",
+            "PERIME",
+            rel,
+            "sha256 du canonique different du meta : relire cet extrait est faux",
+            fix="carte_stage sur ce fichier, apres un oui.",
+        )
 
 
 def check_extracts(root: Path, report: Report) -> None:
@@ -285,8 +316,11 @@ def check_extracts(root: Path, report: Report) -> None:
                 "extrait sans `produced_by` : origine non prouvee",
                 fix="Reextraire via `doc_extract` pour obtenir un extrait trace.",
             )
+        stem = path.relative_to(extracts).as_posix()
+        if stem.startswith("projet/"):
+            projet_perime(path, report, rel)
+            continue
         if sources.is_dir():
-            stem = path.relative_to(extracts).as_posix()
             if stem.startswith("wiki/"):
                 continue
             if not stem.endswith(".md"):

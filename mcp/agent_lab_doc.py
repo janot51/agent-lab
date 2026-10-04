@@ -532,7 +532,7 @@ def stage_markdown(
 ) -> tuple[str, str]:
     """Prepare a Markdown input for write_office.py.
 
-    `plan` n'a souvent pas l'outil write (edit deny hors NOTES/output).
+    `chef` n'a souvent pas l'outil write (edit deny hors NOTES/output).
     Le modele doit pouvoir passer le texte deja valide dans `markdown=`.
     Retourne (chemin relatif, message d'erreur). Erreur vide = ok.
     """
@@ -582,8 +582,8 @@ def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
         remedy = {
             4: "installer la toolbox : pip install -r requirements.txt",
             5: (
-                "si le .md n'existe pas, passer le texte dans markdown= "
-                "(plan n'a pas l'outil write). Ne pas creer extracts/pv.md."
+                "si le .md n'existe pas, passer le texte dans markdown=. "
+                "Ne pas creer extracts/pv.md."
             ),
             6: "verifier les droits d'ecriture sur output/",
         }.get(code, "relire le message d'erreur ci-dessus")
@@ -1291,6 +1291,150 @@ def mail_export_attachment(id: str, name: str, case_dir: str = "") -> str:
     return stdout.strip()
 
 
+CARTE_REMEDY = (
+    "python $AGENT_LAB_HOME/scripts/carte.py search --query \"...\" --root . "
+    "Il faut un projet.json au-dessus de l'affaire. Pas de base vectorielle."
+)
+
+
+@server.tool(
+    description=(
+        "Search the project map above the open case. Hits have no body: role, "
+        "path, kind, and a description only after an extract exists. Reference "
+        "first. focus=sujet puts technical subjects next, focus=activite puts "
+        "dated campaigns next, focus=pilotage is contract only. Output and "
+        "NOTES of another case are labeled conclusion datee. Cap 8 per role. "
+        "Paste the list in chat. Do not call carte_get or carte_stage until "
+        "the user picks a path. No embeddings. Chercher dans la carte du projet, "
+        "sans corps, sans ancrer."
+    )
+)
+def carte_search(query: str, focus: str = "", case_dir: str = "") -> str:
+    """Hits sans corps. La reference d'abord."""
+    root = resolve_case(case_dir)
+    if not (query or "").strip():
+        return fail(2, "query vide", "passer une requete")
+    code, stdout, stderr = run_script(
+        "carte.py",
+        ["--root", ".", "search", "--query", query.strip(), "--focus", (focus or "").strip()],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, CARTE_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Preview one path chosen from carte_search. Bounded text, page or sheet "
+        "count, no copy into the case. A directory lists names only. "
+        "Apercu borne d'un chemin deja choisi. Pas d'ancrage."
+    )
+)
+def carte_get(path: str, case_dir: str = "") -> str:
+    """Apercu sans copie dans l'affaire."""
+    root = resolve_case(case_dir)
+    if not (path or "").strip():
+        return fail(2, "path vide", "passer un chemin de carte_search")
+    code, stdout, stderr = run_script(
+        "carte.py",
+        ["--root", ".", "get", "--path", path.strip()],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, CARTE_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Stage one chosen file into extracts/projet/ after an explicit yes. "
+        "Snapshots the text read today. Does not modify the canonical file. "
+        "Above 8 pages, sheets or slides, pages is required (1 or 3-5,8), "
+        "ceiling 8. pages=all only after an explicit yes to anchor the whole "
+        "document. A range like 1-87 is refused. A long or slow file is still "
+        "staged: the 180s cap is for a batch, not for this one chosen file. "
+        "pages=all waits for the whole document. A second call on the same "
+        "file replaces the snapshot, it does not append. Already staged with "
+        "the same sha and the same pages: returns the local path, no re-extract. "
+        "Ancrer un fichier choisi, y compris un PDF long. pages=all seulement "
+        "apres un oui ancre tout. Le plafond 180 s du lot ne s'applique pas. "
+        "Le canonique reste en lecture seule."
+    )
+)
+def carte_stage(path: str, pages: str = "", case_dir: str = "") -> str:
+    """Instantane dans extracts/projet/. N'ecrit pas le canonique."""
+    root = resolve_case(case_dir)
+    if not (path or "").strip():
+        return fail(2, "path vide", "passer un chemin choisi")
+    code, stdout, stderr = run_script(
+        "carte.py",
+        ["--root", ".", "stage", "--path", path.strip(), "--pages", (pages or "").strip()],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        detail = (stderr or stdout or "").strip()
+        remedy = CARTE_REMEDY
+        if "lourds" in detail.casefold():
+            remedy = (
+                "ce n'est pas un projet.json manquant. L'ancrage d'un seul "
+                "fichier attend au-dela de 180 s. Si lourds revient, le document "
+                "n'a pas rendu de texte : remonter l'erreur. Ne pas couper a "
+                "8 pages quand l'utilisateur a dit ancre tout."
+            )
+        return fail(code, detail, remedy)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Remove one staged project snapshot from the case after an explicit yes "
+        "(retire, desancre, unstage, enleve-le de l'affaire). Deletes the "
+        "markdown and its journal row. Does not touch the canonical file. "
+        "Lists leftover citations and does not rewrite them. "
+        "Retirer un ancrage de la carte. Pas d'ecriture sur le canonique."
+    )
+)
+def carte_unstage(path: str, case_dir: str = "") -> str:
+    """Retire l'instantane et la ligne du journal."""
+    root = resolve_case(case_dir)
+    if not (path or "").strip():
+        return fail(2, "path vide", "passer le chemin canonique ancre")
+    code, stdout, stderr = run_script(
+        "carte.py",
+        ["--root", ".", "unstage", "--path", path.strip()],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, CARTE_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
+        "Append one sentence the user already confirmed to NOTES.md of a "
+        "technical subject. Second yes, distinct from carte_stage. Target must "
+        "be that NOTES.md. Refuses reference, activities and pilotage. "
+        "Append only. The activity keeps the dated narrative; the subject "
+        "keeps the durable statement. Rapporter une phrase durable en bas "
+        "du NOTES.md d'un sujet."
+    )
+)
+def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
+    """Append seulement, NOTES.md d'un sujet."""
+    root = resolve_case(case_dir)
+    if not (target or "").strip() or not (sentence or "").strip():
+        return fail(2, "target ou sentence vide", "NOTES.md d'un sujet et la phrase confirmee")
+    code, stdout, stderr = run_script(
+        "carte.py",
+        ["--root", ".", "report", "--target", target.strip(), "--sentence", sentence.strip()],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, CARTE_REMEDY)
+    return stdout.strip()
+
+
 @server.tool(
     description=(
         "Read-only check of a draft against extracts/. file is output/<name>.md "
@@ -1300,7 +1444,7 @@ def mail_export_attachment(id: str, name: str, case_dir: str = "") -> str:
         "not a measurement. 612 where the page says 0,612 is ABSENT. A SI conversion "
         "belongs after the citation and is not rechecked. SANS_CITATION, FICHIER, "
         "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr), "
-        "WIKI and MAIL stay warnings. Does not write. Controler les citations d'un "
+        "WIKI, MAIL and CONCLUSION stay warnings. Does not write. Controler les citations d'un "
         "brouillon : le nombre imprime est-il sur la page citee ?"
     )
 )

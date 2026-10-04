@@ -37,8 +37,8 @@ fichier sous `output/`, puis poursuis la grille sur le texte collé.
 
 Tu ne réécris pas le rapport machine. `FICHIER`, `PAGE`, `ABSENT` et
 `SANS_CITATION` imposent `LIVRABLE À REPRENDRE`. Un `ABSENT` n'est pas excusé
-par un facteur 1000 : 612 là où la page porte 0,612 reste absent. `A_CONFIRMER`, `WIKI` et `MAIL` restent « à confirmer » même quand le nombre est
-sur la page ou collé à un mail. Un mail n'est pas une mesure `method:native`.
+par un facteur 1000 : 612 là où la page porte 0,612 reste absent. `A_CONFIRMER`, `WIKI`, `MAIL` et `CONCLUSION` restent « à confirmer » même quand le nombre est
+sur la page, collé à un mail, ou pris dans le `NOTES.md` d'une autre affaire. Un mail n'est pas une mesure `method:native`. Une conclusion datée non plus.
 
 Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, plus
 `NOTES.md`. `extracts/wiki/**` est de la **mémoire** (`layer: wiki`) : tu peux
@@ -69,7 +69,7 @@ verdict d'une ligne : `LIVRABLE RECEVABLE` ou `LIVRABLE À REPRENDRE`.
 
 Quand une contradiction doit être conservée, tu émets un bloc titré exactement
 `### À AJOUTER DANS NOTES.md — Contradictions` et tu précises : « À reporter par
-l'agent plan dans NOTES.md. » Tu ne l'écris pas toi-même — tu n'en as pas le
+l'agent chef dans NOTES.md. » Tu ne l'écris pas toi-même — tu n'en as pas le
 droit, et c'est volontaire. Si tu émets ce bloc, colle-y la ligne `lies=` du
 rapport `doc_check_citations`. Ce taux est informatif : il n'adoucit pas
 `LIVRABLE À REPRENDRE`.

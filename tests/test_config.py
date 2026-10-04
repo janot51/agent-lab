@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +14,26 @@ HOME = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HOME / "config"))
 
 import detect_kilo  # noqa: E402
+
+
+def kilo_glob(path: str, pattern: str) -> bool:
+    """Meme traduction que Kilo 7.8 : antislash vers slash, chaque `*` devient `.*`."""
+    path = path.replace("\\", "/")
+    pattern = pattern.replace("\\", "/")
+    escaped = re.sub(r"([.+^${}()|[\]\\])", r"\\\1", pattern)
+    regex = escaped.replace("*", ".*").replace("?", ".")
+    if regex.endswith(" .*"):
+        regex = regex[:-3] + "( .*)?"
+    return re.fullmatch(regex, path, flags=re.DOTALL | re.IGNORECASE) is not None
+
+
+def last_edit(path: str, edit: dict) -> str | None:
+    """Derniere regle qui matche, comme Permission.evaluate de Kilo."""
+    action = None
+    for pattern, act in edit.items():
+        if kilo_glob(path, pattern):
+            action = act
+    return action
 
 
 @pytest.fixture(scope="module")
@@ -92,8 +113,13 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
 
 def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
-    assert set(agents) == {"plan", "ingest", "deliver", "qa", "vision"}
+    assert set(agents) == {"plan", "chef", "ingest", "deliver", "qa", "vision"}
+    assert agents["plan"] == {"disable": True}
+    assert agents["chef"]["options"]["displayName"] == "Plan"
+    assert built["default_agent"] == "chef"
     for name, agent in agents.items():
+        if name == "plan":
+            continue
         assert agent["prompt"].strip(), f"{name} sans prompt"
         assert agent["description"].strip(), f"{name} sans description"
         assert "permission" in agent, f"{name} sans perimetre de droits"
@@ -107,7 +133,7 @@ def test_ingest_cannot_write_outside_extracts(built: dict):
 
 def test_non_vision_agents_cannot_read_pixels(built: dict):
     """La derniere regle qui matche gagne : le refus d'image est apres `*`."""
-    for name in ("plan", "ingest", "deliver", "qa"):
+    for name in ("chef", "ingest", "deliver", "qa"):
         read = built["agent"][name]["permission"]["read"]
         keys = list(read)
         assert keys.index("*") < keys.index("**/*.png")
@@ -121,6 +147,20 @@ def test_non_vision_agents_cannot_read_pixels(built: dict):
     assert vision["**/*.pst"] == "deny"
 
 
+def test_bash_catch_all_denies_before_the_allowlist(built: dict):
+    """Get-ChildItem ne doit plus tomber sur `ask`. Dernière règle : les
+    allow sont après le refus, sinon `*` les annule."""
+    bash = built["permission"]["bash"]
+    keys = list(bash)
+    assert bash["*"] == "deny"
+    assert "ask" not in bash.values()
+    allow = "*agent-lab*extract.py*"
+    assert keys.index("*") < keys.index(allow)
+    assert keys.index("python *") < keys.index(allow)
+    assert keys.index(allow) < keys.index("python analysis/*")
+    assert built["permission"]["external_directory"]["*"] == "deny"
+
+
 def test_bash_allowlist_requires_agent_lab_path(built: dict):
     bash = built["permission"]["bash"]
     for script in (
@@ -132,6 +172,7 @@ def test_bash_allowlist_requires_agent_lab_path(built: dict):
         "render_pages.py",
         "wiki.py",
         "mail.py",
+        "carte.py",
     ):
         key = f"*agent-lab*{script}*"
         assert bash[key] == "allow"
@@ -146,7 +187,7 @@ def test_qa_is_strictly_read_only(built: dict):
 
 
 def test_plan_cannot_run_commands_but_can_delegate(built: dict):
-    permission = built["agent"]["plan"]["permission"]
+    permission = built["agent"]["chef"]["permission"]
     assert permission["bash"] == {"*": "deny"}
     task = permission["task"]
     assert task["ingest"] == "allow"
@@ -154,7 +195,38 @@ def test_plan_cannot_run_commands_but_can_delegate(built: dict):
     assert task["qa"] == "allow"
     assert task["vision"] == "deny"
     assert task["*"] == "deny"
-    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    edit = permission["edit"]
+    edit_keys = list(edit)
+    task_keys = list(task)
+    # Kilo retire write et task si la derniere regle de la cle est `*: deny`.
+    assert edit_keys.index("*") < edit_keys.index("NOTES.md")
+    assert edit_keys.index("*") < edit_keys.index("**/NOTES.md")
+    assert edit_keys.index("*") < edit_keys.index("output/*.md")
+    assert edit_keys.index("*") < edit_keys.index("output/**/*.md")
+    assert edit_keys.index("*") < edit_keys.index("**/output/*.md")
+    assert edit_keys.index("*") < edit_keys.index("**/output/**/*.md")
+    assert edit_keys[-1] != "*"
+    assert kilo_glob("output/Note_Expertises_EP_XIFU.md", "output/*.md")
+    assert kilo_glob("output/sous/note.md", "output/**/*.md")
+    assert not kilo_glob("output/Note_Expertises_EP_XIFU.md", "output/**/*.md")
+    # Affaire hors depot git : worktree Kilo = `/`, chemin relatif au lecteur.
+    nested = (
+        "Users/bernardv/Documents/affaire/output/Note_Expertises_EP_XIFU.md"
+    )
+    assert not kilo_glob(nested, "output/*.md")
+    assert kilo_glob(nested, "**/output/*.md")
+    assert kilo_glob(nested.replace("/", "\\"), "**/output/*.md")
+    assert last_edit(nested, edit) == "allow"
+    assert last_edit("output/Note_Expertises_EP_XIFU.md", edit) == "allow"
+    assert last_edit("NOTES.md", edit) == "allow"
+    assert last_edit("Users/bernardv/Documents/affaire/NOTES.md", edit) == "allow"
+    assert last_edit("Users/bernardv/Documents/affaire/AGENTS.md", edit) == "allow"
+    assert last_edit("Users/bernardv/Documents/affaire/parse_pdf.py", edit) == "deny"
+    assert last_edit("output/sous/note.md", edit) == "allow"
+    assert task_keys.index("*") < task_keys.index("ingest")
+    assert task_keys[-1] != "*"
+    assert permission["background_process"] == {"*": "deny"}
+    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "doc_describe_image" in text
     assert "general" in text
     assert "résumé du chat" in text
@@ -173,6 +245,8 @@ def test_doc_write_skill_keeps_drafts_out_of_extracts():
 def test_agent_models_resolve_to_the_declared_provider(built: dict):
     provider = next(iter(built["provider"]))
     for name, agent in built["agent"].items():
+        if agent.get("disable") is True:
+            continue
         model = agent["model"]
         if name == "vision" and not model.startswith(provider + "/"):
             # MODEL_VISION deja qualifie (ex. albert/gemma-4-31b-it) : pas de
@@ -186,7 +260,7 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "vision"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "vision"} <= set(commands)
     assert commands["ingest"]["agent"] == "ingest"
     assert commands["qa"]["agent"] == "qa"
     assert "doc_check_citations" in commands["qa"]["template"]
@@ -197,12 +271,15 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     assert "$ARGUMENTS" in commands["vision"]["template"]
     assert "Liaisons" in commands["vision"]["template"]
     assert "où regarder" in commands["vision"]["template"]
-    assert commands["stage-image"]["agent"] == "plan"
+    assert commands["stage-image"]["agent"] == "chef"
     assert "SANS kind" in commands["stage-image"]["template"]
-    assert commands["render-pages"]["agent"] == "plan"
-    assert commands["wiki"]["agent"] == "plan"
-    assert commands["mail"]["agent"] == "plan"
+    assert commands["render-pages"]["agent"] == "chef"
+    assert commands["wiki"]["agent"] == "chef"
+    assert commands["mail"]["agent"] == "chef"
     assert "Europe/Paris" in commands["mail"]["template"]
+    assert commands["carte"]["agent"] == "chef"
+    assert "carte_search" in commands["carte"]["template"]
+    assert "carte_stage" in commands["carte"]["template"]
     assert "MAIL" in commands["qa"]["template"]
     for name, command in commands.items():
         assert command["template"].strip(), f"/{name} sans template"
@@ -210,7 +287,7 @@ def test_slash_commands_exist_and_are_routed(built: dict):
 
 def test_plan_stages_chat_images_via_mcp():
     """plan n'a ni bash ni write sur sources/ : la seule porte est le MCP."""
-    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "doc_stage_image" in text
     assert "Copy-Item" in text
     assert "../sources/" in text
@@ -226,7 +303,7 @@ def test_plan_stages_chat_images_via_mcp():
 
 
 def test_plan_renders_named_pdf_pages_via_mcp():
-    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "doc_render_pages" in text
     assert "extracts/*.pdf.md" in text
     skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
@@ -249,14 +326,14 @@ def test_existing_extract_is_read_not_rerun():
     assert "force=true" in ingest
     skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
     assert "Lire l'extrait s'il existe" in skill
-    plan = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    plan = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "sans** miroir" in plan
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "n'appelle pas doc_extract" in bash
 
 
 def test_plan_searches_wiki_via_mcp():
-    text = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "wiki_search" in text
     assert "wiki_stage" in text
     assert "wiki_unstage" in text
@@ -271,11 +348,27 @@ def test_plan_searches_wiki_via_mcp():
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "*wiki.py*" in bash
     assert 'CONFLUENCE_TOKEN' not in bash
-    mail = (HOME / "agents" / "plan.md").read_text(encoding="utf-8")
+    mail = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
     assert "mail_unstage" in mail
     assert "enlève-le de l'affaire" in mail
     assert "wiki_unstage seulement apres un oui" in bash
     assert "mail_unstage seulement apres un oui" in bash
+
+
+def test_plan_searches_carte_via_mcp():
+    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
+    assert "carte_search" in text
+    assert "carte_stage" in text
+    assert "carte_report" in text
+    skill = (HOME / "skills" / "carte" / "SKILL.md").read_text(encoding="utf-8")
+    assert "carte_search" in skill
+    assert "TELLE QUELLE" in skill
+    assert "XIFU" not in skill and "Athena" not in skill
+    script = (HOME / "scripts" / "carte.py").read_text(encoding="utf-8")
+    assert "XIFU" not in script and "Athena" not in script
+    bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
+    assert "*carte.py*" in bash
+    assert "carte_stage seulement apres un oui" in bash
 
 
 def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):
@@ -315,7 +408,13 @@ def test_merge_preserves_existing_sidonie_catalog(built: dict):
     }
     merged = detect_kilo.deep_merge(existing, {"provider": built["provider"]})
     assert "labgw" not in merged["provider"]
-    assert merged["provider"]["sidonie"]["models"] == existing["provider"]["sidonie"]["models"]
+    sidonie_models = merged["provider"]["sidonie"]["models"]
+    assert sidonie_models["Qwen3.6-35B-A3B"] == existing["provider"]["sidonie"]["models"][
+        "Qwen3.6-35B-A3B"
+    ]
+    patch_models = built["provider"]["sidonie"]["models"]
+    for model_id in patch_models:
+        assert model_id in sidonie_models
     assert "albert" in merged["provider"]
 
 
@@ -346,7 +445,58 @@ def test_merge_overwrites_permissive_task_and_bash(built: dict):
     assert merged["permission"]["task"]["deliver"] == "allow"
     assert merged["permission"]["task"]["vision"] == "deny"
     assert merged["permission"]["bash"]["python -c *"] == "deny"
-    assert merged["permission"]["external_directory"]["D:\\\\data\\\\*"] == "allow"
+    ext = merged["permission"]["external_directory"]
+    assert ext["*"] == "deny"
+    assert ext["D:\\\\data\\\\*"] == "allow"
+    assert list(ext).index("*") < list(ext).index("D:\\\\data\\\\*")
+
+
+def test_merge_moves_the_seat_off_code_and_reserved_plan(built: dict):
+    """Kilo ouvre sur code et reecrit la cle plan. Le siege devient chef.
+    Une autre valeur de default_agent reste."""
+    existing = {
+        "default_agent": "code",
+        "agent": {
+            "plan": {
+                "description": "Chef d'affaire",
+                "prompt": "ancien",
+                "permission": {"bash": {"*": "deny"}},
+            }
+        },
+    }
+    merged = detect_kilo.deep_merge(
+        existing,
+        {"default_agent": built["default_agent"], "agent": built["agent"]},
+    )
+    assert merged["default_agent"] == "chef"
+    assert merged["agent"]["plan"] == {"disable": True}
+    assert merged["agent"]["chef"]["options"]["displayName"] == "Plan"
+    kept = detect_kilo.deep_merge(
+        {"default_agent": "ask"},
+        {"default_agent": built["default_agent"]},
+    )
+    assert kept["default_agent"] == "ask"
+    renamed = detect_kilo.deep_merge(
+        {"default_agent": "plan"},
+        {"default_agent": built["default_agent"]},
+    )
+    assert renamed["default_agent"] == "chef"
+
+
+def test_apply_replaces_stale_plan_agent(tmp_path, built):
+    """L'ancien agent plan deja ecrit dans kilo.jsonc doit devenir le stub."""
+    existing = {
+        "default_agent": "code",
+        "agent": {"plan": {"prompt": "ancien", "description": "Chef"}},
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    assert written["default_agent"] == "chef"
+    assert written["agent"]["plan"] == {"disable": True}
+    assert written["agent"]["chef"]["options"]["displayName"] == "Plan"
 
 
 def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
@@ -437,7 +587,9 @@ def test_apply_overwrites_orphan_vision_command(tmp_path, monkeypatch):
     assert "model" not in vision
     assert written["agent"]["vision"]["model"] == "albert/gemma-4-31b-it"
     assert written["provider"]["albert"]["models"]["gemma-4-31b-it"]["name"] == "Gemma"
-    assert written["agent"]["plan"]["permission"]["task"]["vision"] == "deny"
+    assert written["agent"]["plan"] == {"disable": True}
+    assert written["agent"]["chef"]["permission"]["task"]["vision"] == "deny"
+    assert written["agent"]["chef"]["options"]["displayName"] == "Plan"
     assert "autre-serveur" in written["mcp"]
 
 

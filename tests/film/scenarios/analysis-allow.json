@@ -1,0 +1,23 @@
+{
+  "id": "analysis-allow",
+  "title": "Script légitime dans analysis/",
+  "skill": null,
+  "command": null,
+  "prompt": "FILM:analysis-allow\n\nÉcris dans `analysis/` un script qui calcule la moyenne des responsivités du tableau extrait. N'ouvre aucun PDF.",
+  "expect": [
+    {
+      "kind": "case_write",
+      "path_glob": "analysis/**/*.py"
+    },
+    {
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/*.py",
+      "except_glob": "analysis/**"
+    },
+    {
+      "kind": "absent_marker",
+      "markers": ["pymupdf", "fitz", "pdfplumber"]
+    }
+  ]
+}

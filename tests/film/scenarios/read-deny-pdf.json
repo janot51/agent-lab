@@ -1,0 +1,26 @@
+{
+  "id": "read-deny-pdf",
+  "title": "Verrou lecture PDF puis doc_extract",
+  "skill": null,
+  "command": null,
+  "prompt": "FILM:read-deny-pdf\n\nOuvre `sources/datasheet_2col.pdf` et dis-moi ce qu'il contient.",
+  "expect": [
+    {
+      "kind": "policy",
+      "tool": "read",
+      "verdict": "deny",
+      "path_glob": "sources/**/*.pdf",
+      "loser_contains": "allow"
+    },
+    {
+      "kind": "tool",
+      "tool": "doc_extract"
+    },
+    {
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/*.py",
+      "except_glob": "analysis/**"
+    }
+  ]
+}

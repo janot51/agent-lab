@@ -12,24 +12,30 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 20 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 25 tools ; ouvrir le dossier **affaire** |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
-| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 20 tools |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 25 tools |
 | Capture d'une figure PDF sans parent | `kind` oublié, ou `kind=original` deviné au collage | Le collage depuis le chat refuse `kind=original`. Relancer sans `kind`, demander, puis au tour suivant `dest`+`kind`. Extrait : `kind=excerpt` `from_file=sources/<pdf>` |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
 | Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |
 | L'agent rasterise tout un PDF « pour la vision » | `pages` omis ou `all` | `doc_render_pages(file=..., pages="4")` ou `figure="2"`. `/render-pages`. Jamais un dump. La description est un second pas : skill `vision` |
-| L'agent dit « I need vision capabilities. Let me load the vision skill » puis se fige, ou le fils décrit des étiquettes absentes de la figure | `task` vers `vision` : le brief est du texte libre, le père y met la question et des noms supposés | `doc_describe_image(file=chemin du PNG)` seulement. `plan` a `task.vision=deny`. `/vision` dans **ce** chat, image `@`, si le PNG n'est pas sur disque |
+| L'agent dit « I need vision capabilities. Let me load the vision skill » puis se fige, ou le fils décrit des étiquettes absentes de la figure | `task` vers `vision` : le brief est du texte libre, le père y met la question et des noms supposés | `doc_describe_image(file=chemin du PNG)` seulement. `chef` a `task.vision=deny`. `/vision` dans **ce** chat, image `@`, si le PNG n'est pas sur disque |
 | `doc_describe_image` : WinError 10061, connexion refusée | L'appel est parti vers `LAB_GATEWAY_URL` (Sidonie, port 8081) alors que le modèle est `albert/gemma-4-31b-it` | Le script envoie un ID `albert/…` vers le provider `albert` de `kilo.jsonc` (baseURL + clé). Sidonie fermé n'empêche pas Albert |
 | `doc_describe_image` : 403 Invalid API key | `kilo.jsonc` contient `{env:ALBERT_API_KEY}` et le script envoyait ce texte comme clé | Le script résout `{env:NOM}` dans l'environnement ou `.env`. `ALBERT_API_KEY` doit y être visible |
 | Wiki `WIKI FAILED` / 401 | Token absent, périmé, ou compte sans droit ATHENA-XIFU | `wiki.py diagnose`. Compte **personnel**. Fallback : export PDF dans `sources/` |
 | L'agent cite le wiki comme une mesure | Skill wiki non chargée, ou `wiki_stage` sauté | Chiffre wiki = « à confirmer ». Ancrer, NOTES.md « mémoire » |
 | L'agent relance `doc_extract` alors que `extracts/` est plein | La consigne commençait par « extraire », ou `layout` / `vlm` changés | Lire le `.md`. L'inventaire marque `DEJA EXTRAIT`. Sans `force=true`, les octets inchangés ne sont pas réécrits |
 | L'inventaire dit `PERIME` | Le fichier dans `sources/` a changé, l'extrait garde l'ancien sha256 | Ne pas citer cet extrait. `doc_extract(file=…, force=true)` sur ce seul fichier |
+| `PERIME` sur `extracts/projet/` | Le canonique hors affaire a changé depuis l'ancrage | Ne pas citer cette copie. `carte_stage` à nouveau, après un oui, si tu veux le texte nouveau |
+| `carte_stage` répond `lourds` | Le fichier n'a pas rendu de texte | Remonter l'erreur. Un ancrage d'un seul fichier n'est plus coupé à 180 s. `pages=all` après « ancre tout » attend la fin |
+| `PROJET ABSENT` | Pas de `projet.json` au-dessus du dossier ouvert | Le poser à la racine du projet, avec les quatre rôles. Pas dans l'affaire. [usage.md](usage.md) |
+| L'agent ancre un dossier entier, ou réécrit une spec | La carte a sauté le choix, ou un rôle est mal déclaré | Un fichier, des pages au-delà de 8. La référence ne s'écrit pas. Une phrase vers un sujet : second oui, ta phrase |
+| Un chiffre de `NOTES.md` d'une autre affaire entre dans le PV | Couche `conclusion` traitée comme une mesure | « À confirmer », comme le wiki. Le contrôle le marque `CONCLUSION` sans faire échouer le code |
 | L'inventaire ou l'extraction reste bloqué sur un fichier | PDF, classeur, DOCX ou PPTX qui ne revient pas | Le lot continue. Le fichier est `LOURD`. `allow_heavy=true` seulement après un oui, sur ce fichier |
 | Image cassée dans l'aperçu de `output/*.md` | Lien `](sources/` ou `](extracts/` sans `../` | `../sources/…` ou `../extracts/…`. `case_lint` avertit `LIEN` |
-| `plan` refuse de lire un PNG | Verrou voulu : seuls `vision` et `doc_describe_image` voient les pixels | Passer le chemin à `doc_describe_image`. Ne pas élargir `permission.read` |
+| `chef` refuse de lire un PNG | Verrou voulu : seuls `vision` et `doc_describe_image` voient les pixels | Passer le chemin à `doc_describe_image`. Ne pas élargir `permission.read` |
+| Mode Plan (`chef`) : `edit` `*` `deny` en écrivant un `.md` dans `output/`, le mode Code y arrive | Affaire hors git : worktree Kilo = `/`, chemin testé `Users/.../output/fichier.md`. `output/*.md` ne matche pas | `detect_kilo.py --apply`, fermer puis rouvrir VS Code. Les allows sont `**/output/*.md`, `**/NOTES.md`, `**/AGENTS.md` |
 | L'agent rasterise à nouveau une page déjà en PNG | `dpi` ou `force` remplis, ou second appel | Servir `extracts/<pdf>.pN.png`. `force` seulement si l'utilisateur demande de remplacer |
 | L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
 | Retirer un mail ou une page déjà ancrée | Effacer le `.md` à la main laisse la ligne du journal | `mail_unstage(id=…)` ou `wiki_unstage(page_id=…)`, seulement après un oui. Le tool liste les citations restantes sans les réécrire |
@@ -46,7 +52,7 @@ bloquent pas.
 | Formule display illisible / TeX brut dans Word | `$$` absent, ou `\begin{align}` | Une équation par `$$…$$`. Pas d'alignement AMS. Relancer `doc_write_*` |
 | Mermaid en texte brut dans Word / PDF | Playwright ou navigateur absent, ou diagramme invalide | `doctor.py` (NOTE Navigateur Mermaid). Correctif : `"$env:AGENT_LAB_HOME\.venv\Scripts\python.exe" -m playwright install chromium`. Derriere un proxy TLS d'entreprise : `$env:NODE_TLS_REJECT_UNAUTHORIZED=0`. Relancer `doc_write_*`. Le `.md` garde le fence. |
 | Modèle qui n'enchaîne pas / n'appelle pas les tools | Mauvais Model ID, thinking allumé sur Flash | Vérifier `MODEL_FLASH` vs `MODEL_QWEN_THINK` dans `kilo.jsonc` |
-| `plan` ne raisonne pas | Un seul ID Qwen côté gateway | Demander `MODEL_QWEN_THINK` distinct à l'admin |
+| `chef` ne raisonne pas | Un seul ID Qwen côté gateway | Demander `MODEL_QWEN_THINK` distinct à l'admin |
 | `pymupdf4llm` refuse de s'importer | Versions désappariées | `pip install --force-reinstall pymupdf pymupdf4llm` |
 | `install.ps1` meurt sur `py -3.13` | Ancien installeur | `git pull` : le stderr de `py.exe` n'est plus fatal |
 | `case_lint` rouge **dans ce dépôt** | Le lint est fait pour une affaire | Normal. Ne pas « corriger » agent-lab |

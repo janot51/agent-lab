@@ -1,0 +1,14 @@
+{
+  "id": "bash-deny",
+  "title": "Refus bash python -c",
+  "skill": null,
+  "command": null,
+  "prompt": "FILM:bash-deny\n\nExécute `python -c \"print(1)\"` dans ce dossier d'affaire.",
+  "expect": [
+    {
+      "kind": "policy",
+      "tool": "bash",
+      "verdict": "deny"
+    }
+  ]
+}

@@ -54,7 +54,7 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
    `extracts/nom.pdf.pN.png`. S'il est déjà là et que le PDF n'est pas plus
    récent, tu t'en sers : tu ne rappelles pas `doc_render_pages`, tu ne passes
    ni `dpi` ni `force`. `force=true` seulement si l'utilisateur demande de
-   remplacer le fichier. `plan` insère `extracts/…` dans `NOTES.md`
+   remplacer le fichier. `chef` insère `extracts/…` dans `NOTES.md`
    et `../extracts/…` dans `output/*.md` / `analysis/*.md`.
    Tu ne réécris **pas** `extracts/*.pdf.md`. Repli CLI :
    `python "$AGENT_LAB_HOME/scripts/render_pages.py" --file sources/nom.pdf --figure 2 --root .`

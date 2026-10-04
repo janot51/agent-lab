@@ -4,9 +4,10 @@ Cette doc suit [Diátaxis](https://diataxis.fr/) : un type de page, un travail.
 
 | Je veux… | Page | Public |
 |---|---|---|
-| Faire tourner une affaire aujourd'hui | [usage.md](usage.md) | utilisateur |
+| Faire tourner une affaire, et chercher dans le projet | [usage.md](usage.md) | utilisateur |
 | Installer ou déplacer la toolbox | [install.md](install.md) | utilisateur |
 | Prouver que l'agent utilise les tools | [ACCEPTANCE.md](ACCEPTANCE.md) | les deux |
+| Filmer une séance avec Pellicule et enquêter l'écart | [film.md](film.md) | les deux |
 | Coller le contrat de première session | [premiere-session.md](premiere-session.md) | utilisateur |
 | Réparer un symptôme | [depannage.md](depannage.md) | les deux |
 | Lire un extraits, un format, un tool | [reference.md](reference.md) | les deux |

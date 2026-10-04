@@ -38,7 +38,7 @@
 
   "model": "sidonie/{{MODEL_QWEN_THINK}}",
   "small_model": "sidonie/{{MODEL_FLASH}}",
-  "default_agent": "plan",
+  "default_agent": "chef",
 
   // --- Skills globales : la toolbox reste dans son depot -----------------
   "skills": {
@@ -64,13 +64,13 @@
   // Pas de `subtask: true` : en VS Code, une commande subtask vers un agent
   // `mode: subagent` reste coincée sur « Starting / Delegating work » (l'invite
   // de permission du fils n'est jamais affichée). ingest/deliver/qa sont en
-  // `mode: all` : /ingest tourne dans la session, plan peut encore déléguer
+  // `mode: all` : /ingest tourne dans la session, chef peut encore déléguer
   // via `task`. /vision est l'agent `vision` (mode all), pas un raccourci
   // `{model}` seul : une ancienne commande perso du meme nom est ecrasee.
   "command": {
     "intake": {
       "description": "Normaliser une nouvelle affaire et l'inventorier",
-      "agent": "plan",
+      "agent": "chef",
       "template": "Utilise la skill case-intake sur ce dossier. Appelle case_init puis doc_inventory, rapporte les comptages reels, ecris la section Inventaire de NOTES.md, demande-moi la question technique de l'affaire, et NE lance aucune extraction avant mon accord."
     },
     "ingest": {
@@ -81,7 +81,7 @@
     "qa": {
       "description": "Controler un livrable contre les extraits",
       "agent": "qa",
-      "template": "Utilise la skill lab-qa. Si $ARGUMENTS est un chemin output/*.md ou NOTES.md, lis ce fichier et appelle doc_check_citations(file=ce chemin) avant tout jugement. Si c'est du texte colle, dis que le controle mecanique exige un fichier sous output/ et controle quand meme le fond. Ne pas adoucir le rapport : FICHIER, PAGE, ABSENT et SANS_CITATION imposent LIVRABLE A REPRENDRE. Un ABSENT n'est pas excuse par un facteur 1000. A_CONFIRMER, WIKI et MAIL restent a confirmer meme si le nombre est sur la page ou colle a un mail. Puis la grille : unites SI, conditions de mesure, contradictions, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
+      "template": "Utilise la skill lab-qa. Si $ARGUMENTS est un chemin output/*.md ou NOTES.md, lis ce fichier et appelle doc_check_citations(file=ce chemin) avant tout jugement. Si c'est du texte colle, dis que le controle mecanique exige un fichier sous output/ et controle quand meme le fond. Ne pas adoucir le rapport : FICHIER, PAGE, ABSENT et SANS_CITATION imposent LIVRABLE A REPRENDRE. Un ABSENT n'est pas excuse par un facteur 1000. A_CONFIRMER, WIKI, MAIL et CONCLUSION restent a confirmer meme si le nombre est sur la page, colle a un mail, ou pris dans le NOTES.md d'une autre affaire. Puis la grille : unites SI, conditions de mesure, contradictions, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
     },
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
@@ -90,28 +90,33 @@
     },
     "lint": {
       "description": "Verifier qu'aucun parser n'a pollue l'affaire",
-      "agent": "plan",
+      "agent": "chef",
       "template": "Appelle case_lint et rends le verdict tel quel, sans l'adoucir. S'il y a une violation, propose la suppression des fichiers fautifs."
     },
     "stage-image": {
       "description": "Enregistrer l'image du chat Kilo dans sources/images/",
-      "agent": "plan",
+      "agent": "chef",
       "template": "L'utilisateur veut sauver l'image du chat dans sources/images/. Appelle UNIQUEMENT doc_stage_image. Si $ARGUMENTS est un nom de fichier, dest=$ARGUMENTS (le tool pose dans sources/images/) ; sinon demande un nom court en snake_case puis appelle le tool. Une image collee n'est pas une piece neuve. Si l'utilisateur a nomme le PDF / la figure d'origine : kind=excerpt from_file=sources/<fichier> (from_page / from_figure optionnels). Sinon appelle SANS kind : le tool refuse kind=original tant qu'il lit kilo.db. Colle le Markdown, DEMANDE, attends la reponse. Au tour suivant seulement : meme dest, kind=original ou kind=excerpt, sans recoller. Interdit : inventer un parent, bash, Copy-Item, write_file. Apres succes : coller markdown (sources/images/…) dans NOTES.md ; coller markdown_from_output (../sources/images/…) dans output/*.md ou analysis/*.md ; coller provenance_line sous l'image.\n\n$ARGUMENTS"
     },
     "render-pages": {
       "description": "Rasteriser une page PDF ou une figure vers PNG dans extracts/",
-      "agent": "plan",
+      "agent": "chef",
       "template": "L'utilisateur veut une page PDF ou une figure en PNG pour la vision. Si extracts/<pdf>.pN.png existe deja et que le PDF n'est pas plus recent, sers-t'en et n'appelle pas doc_render_pages. Ne passe pas dpi ni force, sauf s'il demande de remplacer le fichier. Sinon appelle UNIQUEMENT doc_render_pages. file est obligatoire. Deux cas, a ne pas confondre : (1) PAGE PDF citee (page 4, p.12, pages 3-5) → pages='4' (index de feuille, 1-based). (2) FIGURE / TABLEAU / SCHEMA / DIAGRAMME / GRAPHIQUE sans numero de page (figure 2, fig. 2, tableau 3, schema 1, diagramme 4, graphique 5) → figure='2' ou figure='tableau 3' ou figure='diagramme 4' ou figure='graphique 5'. Interdit : copier le numero de figure dans pages ; 'figure 2' n'est PAS pages='2'. Si ni page ni figure : STOP et demande. Pas all, pas *, pas un PDF entier. N'ecris pas extracts/*.pdf.md. Interdit : bash, Copy-Item, write_file, pymupdf, screenshot. Apres succes : NOTES.md recoit markdown (extracts/…) ; output/*.md et analysis/*.md recoivent markdown_from_output (../extracts/…). Pour decrire le PNG : doc_describe_image(file=chemin du PNG, focus=une question courte sans chiffre et sans liste). Si le tool refuse focus, relancer sans. Interdit : task agent vision, liste de noms, tensions, resume du chat. Ne pas inventer le contenu.\n\n$ARGUMENTS"
     },
     "wiki": {
       "description": "Chercher dans le wiki Confluence ATHENA-XIFU (memoire, pas preuve)",
-      "agent": "plan",
+      "agent": "chef",
       "template": "Utilise la skill wiki. Confluence = contexte / procedure, pas une datasheet. Appelle wiki_search(query=$ARGUMENTS). Restitue TOUS les hits dans le message de chat, chaque titre en lien markdown [titre](url) cliquable, AVANT tout appel au tool question. Ce widget n'affiche que du texte brut (titre et id) : une liste seulement dedans laisse l'utilisateur sans URL. Ne filtre pas a 1-2 pages. Si l'utilisateur demande plus de resultats : relancer avec limit plus haut (max 25), pas un resume. N'appelle wiki_get ni wiki_stage tant qu'il n'a pas designe une page. PJ non telechargees : cherry-pick manuel sur le lien. Un chiffre wiki est a confirmer sauf spec interne adoptee dans NOTES.md. wiki_unstage seulement apres un oui (retire, desancre, unstage, enleve-le de l'affaire). Pas sur un changement de sujet. Le tool retire le fichier et le journal, liste les citations restantes : retire ces lignes, ne les reecris pas. Interdit : ecrire sur le wiki, sortir de l'allowlist, traiter le wiki comme method:native.\n\n$ARGUMENTS"
     },
     "mail": {
       "description": "Chercher un mail dans les PST locaux et l'ancrer dans l'affaire",
-      "agent": "plan",
+      "agent": "chef",
       "template": "Utilise la skill mail. Index local, pas une base vectorielle, pas de reseau. Consigne qui designe (personne, jour, sujet), exemple : analyser le mail de Pierre d'aujourd'hui sur la carte EP. Decoupe sender, after et before en jour civil Europe/Paris (YYYY-MM-DD), query. mail_search. Defaut scope=recent : Courrier-recent.pst, Archive de l'annee en cours, Archive de l'annee precedente. Annee nommee : year=YYYY (l'annee en cours inclut aussi Courrier-recent.pst). scope=all seulement si on demande toutes les archives. La reponse nomme les fichiers interroges. Un PST hors portee n'est pas un fichier en retard. INDEX PERIME : les hits SQLite restent, c'est un avertissement. INDEX ABSENT : ce fichier n'a pas de lignes. mail_export_attachment refuse un PST perime, mail_get et mail_stage non. Un seul hit : mail_get, reponds a partir du corps, demande si on ancre. Pas de mail_stage sans un oui. Plusieurs hits : liste telle quelle dans le chat, sujets en liens markdown vers extracts/mail/_preview/<id>.txt (chemin relatif, sans scheme, sans lecteur, sans barre initiale), pas seulement dans question, pas de get ni de stage. Aucun hit : dis-le, nomme la portee, n'elargis pas la date, l'expediteur, ni la portee. Question ouverte : liste, mail_get apres un choix, stage seulement apres un oui. layer=piece seulement si l'utilisateur dit que c'est une piece. PJ : noms seulement, mail_export_attachment si on demande les octets, et seulement si le mail est deja stage. Une fois ancre, cite extracts/mail/….md#mail. mail_unstage seulement apres un oui (retire, desancre, unstage, enleve-le de l'affaire). Il retire l'extrait, le journal, les PJ exportees dans sources/ et leur miroir extracts/. Pas le PST. Citations restantes : retire les lignes, ne les reecris pas. Un chiffre de mail est a confirmer. Interdit : parser un PST, le copier, ecrire dans la boite.\n\n$ARGUMENTS"
+    },
+    "carte": {
+      "description": "Chercher dans la carte du projet et ancrer un fichier choisi",
+      "agent": "chef",
+      "template": "Utilise la skill carte. Pas de base vectorielle. Appelle carte_search(query=$ARGUMENTS). focus=sujet si la question porte sur le fonctionnement ou l'implementation. focus=activite si c'est une campagne, une anomalie ou une revue. focus=pilotage seulement si la question est contractuelle. Restitue TOUS les hits dans le message de chat, role et chemin, AVANT tout appel au tool question. La reference reste en tete. N'appelle carte_get ni carte_stage tant qu'un chemin n'est pas choisi. Au-dela de 8 pages, pages est obligatoire (1 ou 3-5,8), plafond 8. pages=all seulement apres un oui explicite ancre tout. Un fichier long ou lent s'ancre aussi : le plafond 180 s du lot ne s'applique pas a ce seul fichier, pages=all attend la fin. Une plage 1-87 est refusee. Un second carte_stage remplace l'instantane. carte_stage seulement apres un oui. Le canonique n'est pas modifie. output et NOTES d'une autre affaire sont une conclusion datee, a confirmer. carte_unstage seulement apres un oui. carte_report seulement apres un second oui, phrase deja confirmee, NOTES.md d'un sujet. L'activite garde le recit date. Le sujet garde l'enonce durable. Sans projet.json : le dire, rester dans l'affaire.\n\n$ARGUMENTS"
     },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",
@@ -158,16 +163,13 @@
       "sources/**": "deny",
       "*": "allow"
     },
+    // Derniere regle qui matche. Le refus global est en tete : Get-ChildItem,
+    // dir, ls n'ont pas de carte d'approbation. Les allow sont APRES, sinon
+    // `*` les annule. Sortir du dossier ouvert : external_directory, pas le
+    // prompt. La carte MCP lit le projet au-dessus ; elle n'est pas soumise
+    // a ces permissions.
     "bash": {
-      "*agent-lab*extract.py*": "allow",
-      "*agent-lab*write_office.py*": "allow",
-      "*agent-lab*case_lint.py*": "allow",
-      "*agent-lab*check_citations.py*": "allow",
-      "*agent-lab*stage_image.py*": "allow",
-      "*agent-lab*render_pages.py*": "allow",
-      "*agent-lab*wiki.py*": "allow",
-      "*agent-lab*mail.py*": "allow",
-      "python analysis/*": "allow",
+      "*": "deny",
       "python -c*": "deny",
       "python -c *": "deny",
       "python *": "deny",
@@ -178,7 +180,19 @@
       "powershell *": "deny",
       "cmd *": "deny",
       "pandoc *": "deny",
-      "*": "ask"
+      "*agent-lab*extract.py*": "allow",
+      "*agent-lab*write_office.py*": "allow",
+      "*agent-lab*case_lint.py*": "allow",
+      "*agent-lab*check_citations.py*": "allow",
+      "*agent-lab*stage_image.py*": "allow",
+      "*agent-lab*render_pages.py*": "allow",
+      "*agent-lab*wiki.py*": "allow",
+      "*agent-lab*mail.py*": "allow",
+      "*agent-lab*carte.py*": "allow",
+      "python analysis/*": "allow"
+    },
+    "external_directory": {
+      "*": "deny"
     },
     "task": {
       "ingest": "allow",

@@ -7,3 +7,4 @@ config/build/
 /vendor/
 .env
 *.log
+films/

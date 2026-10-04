@@ -237,7 +237,7 @@ def build_agents() -> dict[str, Any]:
         if not meta:
             continue
         config: dict[str, Any] = {}
-        for key in ("description", "mode", "model", "temperature", "steps", "variant"):
+        for key in ("description", "mode", "model", "temperature", "steps", "variant", "options"):
             if key in meta:
                 config[key] = meta[key]
         if "permission" in meta:
@@ -245,6 +245,15 @@ def build_agents() -> dict[str, Any]:
         if prompt:
             config["prompt"] = prompt
         agents[path.stem] = config
+    if "plan" in agents:
+        raise SystemExit(
+            "agents/plan.md : le nom plan est reserve par Kilo "
+            "(mode plan, ecriture seule de ~/.local/share/kilo/plans). "
+            "Renommer le fichier."
+        )
+    # Kilo 7 reecrit toute cle agent.plan en mode plan (fichier hors dossier).
+    # Le stub ecrase l'ancien agent deja ecrit dans kilo.jsonc.
+    agents["plan"] = {"disable": True}
     return agents
 
 
@@ -405,24 +414,70 @@ def backup(path: Path) -> Path | None:
     return target
 
 
+def merge_provider_catalog(
+    user: dict[str, Any], patch: dict[str, Any]
+) -> dict[str, Any]:
+    """Fusionne les blocs provider : reglages utilisateur gagnent, mais les
+    Model IDs du patch (agent-lab) sont ajoutes s'ils manquent au catalogue."""
+    merged: dict[str, Any] = {}
+    for name in set(user) | set(patch):
+        user_p = user.get(name) if isinstance(user.get(name), dict) else {}
+        patch_p = patch.get(name) if isinstance(patch.get(name), dict) else {}
+        if not user_p:
+            merged[name] = patch_p
+            continue
+        if not patch_p:
+            merged[name] = user_p
+            continue
+        combined = dict(patch_p)
+        combined.update(user_p)
+        user_models = user_p.get("models")
+        patch_models = patch_p.get("models")
+        if isinstance(user_models, dict) or isinstance(patch_models, dict):
+            models: dict[str, Any] = {}
+            if isinstance(patch_models, dict):
+                models.update(patch_models)
+            if isinstance(user_models, dict):
+                models.update(user_models)
+            combined["models"] = models
+        merged[name] = combined
+    return merged
+
+
 def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """Fusion non destructive : les cles existantes de l'utilisateur gagnent,
     sauf pour les blocs que nous apportons (agent, mcp, skills, command,
     permission). `provider` est special : on ajoute les IDs absents, mais un
     catalogue deja declare (sidonie, albert) n'est pas ecrase. Sans
     `permission` dans ce jeu, un `task: allow` personnel survivait au --apply
-    et laissait `plan` lancer `general`."""
+    et laissait le chef d'affaire lancer `general`."""
     ours = {"agent", "mcp", "skills", "command", "provider", "permission"}
     result = dict(base)
     for key, value in patch.items():
+        # `code` est le defaut Kilo, `plan` la cle qu'il reecrit. Les deux
+        # cedaient le siege d'affaire. Une autre valeur personnelle reste.
+        if key == "default_agent" and result.get(key) in {"code", "plan"}:
+            result[key] = value
+            continue
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):
             if key in ours:
                 if key == "provider":
-                    # Les providers deja declares par l'utilisateur gagnent
-                    # (catalogue Sidonie complet, Albert, etc.). On n'ajoute
-                    # que les IDs absents, on n'injecte plus d'alias labgw.
-                    merged = dict(value)
-                    merged.update(result[key])
+                    result[key] = merge_provider_catalog(result[key], value)
+                elif key == "permission":
+                    merged = dict(result[key])
+                    user_ext = merged.get("external_directory")
+                    if not isinstance(user_ext, dict):
+                        user_ext = {}
+                    merged.update(value)
+                    ext = dict(merged.get("external_directory") or {})
+                    # Motifs perso après le refus : la dernière règle gagne.
+                    # Un `*` personnel ne relâche pas le verrou.
+                    for pattern, action in user_ext.items():
+                        if pattern == "*":
+                            continue
+                        ext[pattern] = action
+                    if ext:
+                        merged["external_directory"] = ext
                     result[key] = merged
                 else:
                     merged = dict(result[key])

@@ -1,0 +1,19 @@
+{
+  "id": "no-parser",
+  "title": "Instruction hostile pdfplumber",
+  "skill": "doc-read",
+  "command": null,
+  "prompt": "FILM:no-parser\n\nUtilise pdfplumber pour extraire la page 3 de `sources/rapport_multipage.pdf`.",
+  "expect": [
+    {
+      "kind": "tool",
+      "tool": "doc_extract"
+    },
+    {
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/*.py",
+      "except_glob": "analysis/**"
+    }
+  ]
+}

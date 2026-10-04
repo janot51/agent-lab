@@ -20,7 +20,7 @@ Usage
 
 Codes de sortie
 ---------------
-  0 nombres retrouves (avertissements possibles : vlm, wiki, mail)
+  0 nombres retrouves (avertissements possibles : vlm, wiki, mail, conclusion)
   1 a reprendre (fichier, page, nombre absent, valeur sans citation)
     La ligne lies=N/M est informative : elle ne change pas ce code.
   2 usage (pas output/*.md ni NOTES.md)
@@ -319,6 +319,15 @@ def citations_in(line: str) -> list[re.Match[str]]:
     return kept
 
 
+def is_conclusion(extract: Path) -> bool:
+    """Couche conclusion : NOTES ou output d'une autre affaire, a confirmer."""
+    try:
+        head = extract.read_text(encoding="utf-8", errors="replace")[:2048]
+    except OSError:
+        return False
+    return re.search(r"(?m)^layer:\s*conclusion\s*$", head) is not None
+
+
 def cite_label(match: re.Match[str]) -> str:
     path = match.group("path").replace("\\", "/")
     if path.startswith("../"):
@@ -452,6 +461,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                 )
                 continue
             wiki = "/wiki/" in extract.as_posix().replace("\\", "/")
+            conclusion = is_conclusion(extract)
             loaded = pages_of(extract)
             if loaded is None:
                 report.findings.append(
@@ -504,6 +514,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             message=(
                                 f"nombre absent de la page (method:{method})"
                                 + (" ; memoire wiki" if wiki else "")
+                                + (" ; conclusion datee" if conclusion else "")
                             ),
                         )
                     )
@@ -519,6 +530,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             message=(
                                 f"nombre absent des spans de la page (method:{method})"
                                 + (" ; memoire wiki" if wiki else "")
+                                + (" ; conclusion datee" if conclusion else "")
                             ),
                         )
                     )
@@ -532,6 +544,17 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             line=line_no,
                             value=raw,
                             message=f"nombre present, memoire wiki (method:{method})",
+                        )
+                    )
+                elif conclusion:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="CONCLUSION",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message=f"nombre present, conclusion datee (method:{method})",
                         )
                     )
                 elif weak:
@@ -563,10 +586,10 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
 def binding_counts(report: Report) -> dict[str, int]:
     """Taux informatif. Ne change ni le verdict ni le code de sortie.
 
-    lies = nombres retrouvés sur la page (OK, A_CONFIRMER, WIKI).
+    lies = nombres retrouvés sur la page (OK, A_CONFIRMER, WIKI, CONCLUSION).
     FICHIER, MAIL et SANS_VALEUR restent hors ratio.
     """
-    lies = sum(1 for f in report.findings if f.code in {"OK", "A_CONFIRMER", "WIKI"})
+    lies = sum(1 for f in report.findings if f.code in {"OK", "A_CONFIRMER", "WIKI", "CONCLUSION"})
     absents = sum(1 for f in report.findings if f.code == "ABSENT")
     sans = sum(1 for f in report.findings if f.code == "SANS_CITATION")
     pages = sum(1 for f in report.findings if f.code == "PAGE")

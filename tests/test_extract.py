@@ -767,3 +767,53 @@ def test_section_does_not_split_extract(tmp_path: Path):
     )
     assert "pas de toc" in bare
     assert len(list((case / "extracts").glob("*.md"))) == 2
+
+
+def test_out_rel_extracts_outside_sources_without_copying(tmp_path: Path):
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    canonical = tmp_path / "canon" / "note.txt"
+    canonical.parent.mkdir()
+    payload = "Bus I2C\nAdresse 0x42.\n"
+    canonical.write_text(payload, encoding="utf-8")
+    before = canonical.read_bytes()
+    result = run_script(
+        "extract.py",
+        [
+            "--file",
+            str(canonical),
+            "--root",
+            ".",
+            "--in",
+            "sources",
+            "--out",
+            "extracts/projet",
+            "--out-rel",
+            "reference/note.txt",
+        ],
+        case,
+    )
+    assert result.returncode == 0, result.stderr
+    assert canonical.read_bytes() == before
+    assert not (case / "sources" / "note.txt").exists()
+    mirrored = case / "extracts" / "projet" / "reference" / "note.txt.md"
+    assert mirrored.is_file()
+    assert "Adresse 0x42" in mirrored.read_text(encoding="utf-8")
+    meta = json.loads(
+        mirrored.with_name("note.txt.meta.json").read_text(encoding="utf-8")
+    )
+    assert meta["canonical_path"] == canonical.resolve().as_posix()
+    refused = run_script(
+        "extract.py",
+        [
+            "--file",
+            str(canonical),
+            "--root",
+            ".",
+            "--out-rel",
+            "../dehors.txt",
+        ],
+        case,
+    )
+    assert refused.returncode == 2

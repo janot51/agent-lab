@@ -64,7 +64,7 @@ quel. `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` imposent
 
 Quand une contradiction doit être conservée, tu émets un bloc titré exactement
 `### À AJOUTER DANS NOTES.md — Contradictions`, contenant les lignes du tableau,
-puis tu précises : « À reporter par l'agent `plan` dans NOTES.md. » Tu n'écris
+puis tu précises : « À reporter par l'agent `chef` dans NOTES.md. » Tu n'écris
 pas le fichier toi-même. Si tu émets ce bloc, colle-y la ligne `lies=` du
 rapport `doc_check_citations`. Ce taux est informatif : il n'adoucit pas
 `LIVRABLE À REPRENDRE`.

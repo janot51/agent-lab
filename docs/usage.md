@@ -5,9 +5,10 @@ question technique. Tu es l’ingénieur. L’assistant lit, croise, rédige. Tu
 relis, tu doutes, tu tranches.
 
 Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
-dossier de l’affaire**.
+dossier de l’affaire**. Si la question dépasse ce dossier, le projet au-dessus
+a une carte : tu choisis ce qu’on va lire. L’assistant ne fouille pas tout seul.
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 20 tools.
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 25 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ---
@@ -16,13 +17,14 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ### Ce que tu as dans les mains
 
-Un dossier client, jetable. Dedans :
+Un dossier de travail, jetable. Dedans :
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `sources/` | Originaux. Jamais modifiés. |
+| `sources/` | Originaux de **cette** affaire. Jamais modifiés. |
 | `sources/images/` | Captures et schémas rangés (`/stage-image`) + sidecar `.meta.json` (original ou extrait). |
 | `extracts/` | Miroir Markdown des originaux (`.md` + `.meta.json`). **Seule base de citation** pour un chiffre. PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits. |
+| `extracts/projet/` | Pages lues dans le reste du projet, le jour où tu as dit oui. Le fichier d’origine reste à sa place. |
 | `extracts/wiki/` | Pages Confluence ancrées. Mémoire de la maison, pas une mesure. |
 | `output/` | Brouillons Markdown de livrable, puis Word / Excel / PDF. |
 | `analysis/` | Calcul numérique seulement. |
@@ -30,6 +32,36 @@ Un dossier client, jetable. Dedans :
 | `AGENTS.md` | Contrat du dossier. Posé au démarrage. Ne pas le vider. |
 
 Un PDF à la racine n’existe pas pour l’inventaire. Range-le dans `sources/`.
+
+### Le projet, au-dessus
+
+Une affaire répond à une question. Un projet en contient plusieurs, plus les
+documents qui servent à toutes.
+
+Quatre natures de dossier. Ce n’est pas un goût de rangement : l’assistant
+propose, écrit et fait confiance selon cette nature.
+
+| Rôle | Tu y mets | Exemple | L’assistant |
+|---|---|---|---|
+| Référence | L’exigence, l’interface, le dossier de définition. Une seule fois. | Une spec, un ICD, un schéma officiel | La propose en premier. Ne l’écrit jamais. |
+| Sujet | Un thème que tu rouvres. Comment c’est fait, et ce qu’on tient pour vrai. | Le lien I2C entre DRE et WFEE | Peut y ajouter une phrase, en bas du `NOTES.md`, après un second oui. |
+| Activité | Un événement qui a une fin. | Une campagne d’essais, une anomalie, une revue | En garde le récit daté. N’en fait pas un second cours. |
+| Pilotage | Contrat, planning, avancement | Un jalon, une livraison contractuelle | N’en parle que si ta question est contractuelle. |
+
+Une feuille de sujet ou d’activité, le jour où tu y ouvres une discussion, est
+une affaire : `sources/`, `extracts/`, `output/`, `NOTES.md`. Le dossier parent
+ne les contient pas. La référence n’est jamais une affaire.
+
+Deux dossiers pour le même thème, c’est normal. Le sujet I2C dit comment le
+bus fonctionne. La campagne dit ce qu’on a mesuré tel jour. Ils se marchent
+dessus seulement si la même phrase est écrite dans les deux. Après la
+campagne, tu rapportes au sujet les phrases qui changent la compréhension du
+bus. Le reste reste dans la campagne.
+
+Ce n’est pas une base qui répond à ta place. La carte est un catalogue : noms
+de dossiers, noms de fichiers, et, pour un extrait Markdown déjà produit, ses
+titres et ses mots. La ligne affichée reste le titre. Tu coches. Au-delà,
+l’assistant n’a pas lu.
 
 ### Où tu vis
 
@@ -57,19 +89,23 @@ dossier, fait la même chose, tu le fermes.
 Si tu ne t’arrêtes pas, l’assistant enchaîne extraction, réponse et
 improvisation.
 
+La carte a les mêmes arrêts : une liste, puis ton choix, puis ton oui pour
+ancrer. Sans ça, il ouvre trop de pages et invente le reste.
+
 ### Confiance dans un chiffre
 
 Tu relis l’original quand ça compte. L’extrait te dit seulement **comment** le
 chiffre a été lu. Détail des moteurs : [extraction.md](extraction.md).
 
-| Marque dans l’extrait | Dans un PV, un mail client, une spec |
+| Marque | Dans un PV, un mail client, une spec |
 |---|---|
-| `native` ou `layout` | Oui, après un coup d’œil si le texte est lisible. |
+| `native` ou `layout` | Oui, après un coup d’œil si le texte est lisible. Vaut aussi pour une page de référence ancrée dans `extracts/projet/`. |
 | `vlm` | Non, sauf « à confirmer » + source et page. |
 | `vlm_disputed` | Non. Tu listes les deux lectures. Tu ne moyennes pas. |
 | `none` / `NEEDS_OCR` | La page n’est pas lue. Tu le dis. Tu n’inventes pas. |
-
-Un chiffre wiki est du contexte, sauf spec interne **adoptée dans `NOTES.md`**.
+| Wiki | Contexte, sauf spec interne **adoptée dans `NOTES.md`**. |
+| `conclusion` | Le `NOTES.md` ou le `output/` d’une autre affaire. À confirmer, même si le nombre est sur la page. |
+| `PERIME` | L’original a changé depuis la lecture. Tu ne cites pas cet extrait. |
 
 ### La note
 
@@ -80,8 +116,12 @@ Tiens au moins :
 - **Question** — une ou deux phrases. Si elle est vide, l’affaire n’a pas de but.
 - **Décisions** — une ligne, datée.
 - **Contradictions** — grandeur, deux sources, retenu, motif.
-- **À confirmer** — tout `vlm` / `vlm_disputed` avant qu’il n’entre dans un livrable.
+- **À confirmer** — tout `vlm` / `vlm_disputed`, tout chiffre wiki, mail ou
+  `conclusion`, avant qu’il n’entre dans un livrable.
 - **Points ouverts** — mesure à refaire, document manquant, personne à relancer.
+
+Dans un sujet, la note porte l’énoncé durable. Dans une activité, elle porte
+le récit daté : plan, configuration du jour, ce qui a été mesuré.
 
 ### Captures et pages
 
@@ -105,10 +145,98 @@ d’abord.
 - Convertir toutes les pages en images.
 - Un Word avant d’avoir lu le Markdown.
 - Traiter une page wiki comme une datasheet.
+- « Fais un RAG sur tout le projet » ou « lis tous les dossiers ».
+- Copier une spec dans chaque affaire. On ancre les pages lues, le fichier
+  reste à sa place.
+- Laisser l’assistant réécrire la référence ou le `NOTES.md` d’une autre
+  activité.
 
 ---
 
-## 2. Outils
+## 2. Ranger le projet
+
+Une fois par projet, pas à chaque affaire. Les noms de dossiers sont les
+tiens. Le fichier `projet.json`, à la racine, dit à l’assistant lequel est
+quoi.
+
+```text
+projet/
+  projet.json
+  00. Inbox/                 sas, hors carte
+  reference/                 originaux, une seule fois, jamais une affaire
+    Spécifications/
+    ICD/
+    Dossiers de définition/
+    Schémas/
+  sujets/                    un thème = un dossier
+    I2C/
+    EP/
+    FPGA/
+  activites/                 un événement = un dossier, nom commençant par la date
+    2026-02 Campagne banc 50mK/
+    2025 Anomalie RHF200/
+  pilotage/
+    Contrat/
+    Planning/
+    Avancement/
+```
+
+`projet.json` :
+
+```json
+{
+  "roles": {
+    "reference": ["reference"],
+    "sujets": ["sujets"],
+    "activites": ["activites"],
+    "pilotage": ["pilotage"]
+  }
+}
+```
+
+Chaque valeur est une liste de dossiers, relatifs à cette racine. Tu peux
+en déclarer plusieurs, ou n’en déclarer qu’un. Un chemin qui sort de la
+racine est refusé.
+
+Si tes dossiers existent déjà sous d’autres noms, tu ne les renommes pas pour
+le logiciel. Tu les déclares. Sur Athena X-IFU, par exemple :
+
+```json
+{
+  "roles": {
+    "reference": ["20. Documentation"],
+    "sujets": ["10. Dossiers techniques"],
+    "activites": ["30. Déroulement d'activités"],
+    "pilotage": ["40. Contrat et avancements"]
+  }
+}
+```
+
+Le code ne connaît pas ces noms. Un autre projet en écrit d’autres.
+
+Cinq règles, les mêmes que le métier (spec et ICD d’un côté, définition et
+justification de l’autre, rapport d’essai à part, contrat à part) :
+
+1. Le layout d’affaire se pose sur une feuille, le jour où tu y travailles.
+   Le dossier des sujets lui-même n’a pas de `sources/` ni d’`extracts/`.
+2. La référence n’a pas de discussion, pas d’`extracts/`. C’est l’étagère.
+3. Un thème se rouvre. Un événement se termine. Le nom d’activité commence
+   par la date, pour trier dans l’Explorateur.
+4. Un document a une seule maison. Une revue cite la spec. Elle n’en devient
+   pas la copie de référence. L’affaire n’ancre que les pages lues ce jour-là.
+5. Ce que tu as écrit toi-même (conclusions, reverse, `NOTES.md`) ne siège
+   pas à côté de la spec. Ça reste dans le sujet ou l’activité.
+
+L’assistant ignore, sans que tu le dises : `_bak`, `old`, `temp`, `export`,
+`.obsidian`, `__MACOSX`, `.git`, `node_modules`, `.kilo`, `cursor`. Une clé
+`"ignore"` dans `projet.json` en ajoute d’autres.
+
+`00. Inbox` ne figure pas dans les rôles : tant qu’un fichier y est, il n’est
+pas proposé.
+
+---
+
+## 3. Dans le fil
 
 Tu n’as pas à connaître les noms techniques. Ci-dessous, le geste, puis la
 phrase à coller si les commandes `/` n’apparaissent pas.
@@ -138,7 +266,7 @@ Tu dois voir `sources/`, `extracts/`, `output/`, `analysis/`, `NOTES.md`,
 
 Tu dois voir un `.md` miroir pour chaque source, par exemple :
 
-```
+```text
 sources/fournisseur/spec.pdf
   → extracts/fournisseur/spec.pdf.md
 ```
@@ -152,13 +280,67 @@ pour les chiffres qui entreront dans un PV.
 
 Équivalent : `/ingest`
 
+### Chercher hors du dossier
+
+Depuis l’affaire, pas depuis la racine du projet :
+
+> Cherche dans le projet le lien I2C. Ne lis rien tant que je n’ai pas choisi.
+
+Tu dois voir une liste courte dans le chat, sans le corps des documents :
+
+- la **référence** en tête ;
+- puis les **sujets**, si ta question est « comment c’est fait » ;
+- ou les **activités**, si ta question est une campagne, une anomalie, une revue ;
+- le pilotage n’apparaît que si tu as parlé contrat ou planning.
+
+Chaque ligne a un chemin. Un `NOTES.md` ou un `output/` d’une autre affaire
+est marqué conclusion datée. Un fichier jamais extrait n’a qu’un chemin, pas
+de résumé.
+
+**Arrêt.** Tu désignes un chemin. Un dossier entier ne s’ancre pas.
+
+S’il fait plus de 8 pages, tu nommes les pages (`1` ou `3-5,8`). « Figure 2 »
+n’est pas la page 2. Si tout le document sert à l’affaire, tu dis « ancre
+tout » : une seule copie, le fichier entier, y compris un PDF de plus
+de cent pages. L'extraction peut prendre plusieurs minutes : le plafond de
+trois minutes vaut pour un lot, pas pour ce fichier-là. Une plage `1-87` est refusée.
+Un second ancrage du même fichier remplace le précédent.
+
+> Ancre `reference/ICD/bus.pdf`, pages 4 et 5.
+
+> Ancre tout `reference/DD/expertise.pdf`.
+
+Tu dois voir un fichier sous `extracts/projet/`. L’original n’a pas bougé.
+Une ligne dans `NOTES.md` dit d’où ça vient, le rôle, la date. Déjà ancré, et
+le fichier n’a pas changé : l’assistant relit l’instantané, il ne réextrait pas.
+
+S’il change plus tard, le lint dit **PÉRIMÉ**. Tu ne cites plus cette copie.
+Tu redemandes un ancrage si tu veux le texte nouveau.
+
+Pour retirer un ancrage : « retire-le de l’affaire ». L’original reste.
+L’assistant liste les citations à enlever. Il ne les réécrit pas.
+
+Équivalent : `/carte lien I2C`
+
+### Ramener une phrase au sujet
+
+Tu travailles dans la campagne. Le sujet I2C a été cité, pas recopié. À la
+fin, une seule phrase change ce qu’on tient pour vrai sur le bus.
+
+> Rapporte au sujet I2C : le timeout tient à 50 ms. Rien d’autre.
+
+**Second oui**, distinct de l’ancrage. La phrase est la tienne. Elle s’ajoute
+en bas du `NOTES.md` du sujet, datée, avec le chemin de l’activité. La
+référence, le pilotage et le `NOTES.md` d’une autre activité refusent cette
+écriture. La campagne garde le récit, les logs, le compte-rendu.
+
 ### Poser la question
 
 Dans le **même** fil, en français. Exige fichier + page + unité SI, et une
 section **Limites**.
 
-Toute valeur `vlm` ou `vlm_disputed` : « à confirmer ». Recopie les
-contradictions dans `NOTES.md`.
+Toute valeur `vlm`, `vlm_disputed`, wiki, mail ou `conclusion` : « à confirmer ».
+Recopie les contradictions dans `NOTES.md`.
 
 ### Ranger une capture
 
@@ -207,6 +389,9 @@ Tu dois voir **toute** la liste, titres en liens, noms des pièces jointes. Tu
 ne filtres pas. Tu ouvres la PJ toi-même. Tu n’ancres une page dans
 `extracts/wiki/` qu’après l’avoir désignée.
 
+Le wiki est la mémoire de la maison. La carte est tes dossiers. Les deux se
+choisissent. Aucun des deux n’est une mesure.
+
 Équivalent : `/wiki qualification photodiode`
 
 ### Mail (PST locaux)
@@ -240,6 +425,9 @@ Tu dois voir le rapport `doc_check_citations`, puis `LIVRABLE RECEVABLE` ou
 `LIVRABLE À REPRENDRE`. `FICHIER`, `PAGE`, `ABSENT`, `SANS_CITATION` ne
 s’adoucissent pas. `qa` n’écrit pas. Tu signes.
 
+Un nombre présent mais marqué `WIKI`, `MAIL` ou `CONCLUSION` ne fait pas
+échouer le contrôle. Il reste à confirmer. Tu le traites comme tel dans le PV.
+
 Équivalent : `/qa output/note.md`
 
 ### Livrer
@@ -250,7 +438,8 @@ s’adoucissent pas. `qa` n’écrit pas. Tu signes.
 
 Le Markdown reste la source. Le binaire se régénère. `doc_check_citations` en
 **À REPRENDRE** arrête le binaire. Dans `output/*.md` et `analysis/*.md`, les
-images s’écrivent `../sources/…` ou `../extracts/…`.
+images s’écrivent `../sources/…` ou `../extracts/…`. Une page de la carte se
+cite `../extracts/projet/….md#page:N`.
 
 Équivalent : `/deliver`
 
@@ -259,7 +448,8 @@ images s’écrivent `../sources/…` ou `../extracts/…`.
 > Contrôle d’hygiène. Verdict tel quel.
 
 Tu dois voir `AFFAIRE PROPRE`. Une violation `PARSER` ou `TOOLBOX_LOCALE` : tu
-**supprimes** le fichier fautif, tu ne l’archives pas.
+**supprimes** le fichier fautif, tu ne l’archives pas. Un `PERIME` sur
+`extracts/projet/` : l’original a bougé. Tu ne cites plus cette copie.
 
 Équivalent : `/lint`
 
@@ -282,8 +472,12 @@ ouvert.
 |---|---|
 | L’assistant écrit `parse_pdf.py` ou demande `pip install` | Arrête. Ouvre le **dossier affaire**, pas `agent-lab`. Relance. |
 | « Je n’ai pas d’outil pour lire le PDF » | Même chose. La lecture passe par l’extraction, pas par un script. |
+| « PROJET ABSENT » | Pas de `projet.json` au-dessus du dossier. Tu le poses à la racine du projet, pas dans l’affaire. |
+| La liste mélange spec, campagne et contrat | Les rôles du `projet.json` sont faux, ou tu n’as pas dit si la question est un thème ou une campagne. |
+| Il ancre un dossier entier | Tu refuses. Un fichier, et les pages s’il y en a plus de huit. |
+| Il modifie la spec ou un autre `NOTES.md` sans te le demander | Arrête. La référence ne s’écrit pas. Une phrase vers un sujet attend un second oui, et c’est ta phrase. |
 | Capture « sauvée » mais pas de fichier | Le collage n’était pas un fichier. Enregistre depuis l’outil Capture dans `sources/images/`. |
-| Chiffre bizarre dans un PV | Cherche `method:vlm` dans l’extrait. Si c’est le cas : « à confirmer », ou tu relis l’original. |
+| Chiffre bizarre dans un PV | Cherche `method:vlm`, `conclusion`, wiki ou mail. Si c’est le cas : « à confirmer », ou tu relis l’original. |
 | Discussion qui mélange tout | Recopie la décision dans `NOTES.md`. Reprends depuis la note, pas depuis le haut du chat. |
 
 ### C’est une affaire réussie quand
@@ -291,5 +485,6 @@ ouvert.
 - Tu as passé le fond sans te souvenir d’un nom d’outil.
 - `NOTES.md` porte encore la question et les décisions le lendemain.
 - Aucun script d’ouverture de PDF / Word / Excel dans le dossier.
-- Aucun chiffre `vlm` imprimé comme une mesure.
+- Aucun chiffre `vlm`, wiki, mail ou conclusion d’une autre affaire imprimé comme une mesure.
 - Le Word que tu envoies est celui dont tu as relu le Markdown.
+- Une spec citée l’est par les pages ancrées, pas par une deuxième copie du dossier.

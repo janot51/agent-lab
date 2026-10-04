@@ -33,4 +33,6 @@ Séquence, avec arrêts :
 Commence par l'étape 1. Rien d'autre.
 ```
 
-Ensuite, le quotidien est dans [usage.md](usage.md).
+Ensuite, le quotidien est dans [usage.md](usage.md). Si la question sort du
+dossier, la carte du projet est dans la même page : un `projet.json` au-dessus
+de l'affaire, une liste, ton choix, puis les pages ancrées.

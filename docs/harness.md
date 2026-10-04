@@ -4,7 +4,8 @@ Pour qui : tu modifies permissions, skills, agents, ou tu te demandes pourquoi
 un modèle « intelligent » réécrit `parse_pdf.py`. File des évolutions
 (poste, un fil, preuve) : [evolutions.md](evolutions.md). Le code gagne si
 cette page et [evolutions.md](evolutions.md) divergent — cette page décrit
-l’état **actuel** du harness, pas la cible 90 jours.
+l’état **actuel** du harness, pas la cible 90 jours. Pour voir, sur une
+vraie séance Kilo, si un verrou a tenu : [film.md](film.md).
 
 ## Le problème n'est pas le modèle
 
@@ -54,14 +55,33 @@ Décrire une image, trois pièces qui vont ensemble :
 Ce qui n'a pas sa place ici :
 
 - Worktree / Agent Manager : une affaire n'a pas de branches
-- Base vectorielle au jour 1 : 30–300 pages extraites tiennent en contexte.
-  Au-delà d'environ 800 pages, un index **par fichier** + grep, pas Chroma
+- Base vectorielle : non. 30–300 pages extraites tiennent en contexte.
+  Au-delà d'environ 800 pages, un index **par fichier** + grep, pas Chroma.
+  La carte du projet est ce catalogue : noms de dossiers, noms de fichiers,
+  titres et mots des Markdown déjà extraits. La ligne affichée reste le titre.
+  Une base d'embeddings répondrait
+  « passage proche, n'importe quel dossier » et mélangerait spec, campagne et
+  contrat. La question de la carte est « où aller voir », avec un humain qui
+  coche. Le sha256 et `PERIME` portent sur un fichier, pas sur un vecteur.
 - Index mail : FTS SQLite sous `%LOCALAPPDATA%`, hors affaire, sur les PST
   de `MAIL_PST`. Pas une base vectorielle. Le dossier ne reçoit que les
   messages stagés (`mail_search` / `mail_stage` → `extracts/mail/`,
   retirés par `mail_unstage`)
 - Confluence comme cerveau / RAG : le wiki est une étagère (`wiki_search` /
   `wiki_get` / `wiki_stage` → `extracts/wiki/`, retirés par `wiki_unstage`). Mémoire, pas preuve.
+- Carte de projet : `projet.json` au-dessus de l'affaire déclare quatre rôles.
+  Ce découpage conditionne le reste. La référence (spec, ICD) est proposée
+  en premier et n'est jamais écrite. Un sujet est un thème durable (dossier
+  de définition et de justification) : une feuille travaillée est une affaire.
+  Une activité est un événement daté (rapport d'essai) : une feuille ouverte
+  est une affaire, même layout. Le pilotage (contrat, planning) ne sort que
+  si la question est contractuelle. `carte_search` liste des chemins.
+  `carte_stage` copie les pages lues ce jour-là dans `extracts/projet/`,
+  ou le fichier entier après un oui « ancre tout » (`pages=all`), y compris
+  un PDF long : le plafond de 180 s vaut pour un lot, pas pour ce fichier.
+  Le canonique reste en place. `carte_report` ajoute, après un second oui,
+  une phrase en bas du `NOTES.md` d'un sujet. L'activité garde le récit daté.
+  Le sujet garde l'énoncé durable.
 - Orchestrator Kilo déprécié, Gateway Kilo cloud, OCR SaaS
 
 ## Les verrous, du structurel au déclaratif
@@ -69,15 +89,28 @@ Ce qui n'a pas sa place ici :
 0. **`read: deny` sur les binaires de `sources/`** — l'agent ne reçoit plus le
    bruit qui déclenche « je vais décoder ça ». Il peut toujours *lister* les
    chemins et les passer à `doc_extract` (processus MCP, hors permissions agent).
-   Les PNG, JPG et TIFF sont refusés à `plan`, `ingest`, `deliver` et `qa`
+   Les PNG, JPG et TIFF sont refusés à `chef`, `ingest`, `deliver` et `qa`
    (`**/*.png` et la même liste, **après** `*`, parce que la dernière règle
    qui matche gagne). `vision` n'a pas ce refus : son `*` rouvre la lecture.
    Le refus global est le même, pour la même raison.
 1. Tools MCP visibles — l'alternative est dans le schéma
 2. `edit: deny` sur `*.py` hors `analysis/`
-3. `bash` allowlist : le motif contient `agent-lab` (`*agent-lab*extract.py*`,
-   et de même `write_office.py`, `case_lint.py`, `stage_image.py`,
-   `render_pages.py`, `wiki.py`), plus `analysis/*`
+3. `bash` : `*` est `deny`, en tête. La dernière règle qui matche gagne, donc
+   les scripts `*agent-lab*…py*` et `python analysis/*` sont **après** ce
+   refus. `Get-ChildItem`, `dir`, `ls` n'ont pas de carte d'approbation.
+   Kilo retire aussi l'outil `edit` / `write` si la dernière règle `edit` est
+   `*: deny`, et l'outil `task` si la dernière règle `task` est `*: deny`.
+   Sur `chef`, ces refus sont en tête : `NOTES.md`, `AGENTS.md`, `output/*.md`
+   et `output/**/*.md` sont après, de même qu'`ingest`, `deliver` et `qa`.
+   Kilo transforme chaque `*` en `.*` et compare le chemin **relatif au
+   worktree**. Une affaire qui n'est pas un dépôt git a le worktree `/` :
+   le chemin testé est `Users/.../affaire/output/fichier.md`, et `output/*.md`
+   ne matche pas — le `*: deny` gagne, le mode Code (`*: allow`) non.
+   `**/output/*.md`, `**/NOTES.md` et `**/AGENTS.md` couvrent ce chemin.
+   `output/**/*.md` couvre un fichier dans un sous-dossier quand l'affaire
+   est elle-même la racine git.
+   `external_directory: * = deny` refuse un chemin hors du dossier ouvert.
+   La carte passe par le MCP, hors de ces permissions.
 4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup.
    `PERIME` si le sha256 de la source ne matche plus le meta. `LIEN` si
    `output/` ou `analysis/` cite `sources/` ou `extracts/` sans `../`
@@ -92,7 +125,7 @@ davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
 | Agent | Mode | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `plan` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `chef` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
 | `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
 | `deliver` | all | Flash | `output/`, brouillons md | `write_office.py` |
 | `qa` | all | Qwen thinking | **rien** | **rien** |
@@ -100,7 +133,8 @@ davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
 `qa` appelle d'abord `doc_check_citations` sur `output/*.md` ou `NOTES.md`, puis
 instruit le reste. Il émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`.
-`plan` l'écrit.
+`chef` l'écrit. Le menu Kilo affiche Plan (`options.displayName`).
+La clé `plan` est désactivée : Kilo réécrit ce nom en mode plan, fichier hors dossier.
 Laisser une contradiction dans le chat est un défaut : elle meurt à la compaction.
 
 Ne pas déléguer en subagent : l'arbitrage d'une contradiction, et la décision

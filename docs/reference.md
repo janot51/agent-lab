@@ -19,7 +19,7 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
-| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI` et `MAIL` n'échouent pas le code. N'écrit pas |
+| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI`, `MAIL` et `CONCLUSION` n'échouent pas le code. N'écrit pas |
 | `wiki_search` | `query`, `space?` (allowlist, défaut `ATHENA-XIFU`), `limit?` (défaut 8, max 25) | Hits **sans corps** : titre en lien markdown `[titre](url)`, date, auteur, noms de PJ. Restituer la liste entière. Lecture seule |
 | `wiki_get` | `page_id` (id ou URL), `max_chars?` (4000) | Corps tronqué si la page n'est pas ancrée. Si `extracts/wiki/` l'a déjà, chemin local, sans appel Confluence |
 | `wiki_stage` | `page_id` | `extracts/wiki/<espace>/<id>_<slug>.md` + journal `_index.json`. Déjà ancrée : chemin local, sans retélécharger |
@@ -29,6 +29,11 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `mail_stage` | `id`, `layer` (`memoire` \| `piece`) | `extracts/mail/<date>_<slug>.md` + journal `_index.json`. Plafond 100. Déjà ancré : chemin local, sans relire le PST. Un PST périmé ajoute un avertissement, il ne bloque pas |
 | `mail_unstage` | `id` | Retire le `.md`, la ligne du journal, les PJ exportées sous `sources/` et leur miroir `extracts/` (`.md`, `.meta.json`, PNG de pages). Une PJ aussi liée à un autre mail reste. N'ouvre pas le PST. Citations listées, non réécrites |
 | `mail_export_attachment` | `id`, `name` | Copie une PJ d'un mail déjà ancré vers `sources/` et ajoute `fichier: sources/…` dans l'extrait. Refus si le message n'est pas stagé, ou si son PST est périmé |
+| `carte_search` | `query`, `focus?` (`sujet` \| `activite` \| `pilotage`) | Hits **sans corps**, 8 par rôle. Référence en tête. `output` et `NOTES.md` d'une autre affaire : conclusion datée. Pas d'embeddings. Liste à coller dans le chat. `carte_get` / `carte_stage` seulement après un choix |
+| `carte_get` | `path` | Aperçu borné et nombre de pages ou de feuilles. Pas de copie. Un dossier : des noms |
+| `carte_stage` | `path`, `pages?` | Instantané dans `extracts/projet/` + journal `_index.json`. Canonique intact. Au-delà de 8 pages, feuilles ou diapos, `pages` est obligatoire (`1` ou `3-5,8`), plafond 8. `pages=all` après un oui « ancre tout » : le fichier entier, un seul appel, y compris un PDF long. Le plafond de 180 s vaut pour un lot, pas pour ce fichier. `1-87` est refusé. Un second appel remplace l'instantané. Déjà ancré, même sha, mêmes pages : chemin local, sans réextraire |
+| `carte_unstage` | `path` | Retire l'instantané et la ligne du journal. Pas d'écriture sur le canonique. Citations listées, non réécrites |
+| `carte_report` | `target`, `sentence` | Append en bas du `NOTES.md` d'un sujet. Second oui. Refus sur la référence, une activité, le pilotage |
 
 Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` ni `wiki_create` : les noms stables sont
 ceux du tableau.
@@ -39,15 +44,16 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 
 | Commande | Agent | Effet |
 |---|---|---|
-| `/intake` | `plan` | Normaliser + inventorier, **sans** extraire |
+| `/intake` | `chef` | Normaliser + inventorier, **sans** extraire |
 | `/ingest` | `ingest` | Extraire `sources/` → `extracts/` |
 | `/qa` | `qa` | Contrôle factuel. `$ARGUMENTS` = chemin `output/*.md` ou `NOTES.md` (texte collé : la grille seule, sans contrôle mécanique) |
 | `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
-| `/lint` | `plan` | `case_lint`, verdict non adouci |
-| `/stage-image` | `plan` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
-| `/render-pages` | `plan` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2. La description vient ensuite (`task` agent `vision`, ou `/vision`) |
-| `/wiki` | `plan` | Chercher dans Confluence ATHENA-XIFU. Liste complète dans le message de chat, titres en liens markdown. Le widget `question` ne porte pas les URL. `wiki_get` / `wiki_stage` seulement après ton choix. `wiki_unstage` seulement après un oui |
-| `/mail` | `plan` | Chercher dans les PST locaux. Défaut `scope=recent` : `Courrier-recent.pst`, archive de l'année en cours, archive de l'année précédente. Une année nommée passe `year`. `scope=all` seulement sur demande de toutes les archives. Consigne personne + jour + sujet : un seul hit est lu avec `mail_get`, ancré seulement après un oui. Plusieurs hits : liste, pas de lecture. Question ouverte : lecture après choix, ancrage après un oui. Aucun hit : la portée est nommée, elle n'est pas élargie. `mail_unstage` seulement après un oui : l'extrait, le journal, les PJ exportées |
+| `/lint` | `chef` | `case_lint`, verdict non adouci |
+| `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
+| `/render-pages` | `chef` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2. La description vient ensuite (`task` agent `vision`, ou `/vision`) |
+| `/wiki` | `chef` | Chercher dans Confluence ATHENA-XIFU. Liste complète dans le message de chat, titres en liens markdown. Le widget `question` ne porte pas les URL. `wiki_get` / `wiki_stage` seulement après ton choix. `wiki_unstage` seulement après un oui |
+| `/mail` | `chef` | Chercher dans les PST locaux. Défaut `scope=recent` : `Courrier-recent.pst`, archive de l'année en cours, archive de l'année précédente. Une année nommée passe `year`. `scope=all` seulement sur demande de toutes les archives. Consigne personne + jour + sujet : un seul hit est lu avec `mail_get`, ancré seulement après un oui. Plusieurs hits : liste, pas de lecture. Question ouverte : lecture après choix, ancrage après un oui. Aucun hit : la portée est nommée, elle n'est pas élargie. `mail_unstage` seulement après un oui : l'extrait, le journal, les PJ exportées |
+| `/carte` | `chef` | Chercher dans la carte du projet (`projet.json` au-dessus de l'affaire). Liste complète dans le chat. `carte_get` / `carte_stage` seulement après un choix. Au-delà de 8 pages, `pages` est obligatoire. `pages=all` seulement après « ancre tout », y compris un PDF long : le plafond de 180 s vaut pour un lot. Canonique en lecture seule. `carte_report` seulement après un second oui |
 | `/vision` | `vision` | Décrire l'image **déjà jointe à ce chat** (`@`) ou le PNG cité dans `$ARGUMENTS`. Agent `mode: all`, pas de `subtask`. Le modèle est `MODEL_VISION` (Gemma Albert si l'ID est `albert/gemma-4-31b-it`). `--apply` **écrase** une ancienne commande `/vision` qui n'avait que `model` |
 
 ## Skills
@@ -60,6 +66,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |
 | `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
 | `mail` | « mail », « PST », « Outlook », « analyser le mail de Pierre », « carte EP » |
+| `carte` | « cherche dans le projet », « carte du projet », « spec hors dossier », « campagne d'essais » |
 | `vision` | « décris cette image », « analyse le schéma », capture / figure / screenshot, « vision », DeepSeek sans vision. Corps : `doc_describe_image(file=chemin)`, prompt figé. `task` agent `vision` est refusé. Repli : `/vision` dans le même chat |
 
 Le routeur ne lit que le `description` du frontmatter tant que la skill n'est
