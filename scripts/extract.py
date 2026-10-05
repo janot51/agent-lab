@@ -50,6 +50,7 @@ Environnement, uniquement pour le tier VLM (desactive par defaut)
   LAB_GATEWAY_URL   base OpenAI-compatible, ex. https://llm.intra.corp/v1
   LAB_LLM_API_KEY   cle d'API
   LAB_MODEL_VISION  Model ID multimodal
+  Lus dans l'environnement du processus, puis dans $AGENT_LAB_HOME/.env si absent.
 
 Codes de sortie
 ---------------
@@ -76,6 +77,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
+
+from lab_env import env_value
 
 EXTRACTOR = "agent-lab/extract.py"
 VERSION = "2.0.1"
@@ -430,9 +433,9 @@ VLM_PROMPT = (
 
 class VlmClient:
     def __init__(self, cache_dir: Path) -> None:
-        self.base = (os.environ.get("LAB_GATEWAY_URL") or "").rstrip("/")
-        self.key = os.environ.get("LAB_LLM_API_KEY") or ""
-        self.model = os.environ.get("LAB_MODEL_VISION") or ""
+        self.base = env_value("LAB_GATEWAY_URL").rstrip("/")
+        self.key = env_value("LAB_LLM_API_KEY")
+        self.model = env_value("LAB_MODEL_VISION")
         self.cache = cache_dir
         self.calls = 0
         if not (self.base and self.model):

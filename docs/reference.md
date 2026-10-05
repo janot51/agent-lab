@@ -77,9 +77,9 @@ pas chargée. Ne pas l'adoucir.
 | Variable | Rôle | Lue par |
 |---|---|---|
 | `AGENT_LAB_HOME` | Racine de la toolbox | installeur (setx), MCP `environment`, scripts de repli |
-| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo` (`.env` ok) **et** `extract.py` VLM (processus seulement) |
+| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo` et `extract.py` VLM (env puis `.env`) |
 | `LAB_LLM_API_KEY` | Clé | idem |
-| `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées (tier VLM) | `extract.py` seulement |
+| `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées (tier VLM) | `extract.py` (env puis `.env`) |
 | `MODEL_FLASH` | ID Flash (ingest, deliver) | `detect_kilo` → cuit dans `kilo.jsonc` |
 | `MODEL_QWEN` | ID Qwen sans thinking | idem |
 | `MODEL_QWEN_THINK` | ID Qwen avec thinking | idem |

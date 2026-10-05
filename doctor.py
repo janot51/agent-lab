@@ -30,6 +30,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 HOME = Path(__file__).resolve().parent
+_SCRIPTS = HOME / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+from lab_env import env_value  # noqa: E402
 VERSION = "2.0.0"
 
 
@@ -412,7 +416,7 @@ def check_mcp_handshake(doc: Doctor) -> None:
 def check_gateway(doc: Doctor) -> None:
     """Uniquement si le tier VLM est configure : sinon il n'y a rien a joindre,
     et c'est le cas par defaut."""
-    base = os.environ.get("LAB_GATEWAY_URL", "").strip()
+    base = env_value("LAB_GATEWAY_URL").strip()
     if not base:
         doc.add(
             "Gateway d'inference (tier VLM)",
@@ -426,7 +430,7 @@ def check_gateway(doc: Doctor) -> None:
 
     url = base.rstrip("/") + "/models"
     request = urllib.request.Request(url)
-    key = os.environ.get("LAB_LLM_API_KEY", "")
+    key = env_value("LAB_LLM_API_KEY")
     if key:
         request.add_header("Authorization", f"Bearer {key}")
     try:

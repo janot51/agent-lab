@@ -59,7 +59,7 @@ bloquent pas.
 | `install.ps1` meurt sur `py -3.13` | Ancien installeur | `git pull` : le stderr de `py.exe` n'est plus fatal |
 | `case_lint` rouge **dans ce dépôt** | Le lint est fait pour une affaire | Normal. Ne pas « corriger » agent-lab |
 | Dialecte hérité, test d'acceptation n°2 échoue | `fileRegex` ne contrôle pas la lecture | Accepté. Compenser par les tests 1 et 5 de [ACCEPTANCE.md](ACCEPTANCE.md) |
-| Gateway timeout / 401 sur le VLM | Multimodal filtré, ou `.env` non exporté | Laisser `vlm=off`. Le reste de la chaîne n'en dépend pas |
+| Gateway timeout / 401 sur le VLM | Multimodal filtré, ou `LAB_LLM_API_KEY` vide dans `.env` | Laisser `vlm=off`. Le reste de la chaîne n'en dépend pas |
 | `/ingest` coincé sur Starting / Delegating work | Commande en `subtask` + agent `mode: subagent` : l'invite de permission du fils n'apparaît pas | `git pull` puis `detect_kilo.py --apply`, fermer VS Code |
 | Config Kilo « perdue » | `--apply` sans sauvegarde visible | Chercher `kilo.jsonc.bak-AAAAMMJJ-HHMMSS` à côté du fichier |
 | `--apply` refuse d'écrire : `command/<nom>` / `template` is a required property | Raccourci perso sans template | `git pull` : `--apply` ajoute un stub `$ARGUMENTS` et conserve `model`. `/vision` du harnais, lui, est écrasé (`agent: vision`) : Gemma Albert survit via `MODEL_VISION=albert/gemma-4-31b-it` et le provider `albert` déjà présent |
