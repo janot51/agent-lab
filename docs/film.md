@@ -47,6 +47,17 @@ flowchart LR
 - **VS Code + Kilo** est l'acteur. Il ouvre une affaire jouet et suit un
   prompt. Le modèle est Albert ou Sidonie. Les droits sont ceux de l'agent
   `chef`. C'est la séance qu'on juge.
+
+### Note de séance — délégation (`LAB_SINGLE_AGENT=1`)
+
+Après une séance filmée avec Pellicule, dépose une note courte (dans le dépôt
+ou le wiki interne) avec ce gabarit :
+
+- Date, affaire test, valeur de `LAB_SINGLE_AGENT`
+- Commandes essayées : `/ingest`, `/qa output/….md`, `/deliver`
+- Verdict : enchaînement sans « Delegating work » bloqué, ou point de blocage
+- Si blocage : passage à `LAB_SINGLE_AGENT=0`, `install.ps1 -ApplyConfig`, et
+  nouvelle séance notée
 - **Pellicule** est la caméra. Un terminal à part lance `pellicule`. Kilo
   ne parle plus au gateway en direct : le `baseURL` du provider `sidonie`
   vaut `http://127.0.0.1:8765/v1` le temps de la mesure. Chaque événement

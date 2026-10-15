@@ -8,8 +8,27 @@ Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**. Si la question dépasse ce dossier, le projet au-dessus
 a une carte : tu choisis ce qu’on va lire. L’assistant ne fouille pas tout seul.
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 25 tools.
+Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 27 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
+
+---
+
+## Première affaire (Windows)
+
+1. Crée ou ouvre un dossier avec `sources/`, `extracts/`, `output/`, `analysis/`
+   (ou laisse Kilo appeler `case_init`).
+2. Une fois : `.\install.ps1 -ApplyConfig` puis `.\install.ps1 -InstallSendTo`.
+3. Dans l’Explorateur : clic droit sur un PDF → **Envoyer vers** →
+   **agent-lab (ajouter)**. Le fichier est copié dans `sources/` et extrait.
+   Le journal est sous `%LOCALAPPDATA%\agent-lab\logs\agentlab.log`.
+4. **agent-lab (ouvrir le chat)** lance `kilo -c` dans ce dossier. N'utilise
+   pas `kilo run` ni le mode automatique du CLI.
+5. Dans un livrable PDF ou Word généré depuis `output/`, clique une citation
+   `[../extracts/….md#page:N]` : le lien ouvre le PDF source (Acrobat si
+   installé). Depuis le chat : tool `doc_open_source` ou script de repli.
+
+Recherche d’identifiant dans les extraits déjà là : `/cherche REQ-…` ou
+`carte_fts` (FTS5, pas d’embeddings).
 
 ---
 

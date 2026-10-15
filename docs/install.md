@@ -95,6 +95,18 @@ Wiki Confluence (optionnel) : `CONFLUENCE_USER` et `CONFLUENCE_TOKEN` dans
 le relit. Ensuite `python scripts/wiki.py diagnose`. Si l'admin refuse le
 token « outil IA », exporter la page en PDF dans `sources/` puis `doc_extract`.
 
+## Menu Envoyer vers (Windows, optionnel)
+
+Après `-ApplyConfig` :
+
+```powershell
+.\install.ps1 -InstallSendTo
+```
+
+Crée deux raccourcis dans le menu **Envoyer vers** : ajouter des fichiers à
+l'affaire (`tools\agentlab_add.py`) et ouvrir Kilo dans le dossier
+(`tools\agentlab_chat.py`). Retrait : `-UninstallSendTo`.
+
 ## Brancher Kilo
 
 ```powershell
@@ -115,7 +127,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `agent-lab-doc` → 25 tools
+1. Panneau Kilo → MCP `agent-lab-doc` → 27 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

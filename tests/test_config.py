@@ -380,7 +380,7 @@ def test_plan_searches_carte_via_mcp():
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))
 def test_user_commands_modes_and_no_subtask(lab_single: str, monkeypatch):
-    """subtask:true + mode:subagent bloque Kilo VS Code : le fils reste sur
+    """Un subtask actif + mode subagent bloque Kilo VS Code : le fils reste sur
     Starting, le pere sur Delegating work, l'invite de permission n'apparait pas."""
     monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
     built, _ = detect_kilo.build_config()

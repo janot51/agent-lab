@@ -61,7 +61,7 @@
   },
 
   // --- Commandes / : les rituels qu'on ne retape pas ---------------------
-  // Pas de `subtask: true` : en VS Code, une commande subtask vers un agent
+  // Pas de subtask vers un agent
   // `mode: subagent` reste coincée sur « Starting / Delegating work » (l'invite
   // de permission du fils n'est jamais affichée). ingest/deliver/qa sont en
   // `mode: all` : /ingest tourne dans la session, chef peut encore déléguer

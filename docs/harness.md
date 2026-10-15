@@ -123,11 +123,21 @@ davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
 ## Cinq agents
 
-| Agent | Mode | Modèle | Écrit | Exécute |
+Interrupteur `LAB_SINGLE_AGENT` (défaut `1`, lu par `detect_kilo.py` au `--apply`) :
+
+| Valeur | Menu Kilo | `ingest` / `deliver` / `qa` | Commandes `/ingest`, `/deliver`, `/qa` |
+|---|---|---|---|
+| `1` | **Plan** et **vision** seulement | `mode: subagent`, `hidden: true` | `agent: chef`, délégation via `task` (jamais `subtask`) |
+| `0` | Les cinq rôles visibles | `mode: all` | agents directs comme avant |
+
+Dans les deux cas : agents natifs Kilo (`general`, `explore`, `ask`, `debug`, …)
+en `disable: true`, `default_agent` = `chef`, `vision` reste `mode: all`.
+
+| Agent | Mode (repli `0`) | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `chef` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | non ; `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `chef` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md` | `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
 | `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
-| `deliver` | all | Flash | `output/`, brouillons md | `write_office.py` |
+| `deliver` | all | Flash | `output/` seulement (pas `extracts/**`) | `write_office.py` |
 | `qa` | all | Qwen thinking | **rien** | **rien** |
 | `vision` | all | `MODEL_VISION` | **rien** | **rien** ; lit un PNG déjà là |
 
@@ -187,7 +197,8 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Quinze tools documentaires, plus cinq tools mail (`mail_search`,
+Vingt-sept tools au total sur `agent-lab-doc` (`doctor.py` vérifie la liste).
+Dix-sept tools documentaires (dont `doc_open_source` et `carte_fts`), plus cinq tools mail (`mail_search`,
 `mail_get`, `mail_stage`, `mail_unstage`, `mail_export_attachment`). Arguments **scalaires**
 seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.

@@ -12,10 +12,13 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 25 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 27 tools ; ouvrir le dossier **affaire** |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
-| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 25 tools |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 27 tools |
+| Clic sur citation : mauvaise page ou rien | Acrobat absent, ou PDF déplacé | Acrobat Reader installé, ou repli lecteur défaut (page 1). Variable `LAB_ACROBAT` seulement vers un exécutable Adobe listé. Tool `doc_open_source` |
+| `kilo.exe` introuvable depuis « Ouvrir le chat » | Extension Kilo pas installée ou hors PATH | `KILO_EXE` vers `…\kilocode.kilo-code-*\bin\kilo.exe`. Puis `install.ps1 -ApplyConfig` |
+| Menu Kilo : quatre agents au lieu de Plan + vision | `LAB_SINGLE_AGENT=0` ou vieux `kilo.jsonc` | `.env` : `LAB_SINGLE_AGENT=1`, puis `install.ps1 -ApplyConfig`, fermer rouvrir Kilo. Repli voulu : laisser `=0` |
 | Capture d'une figure PDF sans parent | `kind` oublié, ou `kind=original` deviné au collage | Le collage depuis le chat refuse `kind=original`. Relancer sans `kind`, demander, puis au tour suivant `dest`+`kind`. Extrait : `kind=excerpt` `from_file=sources/<pdf>` |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
 | Image absente du Word / PDF | Ancien `write_office` ignorait `![](…)` | Régénérer avec `doc_write_docx` / `doc_write_pdf` |

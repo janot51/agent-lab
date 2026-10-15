@@ -74,20 +74,20 @@ Le métier documentaire **répond en partie**. La journée **non**.
 
 Constat, encore dans le code au 23 septembre :
 
-1. `agents/deliver.md` autorise `edit` sur `extracts/**/*.md`. La skill
-   `doc-write` l’interdit. Preuve et brouillon peuvent se mélanger.
+1. ~~`agents/deliver.md` autorise `edit` sur `extracts/**/*.md`.~~ **Traité
+   (lot 1)** : `deliver` n’édite plus `extracts/**`.
 2. `case_lint.py` ne lit pas `output/`. Un `method:vlm` / `vlm_disputed` peut
    entrer dans le Markdown livré sans « à confirmer ».
 3. `agents/qa.md` a `edit: deny`. Si `chef` n’écrit pas le bloc contradictions
    dans `NOTES.md`, il meurt à la compaction.
-4. Hors des quatre agents, `kilo.base.jsonc` a `"**/*.py": "ask"`. Un mode
-   code général peut reproposer un parseur.
+4. ~~Hors des quatre agents, `kilo.base.jsonc` a `"**/*.py": "ask"`.~~ **Traité
+   (lot 1)** : agents natifs Kilo en `disable: true` ; menu réduit avec
+   `LAB_SINGLE_AGENT=1` (repli `=0`).
 5. `doc_extract` accepte `vlm='auto'` si le modèle le passe. La pause
    d’inventaire et « vlm ≠ mesuré » sont des prompts, pas des portes de tool.
-6. `agents/chef.md` dit d’appeler `doc_write_*` et de ne pas lancer `task`.
-   `docs/harness.md` et `tests/test_config.py` figent la délégation vers
-   `ingest` / `deliver` / `qa`. Le discours se contredit. L’usage voulu : un
-   fil, les `/` comme macros.
+6. ~~Contradiction délégation `chef` vs `task`.~~ **Traité (lot 1)** : une
+   règle dans `chef.md`, `/ingest` `/deliver` `/qa` via `chef` + `task` quand
+   `LAB_SINGLE_AGENT=1`.
 
 ---
 
