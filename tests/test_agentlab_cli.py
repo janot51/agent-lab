@@ -75,6 +75,29 @@ def test_name_collision_refused(tmp_path: Path):
     assert "refuse" in message
 
 
+def test_notify_uses_env_not_interpolation(monkeypatch):
+    import subprocess
+
+    import agentlab_add as add_mod
+
+    evil = 'piece"$(whoami)'
+    captured: list[tuple[list[str], dict]] = []
+
+    def fake_run(cmd, **kwargs):
+        captured.append((list(cmd), kwargs.get("env") or {}))
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(add_mod.os, "name", "nt")
+    add_mod.notify_windows(f"statut {evil}")
+    assert captured
+    joined = " ".join(captured[0][0])
+    assert evil not in joined
+    assert captured[0][1].get("AGENTLAB_MSG", "").endswith(evil) or evil in captured[0][1].get(
+        "AGENTLAB_MSG", ""
+    )
+
+
 def test_log_under_localappdata(tmp_path: Path, monkeypatch):
     case = make_case(tmp_path)
     log_root = tmp_path / "appdata"

@@ -12,6 +12,19 @@ from agentlab_cli import add, find_case  # noqa: E402
 
 HOME = Path(__file__).resolve().parent.parent
 
+_BALLOON_PS = """
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$ni = New-Object System.Windows.Forms.NotifyIcon
+$ni.Icon = [System.Drawing.SystemIcons]::Information
+$ni.Visible = $true
+$ni.BalloonTipTitle = $env:AGENTLAB_TITLE
+$ni.BalloonTipText = $env:AGENTLAB_MSG
+$ni.ShowBalloonTip(5000)
+Start-Sleep -Milliseconds 300
+$ni.Dispose()
+""".strip()
+
 
 def expand_inputs(argv: list[str]) -> list[Path]:
     files: list[Path] = []
@@ -26,18 +39,16 @@ def expand_inputs(argv: list[str]) -> list[Path]:
     return files
 
 
-def notify_windows(title: str, message: str) -> None:
+def notify_windows(message: str, title: str = "agent-lab") -> None:
     if os.name != "nt":
         return
-    script = (
-        f'Add-Type -AssemblyName System.Windows.Forms; '
-        f'[System.Windows.Forms.MessageBox]::Show("{message}", "{title}")'
-    )
+    env = {**os.environ, "AGENTLAB_MSG": message[:512], "AGENTLAB_TITLE": title[:64]}
     try:
         subprocess.run(
-            ["powershell", "-NoProfile", "-Command", script],
+            ["powershell", "-NoProfile", "-Command", _BALLOON_PS],
             check=False,
             capture_output=True,
+            env=env,
         )
     except OSError:
         pass
@@ -61,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     print(message)
     if os.name == "nt":
         summary = message.splitlines()[0] if message else str(code)
-        notify_windows("agent-lab", summary[:200])
+        notify_windows(summary)
     return code
 
 
