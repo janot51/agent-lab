@@ -22,7 +22,7 @@ from check_citations import CITE_RE, SOURCE_CITE_RE  # noqa: E402
 ACROBAT_NAMES = frozenset(
     {
         "acrobat.exe",
-        "acrorrd32.exe",
+        "acrord32.exe",
     }
 )
 
@@ -188,14 +188,11 @@ def open_pdf(pdf: Path, page: int, popen=None) -> tuple[list[str] | None, str]:
         else:
             popen(args)
         return args, f"Acrobat page {page}"
-    if os.name == "nt":
-        os.startfile(str(pdf))  # type: ignore[attr-defined]
+    startfile = getattr(os, "startfile", None)
+    if startfile is not None:
+        startfile(str(pdf))
         return ["startfile", str(pdf)], "lecteur par défaut (page 1, Acrobat absent)"
-    if popen is None:
-        subprocess.Popen(["xdg-open", str(pdf)])
-    else:
-        popen(["xdg-open", str(pdf)])
-    return ["xdg-open", str(pdf)], "lecteur par défaut (page 1, Acrobat absent)"
+    return None, "lecteur par défaut indisponible (Acrobat absent, pas de startfile)"
 
 
 def open_citation(case: Path, cite: str, popen=None) -> tuple[int, str]:
