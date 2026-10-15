@@ -261,7 +261,7 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "vision"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "cherche", "vision"} <= set(commands)
     if detect_kilo.lab_single_agent_enabled():
         assert commands["ingest"]["agent"] == "chef"
         assert commands["deliver"]["agent"] == "chef"

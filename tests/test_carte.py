@@ -357,6 +357,70 @@ def test_stage_lifts_the_batch_time_budget(tmp_path: Path, monkeypatch):
     assert "<!-- page:9 " in body
 
 
+def test_fts_finds_exact_identifier(tmp_path: Path, monkeypatch):
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    source = case / "sources" / "spec.pdf"
+    source.write_bytes(b"%PDF")
+    body = (
+        "<!-- page:3 method:native -->\n\n"
+        "Exigence REQ-XIFU-123 sur la liaison.\n"
+    )
+    md = case / "extracts" / "spec.pdf.md"
+    md.write_text(body, encoding="utf-8")
+    meta = {
+        "source": "sources/spec.pdf",
+        "sha256": __import__("hashlib").sha256(source.read_bytes()).hexdigest(),
+    }
+    (case / "extracts" / "spec.pdf.meta.json").write_text(
+        json.dumps(meta),
+        encoding="utf-8",
+    )
+    result = carte(case, "fts", "--rebuild")
+    assert result.returncode == 0, result.stderr
+    hit = carte(case, "fts", '--query', '"REQ-XIFU-123"')
+    assert result.returncode == 0
+    assert "REQ-XIFU-123" in hit.stdout
+    assert "page:3" in hit.stdout
+
+
+def test_fts_skips_stale_extract(tmp_path: Path):
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    source = case / "sources" / "spec.pdf"
+    source.write_bytes(b"new-bytes")
+    md = case / "extracts" / "spec.pdf.md"
+    md.write_text(
+        "<!-- page:1 method:native -->\n\nREQ-STALE-999\n",
+        encoding="utf-8",
+    )
+    meta = {"source": "sources/spec.pdf", "sha256": "deadbeef"}
+    (case / "extracts" / "spec.pdf.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    carte(case, "fts", "--rebuild")
+    hit = carte(case, "fts", '--query', '"REQ-STALE-999"')
+    assert "aucun hit" in hit.stdout.casefold()
+
+
+def test_fts_database_without_projet_json(tmp_path: Path, monkeypatch):
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    local = tmp_path / "appdata"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    md = case / "extracts" / "a.pdf.md"
+    md.write_text("<!-- page:1 method:native -->\n\nfoo\n", encoding="utf-8")
+    (case / "extracts" / "a.pdf.meta.json").write_text(
+        json.dumps({"source": "sources/a.pdf", "sha256": "x"}),
+        encoding="utf-8",
+    )
+    (case / "sources" / "a.pdf").write_bytes(b"x")
+    out = carte(case, "fts", "--rebuild")
+    assert (local / "agent-lab" / "fts").is_dir()
+    assert list((local / "agent-lab" / "fts").glob("*.sqlite"))
+
+
 def test_code_does_not_name_a_real_project():
     for relative in ("scripts/carte.py", "skills/carte/SKILL.md"):
         text = (HOME / relative).read_text(encoding="utf-8")

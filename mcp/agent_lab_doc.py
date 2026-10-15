@@ -1437,6 +1437,31 @@ def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
+        "Full-text search in extracts/ already produced for this case. "
+        "No embeddings, no mail/wiki. Quote the query for an exact identifier "
+        "match first; otherwise BM25 rank. Each hit returns cite "
+        "extracts/<file>.md#page:N, method, snippet. method:vlm is marked "
+        "a confirmer. Restitute the full list in chat. "
+        "Recherche FTS5 par page d'ancre dans les extraits de l'affaire."
+    )
+)
+def carte_fts(query: str, limit: str = "8", case_dir: str = "") -> str:
+    """Recherche FTS5 dans extracts/."""
+    root = resolve_case(case_dir)
+    if not (query or "").strip():
+        return fail(2, "query vide", "passer un identifiant ou des mots")
+    code, stdout, stderr = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--query", query.strip(), "--limit", (limit or "8").strip()],
+        root,
+    )
+    if code != 0 or not stdout.strip():
+        return fail(code, stderr or stdout, CARTE_REMEDY)
+    return stdout.strip()
+
+
+@server.tool(
+    description=(
         "Open the PDF behind a citation at the cited page. cite is "
         "[extracts/….md#page:N], [../extracts/….md#page:N] or [sources/….pdf#page:N]. "
         "Read-only: resolves meta source, mirror path, or canonical_path for "

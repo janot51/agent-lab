@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1100,6 +1101,153 @@ def case_rel(project: Path, case: Path) -> str:
         return case.name
 
 
+def meta_path_for_md(md_path: Path) -> Path:
+    name = md_path.name
+    if name.endswith(".md"):
+        return md_path.with_name(name[:-3] + ".meta.json")
+    return md_path.with_suffix(".meta.json")
+
+
+def fts_database(case: Path) -> Path:
+    project = find_project(case)
+    if project is not None:
+        path = project / ".agent-lab" / "fts.sqlite"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+    digest = hashlib.sha256(str(case.resolve()).encode()).hexdigest()[:16]
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    root = Path(local) / "agent-lab" / "fts"
+    root.mkdir(parents=True, exist_ok=True)
+    return root / f"{digest}.sqlite"
+
+
+def extract_is_stale(case: Path, md_path: Path, meta: dict[str, Any]) -> bool:
+    source_rel = meta.get("source")
+    if not isinstance(source_rel, str) or not source_rel.strip():
+        return False
+    source = case / source_rel.replace("\\", "/")
+    if not source.is_file():
+        return True
+    stored = str(meta.get("sha256") or "")
+    if not stored:
+        return False
+    return sha256_file(source) != stored
+
+
+def iter_extract_pages(text: str) -> list[tuple[int, str, str]]:
+    pages: list[tuple[int, str, str]] = []
+    for match in re.finditer(
+        r"<!--\s*page:(\d+)\s+method:(\w+)(?P<rest>[^>]*)-->",
+        text,
+    ):
+        page = int(match.group(1))
+        method = match.group(2)
+        start = match.end()
+        next_anchor = re.search(r"<!--\s*page:\d+", text[start:])
+        end = start + next_anchor.start() if next_anchor else len(text)
+        body = text[start:end]
+        pages.append((page, method, body))
+    return pages
+
+
+def fts_connect(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5("
+        "path UNINDEXED, page UNINDEXED, method UNINDEXED, cite UNINDEXED, "
+        "body, tokenize=\"unicode61 tokenchars '-_.'\")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, sha256 TEXT)"
+    )
+    return conn
+
+
+def fts_rebuild(case: Path) -> str:
+    db_path = fts_database(case)
+    conn = fts_connect(db_path)
+    indexed = 0
+    skipped = 0
+    for md_path in sorted((case / "extracts").rglob("*.md")):
+        rel = md_path.relative_to(case).as_posix()
+        meta = {}
+        meta_file = meta_path_for_md(md_path)
+        if meta_file.is_file():
+            try:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                meta = {}
+        if extract_is_stale(case, md_path, meta):
+            skipped += 1
+            conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
+            conn.execute("DELETE FROM files WHERE path = ?", (rel,))
+            continue
+        digest = str(meta.get("sha256") or sha256_file(md_path))
+        row = conn.execute("SELECT sha256 FROM files WHERE path = ?", (rel,)).fetchone()
+        if row and row["sha256"] == digest:
+            continue
+        text = md_path.read_text(encoding="utf-8", errors="replace")
+        conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
+        for page, method, body in iter_extract_pages(text):
+            cite = f"{rel}#page:{page}"
+            conn.execute(
+                "INSERT INTO pages(path, page, method, cite, body) VALUES (?,?,?,?,?)",
+                (rel, page, method, cite, body),
+            )
+            indexed += 1
+        conn.execute(
+            "INSERT INTO files(path, sha256) VALUES (?,?) "
+            "ON CONFLICT(path) DO UPDATE SET sha256=excluded.sha256",
+            (rel, digest),
+        )
+    conn.commit()
+    conn.close()
+    return f"fts : {db_path}\n{indexed} pages indexees, {skipped} extraits perimes ignores"
+
+
+def fts_query(case: Path, query: str, limit: int = 8) -> str:
+    db_path = fts_database(case)
+    if not db_path.is_file():
+        fts_rebuild(case)
+    conn = fts_connect(db_path)
+    limit = max(1, min(limit, 25))
+    q = (query or "").strip()
+    if not q:
+        conn.close()
+        raise CarteError(2, "requete vide")
+    lines: list[str] = []
+    if len(q) >= 2 and q[0] == q[-1] == '"':
+        token = q[1:-1]
+        rows = conn.execute(
+            "SELECT path, page, method, cite, body FROM pages "
+            "WHERE body LIKE ? LIMIT ?",
+            (f"%{token}%", limit),
+        ).fetchall()
+        for row in rows:
+            flag = " (a confirmer)" if row["method"] == "vlm" else ""
+            lines.append(
+                f"- {row['cite']} method:{row['method']}{flag}\n"
+                f"  {row['body'].strip()[:200]}"
+            )
+    else:
+        rows = conn.execute(
+            "SELECT path, page, method, cite, "
+            "snippet(pages, 2, '[', ']', '…', 12) AS snip "
+            "FROM pages WHERE pages MATCH ? ORDER BY bm25(pages) LIMIT ?",
+            (q, limit),
+        ).fetchall()
+        for row in rows:
+            flag = " (a confirmer)" if row["method"] == "vlm" else ""
+            lines.append(
+                f"- {row['cite']} method:{row['method']}{flag}\n  {row['snip']}"
+            )
+    conn.close()
+    if not lines:
+        return f"aucun hit pour : {q}\nbase : {db_path}"
+    return f"base : {db_path}\n" + "\n".join(lines)
+
+
 def report(case: Path, target: str, sentence: str) -> str:
     text = (sentence or "").strip()
     if not text:
@@ -1148,6 +1296,11 @@ def main(argv: list[str] | None = None) -> int:
     report_cmd.add_argument("--target", required=True)
     report_cmd.add_argument("--sentence", required=True)
 
+    fts_cmd = sub.add_parser("fts")
+    fts_cmd.add_argument("--query", default="")
+    fts_cmd.add_argument("--limit", default="8")
+    fts_cmd.add_argument("--rebuild", action="store_true")
+
     args = parser.parse_args(argv)
     case = Path(args.root).resolve()
     if not case.is_dir():
@@ -1162,6 +1315,11 @@ def main(argv: list[str] | None = None) -> int:
             emit(stage(case, args.path, args.pages))
         elif args.command == "unstage":
             emit(unstage(case, args.path))
+        elif args.command == "fts":
+            if args.rebuild:
+                emit(fts_rebuild(case))
+            else:
+                emit(fts_query(case, args.query, int(args.limit or 8)))
         else:
             emit(report(case, args.target, args.sentence))
     except CarteError as exc:

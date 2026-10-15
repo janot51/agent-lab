@@ -6,7 +6,8 @@ description: >-
   "ailleurs dans le projet", "dans la reference", "dans un autre sujet",
   "campagne d'essais", "qu'est-ce qu'on a deja dit", "spec hors dossier",
   "dossier de definition", or needs a document that is not in this case folder.
-  Tools: carte_search, carte_get, carte_stage, carte_unstage, carte_report.
+  Tools: carte_search, carte_get, carte_stage, carte_unstage, carte_report,
+  carte_fts. Commande /cherche dans l'affaire ouverte.
   Read-only on the canonical file. No embeddings, no vector database.
 ---
 
