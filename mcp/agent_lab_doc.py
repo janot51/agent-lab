@@ -577,7 +577,7 @@ def stage_markdown(
 
 
 def _office_links_disabled(links: str) -> bool:
-    return links.strip().lower() in ("false", "0", "non")
+    return links.strip().lower() in ("false", "0", "non", "no", "off")
 
 
 def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
