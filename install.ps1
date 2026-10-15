@@ -30,7 +30,9 @@
 param(
     [switch]$SelfTest,
     [switch]$ApplyConfig,
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$InstallSendTo,
+    [switch]$UninstallSendTo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -163,6 +165,46 @@ if ($ApplyConfig) {
 } else {
     & $VenvPy (Join-Path $Home_ 'config\detect_kilo.py') --build
     Warn "construite et validee, mais PAS installee. Relance avec -ApplyConfig quand tu es pret"
+}
+
+# --------------------------------------------------------------------------- #
+function Install-AgentLabSendTo {
+    $sendTo = [Environment]::GetFolderPath('SendTo')
+    $wsh = New-Object -ComObject WScript.Shell
+    $addLnk = Join-Path $sendTo 'agent-lab (ajouter).lnk'
+    $chatLnk = Join-Path $sendTo 'agent-lab (ouvrir le chat).lnk'
+    $addTarget = $VenvPy
+    $addArgs = "`"$($Home_)\tools\agentlab_add.py`""
+    $s1 = $wsh.CreateShortcut($addLnk)
+    $s1.TargetPath = $addTarget
+    $s1.Arguments = $addArgs
+    $s1.WorkingDirectory = $Home_
+    $s1.WindowStyle = 7
+    $s1.Save()
+    $s2 = $wsh.CreateShortcut($chatLnk)
+    $s2.TargetPath = $VenvPy
+    $s2.Arguments = "`"$($Home_)\tools\agentlab_chat.py`""
+    $s2.WorkingDirectory = $Home_
+    $s2.Save()
+    Ok "Envoyer vers : $addLnk et $chatLnk"
+}
+
+function Uninstall-AgentLabSendTo {
+    $sendTo = [Environment]::GetFolderPath('SendTo')
+    foreach ($name in @('agent-lab (ajouter).lnk', 'agent-lab (ouvrir le chat).lnk')) {
+        $path = Join-Path $sendTo $name
+        if (Test-Path $path) { Remove-Item $path -Force }
+    }
+    Ok "raccourcis Envoyer vers retires"
+}
+
+if ($InstallSendTo) {
+    Step 'S' 'Menu Envoyer vers (agent-lab)'
+    Install-AgentLabSendTo
+}
+if ($UninstallSendTo) {
+    Step 'S' 'Retrait Envoyer vers'
+    Uninstall-AgentLabSendTo
 }
 
 # --------------------------------------------------------------------------- #
