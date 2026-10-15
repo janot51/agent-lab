@@ -92,10 +92,6 @@ MERMAID_JS = Path(__file__).resolve().parent / "vendor" / "mermaid.min.js"
 MERMAID_LANGS = frozenset({"mermaid", "mmd"})
 MERMAID_TIMEOUT_MS = 15_000
 MERMAID_LAUNCH_MS = 8_000
-BRACKET_CITE_RE = re.compile(
-    r"\[(?P<label>[^\]]*?(?:extracts|sources)[^\]]*?#page:\d+)\]",
-    re.IGNORECASE,
-)
 # Tests : assigner un callable (source) -> PNG | None pour eviter Playwright.
 _MERMAID_RENDERER: Callable[[str], bytes | None] | None = None
 LAYOUT_MATH_RE = re.compile(
