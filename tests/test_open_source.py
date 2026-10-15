@@ -26,6 +26,19 @@ def write_pdf(path: Path, text: str = "page") -> None:
     doc.close()
 
 
+def test_acrobat_exe_honors_lab_acrobat(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("ProgramFiles", raising=False)
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    valid = tmp_path / "AcroRd32.exe"
+    valid.write_bytes(b"")
+    monkeypatch.setenv("LAB_ACROBAT", str(valid))
+    assert osrc.acrobat_exe() == valid.resolve()
+    evil = tmp_path / "evil.exe"
+    evil.write_bytes(b"")
+    monkeypatch.setenv("LAB_ACROBAT", str(evil))
+    assert osrc.acrobat_exe() is None
+
+
 def test_acrobat_argument_list_exact(tmp_path: Path, monkeypatch):
     case = make_case(tmp_path)
     pdf = case / "sources" / "spec.pdf"
