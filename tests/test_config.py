@@ -403,6 +403,15 @@ def test_native_kilo_agents_are_disabled(built: dict):
         assert built["agent"][name] == {"disable": True}
 
 
+def test_native_kilo_agents_list_matches_schema():
+    raw = json.loads((HOME / "config" / "kilo.schema.json").read_text(encoding="utf-8"))
+    expected = tuple(
+        sorted(raw["$defs"]["Config"]["properties"]["agent"]["properties"])
+    )
+    assert detect_kilo.NATIVE_KILO_AGENTS == expected
+    assert detect_kilo.native_agent_harness_notes()
+
+
 def test_deliver_cannot_edit_extracts(built: dict):
     edit = built["agent"]["deliver"]["permission"]["edit"]
     assert "extracts/**/*.md" not in edit
