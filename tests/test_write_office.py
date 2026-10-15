@@ -511,6 +511,69 @@ def test_mermaid_real_flowchart_embeds(tmp_path: Path):
     assert "flowchart" not in pdf_text
 
 
+def test_pdf_citation_adds_gotor_link(tmp_path: Path):
+    import pymupdf
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    pdf_src = tmp_path / "sources" / "spec.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "valeur de reference", fontsize=12)
+    doc.save(pdf_src)
+    doc.close()
+    (tmp_path / "extracts" / "spec.pdf.md").write_text(
+        "<!-- page:1 method:native -->\n\nvaleur de reference\n",
+        encoding="utf-8",
+    )
+    md = tmp_path / "output" / "note.md"
+    md.write_text(
+        "# Note\n\nMesure 0,612 [../extracts/spec.pdf.md#page:1].\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "output" / "note.pdf"
+    result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0
+    document = pymupdf.open(str(out))
+    links = []
+    for page in document:
+        links.extend(page.get_links())
+    document.close()
+    gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
+    assert gotor, links
+    assert gotor[0]["file"].replace("\\", "/") == "../sources/spec.pdf"
+    assert gotor[0]["page"] == 0
+
+
+def test_docx_citation_hyperlink_without_fragment(tmp_path: Path):
+    from docx import Document
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    pdf_src = tmp_path / "sources" / "spec.pdf"
+    pdf_src.write_bytes(b"%PDF-1.4\n")
+    (tmp_path / "extracts" / "spec.pdf.md").write_text(
+        "<!-- page:1 method:native -->\n",
+        encoding="utf-8",
+    )
+    md = tmp_path / "output" / "note.md"
+    cite = "../extracts/spec.pdf.md#page:1"
+    md.write_text(f"Mesure [../{cite}].\n", encoding="utf-8")
+    out = tmp_path / "output" / "note.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0
+    document = Document(str(out))
+    rels = document.part.rels
+    targets = [
+        rels[r_id].target_ref
+        for r_id in rels
+        if rels[r_id].reltype.endswith("/hyperlink")
+    ]
+    assert targets
+    assert "#" not in targets[0]
+    assert "sources/spec.pdf" in targets[0].replace("\\", "/")
+
+
 def test_align_fallback_does_not_fail(tmp_path: Path):
     md = tmp_path / "align.md"
     md.write_text(

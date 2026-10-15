@@ -92,6 +92,10 @@ MERMAID_JS = Path(__file__).resolve().parent / "vendor" / "mermaid.min.js"
 MERMAID_LANGS = frozenset({"mermaid", "mmd"})
 MERMAID_TIMEOUT_MS = 15_000
 MERMAID_LAUNCH_MS = 8_000
+BRACKET_CITE_RE = re.compile(
+    r"\[(?P<label>[^\]]*?(?:extracts|sources)[^\]]*?#page:\d+)\]",
+    re.IGNORECASE,
+)
 # Tests : assigner un callable (source) -> PNG | None pour eviter Playwright.
 _MERMAID_RENDERER: Callable[[str], bytes | None] | None = None
 LAYOUT_MATH_RE = re.compile(
@@ -1054,7 +1058,90 @@ def image_width_inches(path: Path, max_inches: float = MAX_IMAGE_INCHES) -> floa
 # --------------------------------------------------------------------------- #
 # Markdown -> DOCX
 # --------------------------------------------------------------------------- #
-def _add_styled_runs(paragraph, text: str) -> None:
+def _load_citation_helpers():
+    scripts = Path(__file__).resolve().parent
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    from check_citations import CITE_RE, SOURCE_CITE_RE  # noqa: WPS433
+    from open_source import resolve_pdf  # noqa: WPS433
+
+    return CITE_RE, SOURCE_CITE_RE, resolve_pdf
+
+
+def _relative_link(from_file: Path, target: Path) -> str:
+    return os.path.relpath(target.resolve(), start=from_file.parent.resolve()).replace("\\", "/")
+
+
+def _paragraph_hyperlink(paragraph, url: str, text: str) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    part = paragraph.part
+    r_id = part.relate_to(url, RT.HYPERLINK, is_external=True)
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), r_id)
+    run = OxmlElement("w:r")
+    t = OxmlElement("w:t")
+    t.text = text
+    run.append(t)
+    hyperlink.append(run)
+    paragraph._p.append(hyperlink)
+
+
+def _add_styled_runs(
+    paragraph,
+    text: str,
+    *,
+    links: bool = True,
+    case: Path | None = None,
+    out_path: Path | None = None,
+) -> None:
+    if links and case is not None and out_path is not None:
+        CITE_RE, SOURCE_CITE_RE, resolve_pdf = _load_citation_helpers()
+        cursor = 0
+        matches = sorted(
+            [*CITE_RE.finditer(text), *SOURCE_CITE_RE.finditer(text)],
+            key=lambda m: m.start(),
+        )
+        for match in matches:
+            if match.start() < cursor:
+                continue
+            before = text[cursor : match.start()]
+            if before:
+                for style, chunk in inline_tokens(before):
+                    run = paragraph.add_run(chunk)
+                    if style == "b":
+                        run.bold = True
+                    elif style == "i":
+                        run.italic = True
+                    elif style == "code":
+                        run.font.name = "Consolas"
+            cite_path = match.group("path").replace("\\", "/")
+            if cite_path.startswith("../"):
+                cite_path = cite_path[3:]
+            page = int(match.group("page"))
+            pdf, err = resolve_pdf(case, cite_path, page)
+            label = match.group(0)
+            if pdf is not None and pdf.suffix.lower() == ".pdf":
+                href = _relative_link(out_path, pdf)
+                _paragraph_hyperlink(paragraph, href, label)
+            else:
+                paragraph.add_run(label)
+                if err:
+                    log.warning("lien docx ignore : %s", err)
+            cursor = match.end()
+        tail = text[cursor:]
+        if tail:
+            for style, chunk in inline_tokens(tail):
+                run = paragraph.add_run(chunk)
+                if style == "b":
+                    run.bold = True
+                elif style == "i":
+                    run.italic = True
+                elif style == "code":
+                    run.font.name = "Consolas"
+        return
     for style, chunk in inline_tokens(text):
         run = paragraph.add_run(chunk)
         if style == "b":
@@ -1065,10 +1152,18 @@ def _add_styled_runs(paragraph, text: str) -> None:
             run.font.name = "Consolas"
 
 
-def add_runs(paragraph, text: str, math_store: list[bytes] | None = None) -> None:
+def add_runs(
+    paragraph,
+    text: str,
+    math_store: list[bytes] | None = None,
+    *,
+    links: bool = True,
+    case: Path | None = None,
+    out_path: Path | None = None,
+) -> None:
     parts = MATH_INLINE_RE.split(text)
     if len(parts) == 1:
-        _add_styled_runs(paragraph, text)
+        _add_styled_runs(paragraph, text, links=links, case=case, out_path=out_path)
         return
     from docx.shared import Inches
 
@@ -1087,7 +1182,9 @@ def add_runs(paragraph, text: str, math_store: list[bytes] | None = None) -> Non
                 log.warning("formule inline non inseree : %s", exc)
                 paragraph.add_run("[formule]")
         elif part:
-            _add_styled_runs(paragraph, part)
+            _add_styled_runs(
+                paragraph, part, links=links, case=case, out_path=out_path
+            )
 
 
 def style_or_none(document, *names: str):
@@ -1098,6 +1195,44 @@ def style_or_none(document, *names: str):
     return None
 
 
+def apply_pdf_citation_links(out: Path, case: Path, markdown: str) -> None:
+    try:
+        import pymupdf
+    except ImportError:
+        return
+    CITE_RE, SOURCE_CITE_RE, resolve_pdf = _load_citation_helpers()
+    needles: list[tuple[str, Path, int]] = []
+    for match in CITE_RE.finditer(markdown):
+        rel = match.group("path").replace("\\", "/")
+        if rel.startswith("../"):
+            rel = rel[3:]
+        page = int(match.group("page"))
+        pdf, err = resolve_pdf(case, rel, page)
+        if pdf is None:
+            log.warning("lien PDF ignore (%s) : %s", match.group(0), err)
+            continue
+        for needle in (f"[{match.group(0)}]", match.group(0)):
+            needles.append((needle, pdf, page))
+    if not needles:
+        return
+    document = pymupdf.open(str(out))
+    try:
+        for page_index in range(document.page_count):
+            page = document[page_index]
+            for needle, pdf, page_num in needles:
+                for rect in page.search_for(needle):
+                    link = {
+                        "kind": pymupdf.LINK_GOTOR,
+                        "from": rect,
+                        "file": _relative_link(out, pdf),
+                        "page": page_num - 1,
+                    }
+                    page.insert_link(link)
+        document.saveIncr()
+    finally:
+        document.close()
+
+
 def write_docx(
     blocks: list[Block],
     out: Path,
@@ -1106,6 +1241,7 @@ def write_docx(
     md_path: Path | None = None,
     cwd: Path | None = None,
     math_store: list[bytes] | None = None,
+    links: bool = True,
 ) -> None:
     try:
         import docx
@@ -1114,6 +1250,7 @@ def write_docx(
     except ImportError as exc:
         raise MissingDependency(f"python-docx absent : {exc}") from exc
     cwd = cwd or Path.cwd()
+    case = cwd
 
     if reference is not None:
         if not reference.is_file():
@@ -1144,7 +1281,14 @@ def write_docx(
         if block.kind == "heading":
             document.add_heading(block.text, level=min(block.level, 6))
         elif block.kind == "para":
-            add_runs(document.add_paragraph(), block.text, math_store)
+            add_runs(
+                document.add_paragraph(),
+                block.text,
+                math_store,
+                links=links,
+                case=case,
+                out_path=out,
+            )
         elif block.kind in ("list", "olist"):
             style = bullet_style if block.kind == "list" else number_style
             for item in block.items or []:
@@ -1155,7 +1299,14 @@ def write_docx(
                 )
                 if not style:
                     paragraph.add_run("- " if block.kind == "list" else "* ")
-                add_runs(paragraph, item, math_store)
+                add_runs(
+                    paragraph,
+                    item,
+                    math_store,
+                    links=links,
+                    case=case,
+                    out_path=out,
+                )
         elif block.kind == "table" and block.rows:
             rows = block.rows
             width = max(len(r) for r in rows)
@@ -1171,6 +1322,9 @@ def write_docx(
                         cell.paragraphs[0],
                         value.replace("\\|", "|"),
                         math_store,
+                        links=links,
+                        case=case,
+                        out_path=out,
                     )
                     if r == 0:
                         for run in cell.paragraphs[0].runs:
@@ -1193,7 +1347,14 @@ def write_docx(
             )
             if not quote_style:
                 paragraph.paragraph_format.left_indent = Pt(24)
-            add_runs(paragraph, block.text, math_store)
+            add_runs(
+                paragraph,
+                block.text,
+                math_store,
+                links=links,
+                case=case,
+                out_path=out,
+            )
         elif block.kind == "anchor":
             paragraph = document.add_paragraph()
             run = paragraph.add_run(block.text)
@@ -1392,6 +1553,8 @@ def write_pdf(
     md_path: Path | None = None,
     cwd: Path | None = None,
     math_store: list[bytes] | None = None,
+    links: bool = True,
+    markdown_source: str = "",
 ) -> None:
     try:
         import pymupdf
@@ -1473,6 +1636,9 @@ def write_pdf(
         document.saveIncr()
     finally:
         document.close()
+
+    if links and markdown_source:
+        apply_pdf_citation_links(out, cwd or Path.cwd(), markdown_source)
 
 
 # --------------------------------------------------------------------------- #
@@ -1647,11 +1813,21 @@ def build_parser() -> argparse.ArgumentParser:
     docx_p.add_argument("--reference", help="gabarit .docx fournissant les styles")
     docx_p.add_argument("--title", default="", help="titre du document")
     docx_p.add_argument("--strip-anchors", action="store_true", help="retirer les ancres")
+    docx_p.add_argument(
+        "--no-links",
+        action="store_true",
+        help="ne pas ajouter de liens vers les PDF sources",
+    )
 
     pdf_p = subs.add_parser("pdf", parents=[common], help="Markdown -> PDF")
     pdf_p.add_argument("--title", default="", help="titre du document")
     pdf_p.add_argument("--css", help="feuille de style CSS a substituer")
     pdf_p.add_argument("--strip-anchors", action="store_true", help="retirer les ancres")
+    pdf_p.add_argument(
+        "--no-links",
+        action="store_true",
+        help="ne pas ajouter de liens GoToR vers les PDF sources",
+    )
 
     xlsx_p = subs.add_parser("xlsx", parents=[common], help="JSON/CSV -> XLSX")
     xlsx_p.add_argument("--sheet", default="", help="nom de feuille par defaut")
@@ -1687,6 +1863,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     blocks[0].text[:60],
                 )
                 opts.title = ""
+            link_sources = not getattr(opts, "no_links", False)
             if opts.format == "docx":
                 reference = Path(opts.reference) if opts.reference else None
                 write_docx(
@@ -1697,6 +1874,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     source,
                     Path.cwd(),
                     math_store,
+                    links=link_sources,
                 )
             else:
                 css = Path(opts.css).read_text(encoding="utf-8") if opts.css else None
@@ -1708,6 +1886,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     source,
                     Path.cwd(),
                     math_store,
+                    links=link_sources,
+                    markdown_source=raw,
                 )
         else:
             sheets = load_table_input(source, opts.sheet)
