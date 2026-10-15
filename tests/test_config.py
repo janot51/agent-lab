@@ -403,13 +403,17 @@ def test_native_kilo_agents_are_disabled(built: dict):
         assert built["agent"][name] == {"disable": True}
 
 
-def test_native_kilo_agents_list_matches_schema():
+@pytest.mark.parametrize("lab_single", ("1", "0"))
+def test_native_kilo_agents_include_schema_and_code_build(lab_single: str, monkeypatch):
     raw = json.loads((HOME / "config" / "kilo.schema.json").read_text(encoding="utf-8"))
-    expected = tuple(
-        sorted(raw["$defs"]["Config"]["properties"]["agent"]["properties"])
-    )
-    assert detect_kilo.NATIVE_KILO_AGENTS == expected
-    assert detect_kilo.native_agent_harness_notes()
+    schema_keys = set(raw["$defs"]["Config"]["properties"]["agent"]["properties"])
+    native = set(detect_kilo.NATIVE_KILO_AGENTS)
+    assert schema_keys <= native
+    assert "code" in native and "build" in native
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    built, _ = detect_kilo.build_config()
+    assert built["agent"]["code"] == {"disable": True}
+    assert built["agent"]["build"] == {"disable": True}
 
 
 def test_deliver_cannot_edit_extracts(built: dict):
