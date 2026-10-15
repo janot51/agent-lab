@@ -306,6 +306,23 @@ def check_generated_config(doc: Doctor) -> None:
         "conforme" if not blocking else " | ".join(blocking[:3]),
         fix=f'"{venv_python()}" config/detect_kilo.py --build   pour le detail',
     )
+    visible = sorted(
+        name
+        for name, spec in config.get("agent", {}).items()
+        if not spec.get("disable") and not spec.get("hidden")
+    )
+    doc.add(
+        "Interrupteur LAB_SINGLE_AGENT",
+        True,
+        detect_kilo.env_value("LAB_SINGLE_AGENT", "1"),
+        critical=False,
+    )
+    doc.add(
+        "Agents visibles dans le menu Kilo",
+        "chef" in visible and "vision" in visible,
+        ", ".join(visible) or "aucun",
+        critical=False,
+    )
     doc.add(
         "Model IDs et gateway renseignes",
         not todo,

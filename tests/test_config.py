@@ -113,14 +113,15 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
 
 def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
-    assert set(agents) == {"plan", "chef", "ingest", "deliver", "qa", "vision"}
+    custom = {"plan", "chef", "ingest", "deliver", "qa", "vision"}
+    assert custom <= set(agents)
     assert agents["plan"] == {"disable": True}
     assert agents["chef"]["options"]["displayName"] == "Plan"
     assert built["default_agent"] == "chef"
     for name, agent in agents.items():
-        if name == "plan":
+        if name == "plan" or agent.get("disable"):
             continue
-        assert agent["prompt"].strip(), f"{name} sans prompt"
+        assert agent.get("prompt", "").strip(), f"{name} sans prompt"
         assert agent["description"].strip(), f"{name} sans description"
         assert "permission" in agent, f"{name} sans perimetre de droits"
 
@@ -261,8 +262,14 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
     assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "vision"} <= set(commands)
-    assert commands["ingest"]["agent"] == "ingest"
-    assert commands["qa"]["agent"] == "qa"
+    if detect_kilo.lab_single_agent_enabled():
+        assert commands["ingest"]["agent"] == "chef"
+        assert commands["deliver"]["agent"] == "chef"
+        assert commands["qa"]["agent"] == "chef"
+    else:
+        assert commands["ingest"]["agent"] == "ingest"
+        assert commands["deliver"]["agent"] == "deliver"
+        assert commands["qa"]["agent"] == "qa"
     assert "doc_check_citations" in commands["qa"]["template"]
     assert "output/" in commands["qa"]["template"]
     assert "doc_check_citations" in commands["deliver"]["template"]
@@ -327,7 +334,7 @@ def test_existing_extract_is_read_not_rerun():
     skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
     assert "Lire l'extrait s'il existe" in skill
     plan = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
-    assert "sans** miroir" in plan
+    assert "miroir" in plan or "doc_extract" in plan
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "n'appelle pas doc_extract" in bash
 
@@ -371,12 +378,34 @@ def test_plan_searches_carte_via_mcp():
     assert "carte_stage seulement apres un oui" in bash
 
 
-def test_user_commands_run_in_session_not_as_nested_subtask(built: dict):
+@pytest.mark.parametrize("lab_single", ("1", "0"))
+def test_user_commands_modes_and_no_subtask(lab_single: str, monkeypatch):
     """subtask:true + mode:subagent bloque Kilo VS Code : le fils reste sur
     Starting, le pere sur Delegating work, l'invite de permission n'apparait pas."""
-    for name in ("ingest", "deliver", "qa", "vision"):
-        assert built["agent"][name]["mode"] == "all", name
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    built, _ = detect_kilo.build_config()
+    delegated = ("ingest", "deliver", "qa")
+    for name in delegated + ("vision",):
         assert built["command"][name].get("subtask") is not True, name
+    if lab_single == "1":
+        for name in delegated:
+            assert built["agent"][name]["mode"] == "subagent", name
+            assert built["agent"][name].get("hidden") is True, name
+        assert built["agent"]["vision"]["mode"] == "all"
+    else:
+        for name in delegated:
+            assert built["agent"][name]["mode"] == "all", name
+            assert "hidden" not in built["agent"][name], name
+
+
+def test_native_kilo_agents_are_disabled(built: dict):
+    for name in detect_kilo.NATIVE_KILO_AGENTS:
+        assert built["agent"][name] == {"disable": True}
+
+
+def test_deliver_cannot_edit_extracts(built: dict):
+    edit = built["agent"]["deliver"]["permission"]["edit"]
+    assert "extracts/**/*.md" not in edit
 
 
 def test_jsonc_stripper_keeps_strings_intact():

@@ -51,6 +51,64 @@ SCHEMA = HOME / "config" / "kilo.schema.json"
 BASE = HOME / "config" / "kilo.base.jsonc"
 AGENTS_DIR = HOME / "agents"
 
+NATIVE_KILO_AGENTS = (
+    "plan",
+    "build",
+    "general",
+    "explore",
+    "title",
+    "summary",
+    "compaction",
+    "ask",
+    "debug",
+    "orchestrator",
+)
+
+DELEGATED_COMMANDS = ("ingest", "deliver", "qa")
+
+CHEF_TASK_PREFIX = (
+    "Delegue via task a l'agent {agent}. Le brief ne contient que le chemin "
+    "de l'affaire (`.`) et $ARGUMENTS si present. Pas de subtask. Ensuite :\n\n"
+)
+
+
+def _base_commands() -> dict[str, Any]:
+    return json.loads(strip_jsonc(BASE.read_text(encoding="utf-8")))["command"]
+
+
+def lab_single_agent_enabled() -> bool:
+    value = env_value("LAB_SINGLE_AGENT", "1").strip().lower()
+    return value not in ("0", "false", "no", "off")
+
+
+def apply_lab_agent_policy(config: dict[str, Any]) -> None:
+    agents = config.setdefault("agent", {})
+    for name in NATIVE_KILO_AGENTS:
+        agents[name] = {"disable": True}
+
+    commands = config.setdefault("command", {})
+    base_commands = _base_commands()
+    single = lab_single_agent_enabled()
+
+    for name in DELEGATED_COMMANDS:
+        if name not in agents:
+            continue
+        if single:
+            agents[name]["mode"] = "subagent"
+            agents[name]["hidden"] = True
+            original = base_commands.get(name, {})
+            commands[name] = {
+                "description": original.get("description", name),
+                "agent": "chef",
+                "template": CHEF_TASK_PREFIX.format(agent=name)
+                + str(original.get("template") or "$ARGUMENTS"),
+            }
+        else:
+            agents[name]["mode"] = "all"
+            agents[name].pop("hidden", None)
+            if name in base_commands:
+                commands[name] = dict(base_commands[name])
+
 
 # --------------------------------------------------------------------------- #
 # Emplacements et lecture
@@ -322,6 +380,7 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
     agents = build_agents()
     if agents:
         config["agent"] = render_agents(agents, subs)
+    apply_lab_agent_policy(config)
 
     todo = [
         key.strip("{}")

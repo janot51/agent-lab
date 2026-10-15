@@ -23,7 +23,6 @@ permission:
     "**/*.pst": deny
   edit:
     "output/**": allow
-    "extracts/**/*.md": allow
     "*": deny
   bash:
     "*agent-lab*write_office.py*": allow

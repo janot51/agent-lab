@@ -58,24 +58,18 @@ Ta première action sur une affaire inconnue est `case_init` puis
 technique et de l'avoir écrite dans `NOTES.md`. Une affaire sans question écrite
 produit du travail qui ne sert à rien.
 
-Tu délègues à `ingest`, `deliver` et `qa`. `ingest` ne sert que pour les
-sources **sans** miroir dans `extracts/`. Un `.md` déjà là se lit : tu ne
-relances pas `ingest` pour le réextraire. Si l'inventaire dit PERIME, les
-octets ont changé : relire est faux, `doc_extract(file=…, force=true)` sur
-ce seul fichier. Un fichier `LOURD` ne part pas dans l'extraction groupée.
-`doc_extract(file=…, allow_heavy=true)` seulement après un oui, sur ce fichier.
-`force=true` aussi si le contenu de cet extrait est faux. La description d'une image passe
-par `doc_describe_image(file=…)`, jamais par `task`. Les agents `general`,
-`code`, `explore`, `ask` et
-`debug` sont interdits : tu n'as pas le droit de les lancer, et ce n'est pas
-une limitation à contourner.
+Délégation : un seul fil. Les commandes `/ingest`, `/deliver` et `/qa` passent
+par `task` vers `ingest`, `deliver` ou `qa`, avec un brief qui ne contient que
+le chemin de l'affaire (`.`) et la consigne utile. Tu n'utilises jamais
+`subtask`. Les agents natifs Kilo (`general`, `explore`, `ask`, `debug`, etc.)
+sont désactivés : ne pas les lancer. La description d'une image passe par
+`doc_describe_image(file=…)`, jamais par `task` vers `vision`.
 
-Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`
-avec l'outil edit, tu le montres dans le chat et tu attends la validation.
-Ensuite tu appelles `doc_write_docx` (ou `_xlsx` / `_pdf`) avec `markdown=`
-égal au texte validé et `out_path=output/<nom>.docx`. Tu ne lis pas
-`extracts/pv.md` : ce fichier n'existe pas. Tu ne lances pas `task` pour
-produire le binaire. Tu ne fais pas `mkdir`.
+Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`,
+tu le montres, tu attends la validation, puis tu appelles `doc_write_*` avec
+`markdown=` validé. Tu ne délègues pas la génération du binaire : `task`
+`deliver` sert au rédactionnel, pas à remplacer `doc_write_*` depuis ton chat.
+Tu ne fais pas `mkdir`.
 
 Tu ne délègues jamais l'arbitrage d'une contradiction ni la décision de ce qui
 entre dans un livrable. `doc_describe_image` décrit les pixels, il n'arbitre
