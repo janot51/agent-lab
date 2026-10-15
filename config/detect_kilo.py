@@ -51,20 +51,31 @@ SCHEMA = HOME / "config" / "kilo.schema.json"
 BASE = HOME / "config" / "kilo.base.jsonc"
 AGENTS_DIR = HOME / "agents"
 
-# Agents natifs Kilo desactives par le harness (cles du schema fige).
-# Doc officielle : https://kilo.ai/docs/customize/custom-subagents
-KILO_NATIVE_AGENTS_DOC = "https://kilo.ai/docs/customize/custom-subagents"
+# Agents natifs Kilo desactives par le harness.
+# Doc : https://kilo.ai/docs/customize/custom-modes
+# (« Override any built-in agent (code, plan, debug, ask, orchestrator, explore,
+# general) » ; `build` est l'ancien nom de `code`.)
+DOCUMENTED_NATIVE_AGENTS = (
+    "build",
+    "code",
+    "plan",
+    "debug",
+    "ask",
+    "orchestrator",
+    "explore",
+    "general",
+)
 
 
-def _native_kilo_agents_from_schema() -> tuple[str, ...]:
+def _native_kilo_agents_from_schema() -> frozenset[str]:
     raw = json.loads(SCHEMA.read_text(encoding="utf-8"))
     props = raw["$defs"]["Config"]["properties"]["agent"]["properties"]
-    return tuple(sorted(props))
+    return frozenset(props)
 
 
-NATIVE_KILO_AGENTS = _native_kilo_agents_from_schema()
-# Trou evolutions : `code` doit rester ferme ; absent du schema fige actuel.
-NATIVE_AGENT_CODE = "code"
+NATIVE_KILO_AGENTS = tuple(
+    sorted(_native_kilo_agents_from_schema() | set(DOCUMENTED_NATIVE_AGENTS))
+)
 
 DELEGATED_COMMANDS = ("ingest", "deliver", "qa")
 
@@ -81,15 +92,6 @@ def _base_commands() -> dict[str, Any]:
 def lab_single_agent_enabled() -> bool:
     value = env_value("LAB_SINGLE_AGENT", "1").strip().lower()
     return value not in ("0", "false", "no", "off")
-
-
-def native_agent_harness_notes() -> list[str]:
-    if NATIVE_AGENT_CODE in NATIVE_KILO_AGENTS:
-        return []
-    return [
-        f"agent natif `{NATIVE_AGENT_CODE}` absent de {SCHEMA.name} "
-        f"(doc {KILO_NATIVE_AGENTS_DOC}) : non ajoute aux natifs desactives"
-    ]
 
 
 def apply_lab_agent_policy(config: dict[str, Any]) -> None:
@@ -765,8 +767,6 @@ def main(argv: list[str] | None = None) -> int:
             print("  -", problem)
         return 1
     print("Validee contre config/kilo.schema.json : conforme sur la forme.")
-    for note in native_agent_harness_notes():
-        print(f"NOTE harness : {note}")
     if tolerated:
         print(
             f"({len(tolerated)} avertissement(s) de catalogue de modeles, "
