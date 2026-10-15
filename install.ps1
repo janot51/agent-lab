@@ -43,6 +43,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 $Home_ = $PSScriptRoot
 $Venv = Join-Path $Home_ '.venv'
 $VenvPy = Join-Path $Venv 'Scripts\python.exe'
+$VenvPyw = Join-Path $Venv 'Scripts\pythonw.exe'
 
 function Step($n, $text) { Write-Host "`n[$n] $text" -ForegroundColor Cyan }
 function Ok($text)    { Write-Host "      OK    $text" -ForegroundColor Green }
@@ -173,7 +174,7 @@ function Install-AgentLabSendTo {
     $wsh = New-Object -ComObject WScript.Shell
     $addLnk = Join-Path $sendTo 'agent-lab (ajouter).lnk'
     $chatLnk = Join-Path $sendTo 'agent-lab (ouvrir le chat).lnk'
-    $addTarget = $VenvPy
+    $addTarget = $VenvPyw
     $addArgs = "`"$($Home_)\tools\agentlab_add.py`""
     $s1 = $wsh.CreateShortcut($addLnk)
     $s1.TargetPath = $addTarget
