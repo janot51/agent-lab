@@ -131,7 +131,10 @@ Interrupteur `LAB_SINGLE_AGENT` (défaut `1`, lu par `detect_kilo.py` au `--appl
 | `0` | Les cinq rôles visibles | `mode: all` | agents directs comme avant |
 
 Dans les deux cas : agents natifs Kilo (`general`, `explore`, `ask`, `debug`, …)
-en `disable: true`, `default_agent` = `chef`, `vision` reste `mode: all`.
+en `disable: true`, y compris `code` et `build` (ancien nom de `code`) : éviter
+qu’un mode code intégré repropose un parser maison (trou n°4,
+[evolutions.md](evolutions.md)). `default_agent` = `chef`, `vision` reste
+`mode: all`.
 
 | Agent | Mode (repli `0`) | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
