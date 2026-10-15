@@ -379,10 +379,11 @@ def test_fts_finds_exact_identifier(tmp_path: Path, monkeypatch):
     )
     result = carte(case, "fts", "--rebuild")
     assert result.returncode == 0, result.stderr
-    hit = carte(case, "fts", '--query', '"REQ-XIFU-123"')
-    assert result.returncode == 0
+    hit = carte(case, "fts", "--query", '"REQ-XIFU-123"')
+    assert hit.returncode == 0, hit.stderr
     assert "REQ-XIFU-123" in hit.stdout
     assert "page:3" in hit.stdout
+    assert "REQ-XIFU-123" in hit.stdout.split("method:", 1)[-1]
 
 
 def test_fts_skips_stale_extract(tmp_path: Path):

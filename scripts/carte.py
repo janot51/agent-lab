@@ -1206,6 +1206,19 @@ def fts_rebuild(case: Path) -> str:
     return f"fts : {db_path}\n{indexed} pages indexees, {skipped} extraits perimes ignores"
 
 
+_FTS_SNIPPET_COLUMN = 4  # colonne body dans pages (fts5)
+
+
+def _fts_token_match(phrase: str) -> str:
+    """Recherche bm25 sur les tokens d'une phrase (repli si MATCH phrase vide)."""
+    parts = re.findall(r"[\w]+(?:[-_.][\w]+)*", phrase, flags=re.UNICODE)
+    if not parts:
+        return phrase
+    return " ".join(
+        f'"{part}"' if re.search(r"[-_.]", part) else part for part in parts
+    )
+
+
 def fts_query(case: Path, query: str, limit: int = 8) -> str:
     db_path = fts_database(case)
     if not db_path.is_file():
@@ -1216,32 +1229,37 @@ def fts_query(case: Path, query: str, limit: int = 8) -> str:
     if not q:
         conn.close()
         raise CarteError(2, "requete vide")
+    def _format_rows(rows) -> list[str]:
+        out: list[str] = []
+        for row in rows:
+            flag = " (a confirmer)" if row["method"] == "vlm" else ""
+            snip = row["snip"] if "snip" in row.keys() else row["body"].strip()[:200]
+            out.append(
+                f"- {row['cite']} method:{row['method']}{flag}\n  {snip}"
+            )
+        return out
+
+    select = (
+        "SELECT path, page, method, cite, "
+        f"snippet(pages, {_FTS_SNIPPET_COLUMN}, '[', ']', '…', 12) AS snip "
+        "FROM pages WHERE pages MATCH ? ORDER BY bm25(pages) LIMIT ?"
+    )
+
+    def _match_rows(match_q: str):
+        try:
+            return conn.execute(select, (match_q, limit)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+
     lines: list[str] = []
     if len(q) >= 2 and q[0] == q[-1] == '"':
-        token = q[1:-1]
-        rows = conn.execute(
-            "SELECT path, page, method, cite, body FROM pages "
-            "WHERE body LIKE ? LIMIT ?",
-            (f"%{token}%", limit),
-        ).fetchall()
-        for row in rows:
-            flag = " (a confirmer)" if row["method"] == "vlm" else ""
-            lines.append(
-                f"- {row['cite']} method:{row['method']}{flag}\n"
-                f"  {row['body'].strip()[:200]}"
-            )
+        rows = _match_rows(q)
+        if not rows:
+            rows = _match_rows(_fts_token_match(q[1:-1]))
+        lines = _format_rows(rows)
     else:
-        rows = conn.execute(
-            "SELECT path, page, method, cite, "
-            "snippet(pages, 2, '[', ']', '…', 12) AS snip "
-            "FROM pages WHERE pages MATCH ? ORDER BY bm25(pages) LIMIT ?",
-            (q, limit),
-        ).fetchall()
-        for row in rows:
-            flag = " (a confirmer)" if row["method"] == "vlm" else ""
-            lines.append(
-                f"- {row['cite']} method:{row['method']}{flag}\n  {row['snip']}"
-            )
+        rows = _match_rows(q)
+        lines = _format_rows(rows)
     conn.close()
     if not lines:
         return f"aucun hit pour : {q}\nbase : {db_path}"
