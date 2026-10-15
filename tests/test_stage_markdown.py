@@ -65,6 +65,42 @@ def test_extracts_draft_is_rejected(tmp_path: Path):
     assert "extracts" in err.lower() or "markdown=" in err
 
 
+def test_doc_write_docx_passes_no_links(tmp_path: Path, monkeypatch):
+    (tmp_path / "output").mkdir()
+    seen: list[list[str]] = []
+
+    def fake_run(name: str, args: list[str], cwd: Path):
+        seen.append(list(args))
+        return 0, "", ""
+
+    monkeypatch.setattr(mcp, "run_script", fake_run)
+    mcp.doc_write_docx(
+        out_path="output/pv.docx",
+        markdown="# PV\n",
+        links="false",
+        case_dir=str(tmp_path),
+    )
+    assert seen and "--no-links" in seen[0]
+
+
+def test_doc_write_pdf_passes_no_links_for_non(tmp_path: Path, monkeypatch):
+    (tmp_path / "output").mkdir()
+    seen: list[list[str]] = []
+
+    def fake_run(name: str, args: list[str], cwd: Path):
+        seen.append(list(args))
+        return 0, "", ""
+
+    monkeypatch.setattr(mcp, "run_script", fake_run)
+    mcp.doc_write_pdf(
+        out_path="output/pv.pdf",
+        markdown="# PV\n",
+        links="non",
+        case_dir=str(tmp_path),
+    )
+    assert seen and "--no-links" in seen[0]
+
+
 def test_missing_output_md_points_to_markdown_arg(tmp_path: Path):
     (tmp_path / "output").mkdir()
     path, err = mcp.stage_markdown(

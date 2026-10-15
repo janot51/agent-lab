@@ -576,6 +576,10 @@ def stage_markdown(
     return path, ""
 
 
+def _office_links_disabled(links: str) -> bool:
+    return links.strip().lower() in ("false", "0", "non")
+
+
 def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
     code, _, stderr = run_script("write_office.py", [kind, *args], root)
     if code != 0:
@@ -614,6 +618,7 @@ def doc_write_docx(
     title: str = "",
     reference: str = "",
     strip_anchors: bool = False,
+    links: str = "true",
     case_dir: str = "",
 ) -> str:
     """Markdown -> DOCX dans output/. `markdown` = texte deja valide (preferable)."""
@@ -630,6 +635,8 @@ def doc_write_docx(
         args += ["--reference", str(TEMPLATES / "reference.docx")]
     if strip_anchors:
         args.append("--strip-anchors")
+    if _office_links_disabled(links):
+        args.append("--no-links")
     return _write("docx", args, root, out_path)
 
 
@@ -666,6 +673,7 @@ def doc_write_pdf(
     markdown: str = "",
     title: str = "",
     strip_anchors: bool = False,
+    links: str = "true",
     case_dir: str = "",
 ) -> str:
     """Markdown -> PDF dans output/."""
@@ -678,6 +686,8 @@ def doc_write_pdf(
         args += ["--title", title]
     if strip_anchors:
         args.append("--strip-anchors")
+    if _office_links_disabled(links):
+        args.append("--no-links")
     return _write("pdf", args, root, out_path)
 
 
