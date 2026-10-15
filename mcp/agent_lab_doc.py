@@ -1437,6 +1437,31 @@ def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
+        "Open the PDF behind a citation at the cited page. cite is "
+        "[extracts/….md#page:N], [../extracts/….md#page:N] or [sources/….pdf#page:N]. "
+        "Read-only: resolves meta source, mirror path, or canonical_path for "
+        "extracts/projet/. Launches Acrobat /A page=N when installed, else the "
+        "default viewer at page 1. Refuses paths outside the case or project. "
+        "Ouvrir le PDF source d'une citation a la bonne page."
+    )
+)
+def doc_open_source(cite: str, case_dir: str = "") -> str:
+    """Ouvre Acrobat ou le lecteur par défaut sur la citation."""
+    root = resolve_case(case_dir)
+    if not (cite or "").strip():
+        return fail(2, "cite vide", "passer une citation [extracts/….md#page:N]")
+    code, stdout, stderr = run_script(
+        "open_source.py",
+        ["--cite", cite.strip(), "--root", "."],
+        root,
+    )
+    if code == 0 and stdout.strip():
+        return stdout.strip()
+    return fail(code, stderr or stdout, "citation invalide ou PDF absent")
+
+
+@server.tool(
+    description=(
         "Read-only check of a draft against extracts/. file is output/<name>.md "
         "or NOTES.md. Each number placed next to a citation extracts/<file>.md#page:N "
         "(or ../extracts/… from output/, or sources/<file>#page:N) must occur on "

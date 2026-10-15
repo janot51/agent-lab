@@ -384,6 +384,7 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "doc_write_docx",
         "doc_write_pdf",
         "doc_write_xlsx",
+        "doc_open_source",
         "wiki_search",
         "wiki_get",
         "wiki_stage",
