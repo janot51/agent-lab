@@ -114,14 +114,14 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
 def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
     custom = {"plan", "chef", "ingest", "deliver", "qa", "vision"}
-    assert custom <= set(agents)
+    assert set(agents) == custom | set(detect_kilo.NATIVE_KILO_AGENTS)
     assert agents["plan"] == {"disable": True}
     assert agents["chef"]["options"]["displayName"] == "Plan"
     assert built["default_agent"] == "chef"
     for name, agent in agents.items():
         if name == "plan" or agent.get("disable"):
             continue
-        assert agent.get("prompt", "").strip(), f"{name} sans prompt"
+        assert agent["prompt"].strip(), f"{name} sans prompt"
         assert agent["description"].strip(), f"{name} sans description"
         assert "permission" in agent, f"{name} sans perimetre de droits"
 
@@ -334,7 +334,7 @@ def test_existing_extract_is_read_not_rerun():
     skill = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
     assert "Lire l'extrait s'il existe" in skill
     plan = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
-    assert "miroir" in plan or "doc_extract" in plan
+    assert "sans** miroir" in plan
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
     assert "n'appelle pas doc_extract" in bash
 
@@ -387,11 +387,11 @@ def test_user_commands_modes_and_no_subtask(lab_single: str, monkeypatch):
     delegated = ("ingest", "deliver", "qa")
     for name in delegated + ("vision",):
         assert built["command"][name].get("subtask") is not True, name
+    assert built["agent"]["vision"]["mode"] == "all"
     if lab_single == "1":
         for name in delegated:
             assert built["agent"][name]["mode"] == "subagent", name
             assert built["agent"][name].get("hidden") is True, name
-        assert built["agent"]["vision"]["mode"] == "all"
     else:
         for name in delegated:
             assert built["agent"][name]["mode"] == "all", name
