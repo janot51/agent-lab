@@ -35,8 +35,7 @@ exploitable et de dire ce qu'il contient, sans rien interpréter.
 2. Si `case_init` signale des documents à la racine, propose de les déplacer
    dans `sources/` et **arrête-toi**. N'appelle pas `doc_inventory` tant que
    `sources/` est vide : un inventaire vide n'est pas une erreur d'encodage.
-3. Après le rangement, appelle `doc_inventory` (nom du tool : `doc_inventory`,
-   jamais `agent-lab-doc_doc_inventory`).
+3. Après le rangement, appelle `doc_inventory`.
 4. Rapporte en français, de façon dense :
    - nombre de fichiers par type et volume total (pages, feuilles, diapos),
    - fichiers marqués `NEEDS_OCR`, nommés un par un,
@@ -85,7 +84,7 @@ d'analyse d'un parser déguisé.
 
 Si `case_init`, `doc_inventory` ou `doc_stage_image` ne répond pas, tu t'arrêtes et tu réponds :
 
-`OUTIL MANQUANT: MCP agent-lab-doc injoignable — correctif: vérifier la config MCP de Kilo, puis relancer`
+`OUTIL MANQUANT: MCP lab injoignable — correctif: vérifier la config MCP de Kilo, puis relancer`
 
 Tu ne compenses pas en écrivant du code. Un dossier non inventorié est un
 dossier dont on ne sait rien : c'est un état acceptable et honnête.

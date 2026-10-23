@@ -17,7 +17,9 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from check_citations import CITE_RE, SOURCE_CITE_RE  # noqa: E402
+from check_citations import CITE_RE, CITE_RE_BRACKET, SOURCE_CITE_RE, SOURCE_CITE_RE_BRACKET  # noqa: E402
+
+_CITE_PARSE = (CITE_RE_BRACKET, CITE_RE, SOURCE_CITE_RE_BRACKET, SOURCE_CITE_RE)
 
 ACROBAT_NAMES = frozenset(
     {
@@ -58,7 +60,7 @@ def find_project(start: Path) -> Path | None:
 
 def parse_cite(raw: str) -> tuple[str, int] | tuple[None, None]:
     text = (raw or "").strip()
-    for pattern in (CITE_RE, SOURCE_CITE_RE):
+    for pattern in _CITE_PARSE:
         match = pattern.search(text)
         if match:
             page = int(match.group("page"))
@@ -182,7 +184,9 @@ def open_pdf(pdf: Path, page: int, popen=None) -> tuple[list[str] | None, str]:
     """Retourne la commande lancée ou None si refus."""
     acrobat = acrobat_exe()
     if acrobat is not None:
-        args = [str(acrobat), "/A", f'page={page}', str(pdf)]
+        # /n : instance séparée. Sans lui, Reader réutilise la fenêtre déjà
+        # ouverte et le second PDF met environ 40 s à apparaître en onglet.
+        args = [str(acrobat), "/n", "/A", f"page={page}", str(pdf)]
         if popen is None:
             subprocess.Popen(args)
         else:

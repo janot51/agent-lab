@@ -1,0 +1,208 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const logic = require('./cite-logic');
+
+const ECSS =
+  '[../extracts/ECSS-E-ST-10C-Rev.1(15February2017).pdf.md#page:21]';
+const ECSS_UNDERSCORE =
+  '[../extracts/ECSS-M-ST-10C_Rev.16March2009.pdf.md#page:24]';
+const SOURCE = '[sources/spec.pdf#page:3]';
+const XLSX = '[extracts/measures.xlsx.md#page:1]';
+const CALC = '[../analysis/foo.py#calcul]';
+const CNES_SPACES =
+  '[../extracts/projet/1.Référence/020. DD/XIFU-DD-40000-00820-CNES Is2 XIFU DJD Vol6 Command Control.pdf.md#page:65]';
+
+describe('matchPdfCitationAt', () => {
+  it('accepte ECSS avec parentheses', () => {
+    const hit = logic.matchPdfCitationAt(ECSS);
+    assert.ok(hit);
+    assert.equal(hit.page, 21);
+    assert.equal(hit.text, ECSS);
+  });
+
+  it('accepte underscore dans le nom', () => {
+    const hit = logic.matchPdfCitationAt(ECSS_UNDERSCORE);
+    assert.ok(hit);
+    assert.equal(hit.page, 24);
+  });
+
+  it('accepte sources PDF', () => {
+    const hit = logic.matchPdfCitationAt(SOURCE);
+    assert.ok(hit);
+    assert.equal(hit.page, 3);
+  });
+
+  it('accepte espaces dans le chemin entre crochets', () => {
+    const hit = logic.matchPdfCitationAt(CNES_SPACES);
+    assert.ok(hit);
+    assert.equal(hit.page, 65);
+    assert.equal(hit.text, CNES_SPACES);
+    assert.equal(logic.matchPdfCitationAt(CNES_SPACES.slice(1)), null);
+  });
+
+  it('refuse xlsx.md', () => {
+    assert.equal(logic.matchPdfCitationAt(XLSX), null);
+  });
+
+  it('refuse calcul', () => {
+    assert.equal(logic.matchPdfCitationAt(CALC), null);
+  });
+
+  it('exige le crochet initial', () => {
+    assert.equal(logic.matchPdfCitationAt(ECSS.slice(1)), null);
+  });
+
+  it('trouve la citation au milieu d une phrase', () => {
+    const para = `revue SRR [${ECSS_UNDERSCORE.slice(1, -1)}] fin.`;
+    const idx = para.indexOf('[');
+    const hit = logic.matchPdfCitationAt(para.slice(idx));
+    assert.ok(hit);
+    assert.equal(hit.text, ECSS_UNDERSCORE);
+  });
+});
+
+describe('isPdfCitation', () => {
+  it('valide le crochet entier', () => {
+    assert.equal(logic.isPdfCitation(ECSS), true);
+    assert.equal(logic.isPdfCitation(ECSS + ' '), false);
+  });
+});
+
+describe('isOutputMarkdownDoc', () => {
+  it('accepte output racine et sous-dossier', () => {
+    assert.equal(
+      logic.isOutputMarkdownDoc('C:/affaire/output/note_livrables.md'),
+      true,
+    );
+    assert.equal(
+      logic.isOutputMarkdownDoc('C:\\affaire\\output\\sous\\note.md'),
+      true,
+    );
+  });
+
+  it('refuse NOTES et extracts', () => {
+    assert.equal(logic.isOutputMarkdownDoc('C:/affaire/NOTES.md'), false);
+    assert.equal(logic.isOutputMarkdownDoc('C:/affaire/extracts/x.pdf.md'), false);
+  });
+});
+
+describe('caseRootFromOutputDoc', () => {
+  it('remonte au-dessus de output/', () => {
+    assert.equal(
+      logic.caseRootFromOutputDoc('C:/proj/160_tests/output/sous/note.md'),
+      'C:/proj/160_tests',
+    );
+  });
+});
+
+describe('buildOpenUri / parseOpenQuery', () => {
+  it('conserve #page dans la query', () => {
+    const doc = 'C:/affaire/output/note.md';
+    const uri = logic.buildOpenUri('vscode', doc, ECSS);
+    assert.match(uri, /^vscode:\/\/agent-lab\.cite\/open\?/);
+    const parsed = logic.parseOpenQuery(uri);
+    assert.ok(parsed);
+    assert.equal(parsed.doc, doc);
+    assert.equal(parsed.cite, ECSS);
+    assert.ok(parsed.cite.includes('#page:21'));
+    assert.ok(uri.includes('%23page%3A21'));
+  });
+});
+
+describe('renderCitationLink', () => {
+  it('lie seulement sous output/', () => {
+    const out = logic.renderCitationLink(
+      'vscode',
+      'C:/affaire/output/note_livrables_SRR.md',
+      ECSS,
+      21,
+    );
+    assert.match(out, /class="agentlab-cite"/);
+    assert.match(out, /vscode:\/\/agent-lab\.cite\/open\?/);
+    assert.ok(out.includes(ECSS));
+    const plain = logic.renderCitationLink('vscode', 'C:/affaire/NOTES.md', ECSS, 21);
+    assert.equal(plain, ECSS);
+    assert.doesNotMatch(plain, /agentlab-cite/);
+  });
+});
+
+describe('installCitePlugin', () => {
+  it('renvoie la même instance markdown-it', () => {
+    const md = {
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    const out = logic.installCitePlugin(md, 'vscode');
+    assert.equal(out, md);
+    assert.equal(typeof md.renderer.rules.agentlab_cite, 'function');
+  });
+
+  it('laisse passer un moteur incomplet', () => {
+    const broken = {};
+    assert.equal(logic.installCitePlugin(broken, 'vscode'), broken);
+  });
+
+  it('rend un lien seulement quand currentDocument est sous output', () => {
+    let rule;
+    const md = {
+      inline: {
+        ruler: {
+          before(_name, _id, fn) {
+            rule = fn;
+          },
+        },
+      },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode');
+    const cite = '[../extracts/ECSS-M-ST-10C_Rev.16March2009.pdf.md#page:24]';
+    const src = `SRR ${cite} fin`;
+    const state = {
+      src,
+      pos: src.indexOf('['),
+      push(type) {
+        const token = { type, content: '', meta: null };
+        this.tokens.push(token);
+        return token;
+      },
+      tokens: [],
+    };
+    assert.equal(rule(state, false), true);
+    const html = md.renderer.rules.agentlab_cite(
+      state.tokens,
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    assert.match(html, /class="agentlab-cite"/);
+    assert.match(html, /%23page%3A24/);
+    const plain = md.renderer.rules.agentlab_cite(
+      state.tokens,
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/NOTES.md' } },
+    );
+    assert.equal(plain, cite);
+    assert.equal(rule({ src: 'pas de citation', pos: 0 }, false), false);
+  });
+});
+
+describe('isPathInside', () => {
+  it('borne sous AGENT_LAB_HOME', () => {
+    const home = 'C:/agent-lab';
+    assert.equal(logic.isPathInside('C:/agent-lab/scripts/open_source.py', home), true);
+    assert.equal(logic.isPathInside('C:/evil/open_source.py', home), false);
+  });
+});
+
+describe('pickOutputMarkdownDoc', () => {
+  it('choisit le premier output/*.md valide', () => {
+    const picked = logic.pickOutputMarkdownDoc([
+      'C:/affaire/NOTES.md',
+      'C:/affaire/output/note.md',
+    ]);
+    assert.equal(picked, 'C:/affaire/output/note.md');
+  });
+});

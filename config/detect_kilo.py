@@ -47,9 +47,12 @@ from typing import Any
 
 HOME = Path(__file__).resolve().parent.parent
 VERSION = "2.0.1"
+MCP_SERVER = "lab"
+MCP_SERVER_LEGACY = "agent-lab-doc"
 SCHEMA = HOME / "config" / "kilo.schema.json"
 BASE = HOME / "config" / "kilo.base.jsonc"
 AGENTS_DIR = HOME / "agents"
+PLUGINS_DIR = HOME / "config" / "kilo-plugin"
 
 # Agents natifs Kilo desactives par le harness.
 # Doc : https://kilo.ai/docs/customize/custom-modes
@@ -562,6 +565,14 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def retire_legacy_mcp_server(container: dict[str, Any], servers_key: str) -> bool:
+    """Retire l'ancienne cle MCP apres renommage agent-lab-doc -> lab."""
+    servers = container.get(servers_key)
+    if not isinstance(servers, dict):
+        return False
+    return servers.pop(MCP_SERVER_LEGACY, None) is not None
+
+
 def repair_user_commands(merged: dict[str, Any], patch: dict[str, Any]) -> list[str]:
     """Kilo accepte un raccourci de modele comme commande (`raccourci: {model}`)
     sans `template`. Le schema officiel l'exige : sans reparation, --apply
@@ -609,6 +620,8 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
 
     merged = deep_merge(existing or {}, config)
     repaired = repair_user_commands(merged, config)
+    if retire_legacy_mcp_server(merged, "mcp"):
+        print(f"serveur MCP retire : {MCP_SERVER_LEGACY} (remplace par {MCP_SERVER})")
     # Le patch a deja ete valide en amont. Ici on refuse seulement une vraie
     # casse de forme dans l'union, pas les cles que Kilo a ajoutees depuis
     # le schema fige du depot.
@@ -638,7 +651,26 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         print("cles Kilo plus recentes conservees (hors schema fige) :")
         for item in newer[:12]:
             print(f"  - {item}")
+    for path in install_plugins(root):
+        print(f"plugin : {path}")
     return 0
+
+
+def install_plugins(root: Path) -> list[Path]:
+    """Copie config/kilo-plugin/*.ts dans <root>/plugin/ si le contenu a change."""
+    if not PLUGINS_DIR.is_dir():
+        return []
+    dest_dir = root / "plugin"
+    written = []
+    for source in sorted(PLUGINS_DIR.glob("*.ts")):
+        dest = dest_dir / source.name
+        data = source.read_bytes()
+        if dest.is_file() and dest.read_bytes() == data:
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        written.append(dest)
+    return written
 
 
 def apply_legacy(root: Path) -> int:
@@ -660,10 +692,12 @@ def apply_legacy(root: Path) -> int:
         print(f"sauvegarde : {saved}")
     if isinstance(existing, dict) and isinstance(existing.get("mcpServers"), dict):
         existing["mcpServers"].update(fragment["mcpServers"])
+        retire_legacy_mcp_server(existing, "mcpServers")
         payload = existing
-        print("serveur agent-lab-doc fusionne dans la config MCP existante")
+        print(f"serveur {MCP_SERVER} fusionne dans la config MCP existante")
     else:
         payload = fragment
+        retire_legacy_mcp_server(payload, "mcpServers")
     target.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

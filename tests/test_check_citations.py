@@ -197,6 +197,118 @@ def test_missing_mail_extract_is_a_file_error(tmp_path: Path):
     assert codes(report) == ["FICHIER"]
 
 
+SHEET = """<!-- page:1 method:calamine -->
+
+| Voie | R (A/W) |
+|---|---|
+| 1 | 0,400 |
+| 2 | 0,450 |
+"""
+
+
+def test_derived_mean_is_a_calcul_warning(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "measures.xlsx.md", SHEET)
+    (case / "analysis" / "moyenne_responsivite.py").write_text(
+        "print('moyenne')\n", encoding="utf-8"
+    )
+    (case / "output" / "note.md").write_text(
+        "| 0,400 | 0,450 | [../extracts/measures.xlsx.md#page:1] |\n"
+        "Moyenne 0,425 A/W [../analysis/moyenne_responsivite.py#calcul].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["OK", "OK", "CALCUL"]
+    assert report["binding"]["lies"] == 2
+    assert report["binding"]["checked"] == 2
+
+
+def test_derived_mean_cited_on_the_sheet_is_absent(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "measures.xlsx.md", SHEET)
+    (case / "output" / "note.md").write_text(
+        "Moyenne 0,425 A/W [../extracts/measures.xlsx.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report) == ["ABSENT"]
+
+
+def test_derived_mean_without_citation_fails(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Moyenne 0,425 A/W.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report) == ["SANS_CITATION"]
+
+
+def test_missing_analysis_script_is_a_file_error(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "measures.xlsx.md", SHEET)
+    (case / "output" / "note.md").write_text(
+        "Moyenne 0,425 A/W [../analysis/moyenne_responsivite.py#calcul].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report) == ["FICHIER"]
+    assert any(
+        "script d'analyse" in f.get("message", "")
+        for f in report["findings"]
+    )
+
+
+def test_analysis_path_escape_is_a_file_error(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "analysis" / "moyenne_responsivite.py").write_text(
+        "print('moyenne')\n", encoding="utf-8"
+    )
+    (case / "output" / "note.md").write_text(
+        "0,425 A/W [../analysis/../secrets.py#calcul].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report) == ["FICHIER"]
+
+
+def test_table_ecss_identifiers_are_not_measurements(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "| ECSS-M-ST-10 | ECSS-E-ST-10-06 | Table F-1 |\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert report["findings"] == []
+
+
+def test_table_isolated_integer_still_needs_citation(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text("| 10 |\n", encoding="utf-8")
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["SANS_CITATION"]
+    assert report["findings"][0]["value"] == "10"
+
+
+def test_citation_without_number_is_sans_valeur_only(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "spec.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Contexte [extracts/spec.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["SANS_VALEUR"]
+
+
 def test_refuses_a_draft_outside_output(tmp_path: Path):
     case = make_case(tmp_path)
     (case / "extracts" / "note.md").write_text("0,612\n", encoding="utf-8")
@@ -325,3 +437,69 @@ def test_mcp_returns_the_machine_verdict(tmp_path: Path):
     text = module.doc_check_citations(file="output/note.md", case_dir=str(case))
     assert "[ABSENT]" in text
     assert "A REPRENDRE" in text
+
+
+CNES_REL = (
+    "projet/1.Référence/020. DD/"
+    "XIFU-DD-40000-00820-CNES Is2 XIFU DJD Vol6 Command Control.pdf.md"
+)
+CNES_CITE = f"[../extracts/{CNES_REL}#page:65]"
+
+
+def test_cnes_path_with_spaces_in_brackets_ok(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        CNES_REL,
+        "<!-- page:65 method:native -->\n\nDebit SPW 5 V.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        f"Tension 5 V {CNES_CITE}.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert "SANS_CITATION" not in codes(report)
+    assert "ABSENT" not in codes(report, "violation")
+
+
+def test_cnes_path_without_brackets_is_sans_citation(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        CNES_REL,
+        "<!-- page:65 method:native -->\n\nTension 5 V.\n",
+    )
+    naked = f"../extracts/{CNES_REL}#page:65"
+    (case / "output" / "note.md").write_text(
+        f"Tension 5 V {naked}.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert "SANS_CITATION" in codes(report, "violation")
+
+
+def test_two_spaced_citations_on_one_line(tmp_path: Path):
+    case = make_case(tmp_path)
+    rel_a = CNES_REL
+    rel_b = "projet/1.Référence/020. DD/XIFU DJD Vol6 Command Control.pdf.md"
+    write_extract(
+        case,
+        rel_a,
+        "<!-- page:65 method:native -->\n\nTension 5 V.\n",
+    )
+    write_extract(
+        case,
+        rel_b,
+        "<!-- page:66 method:native -->\n\nCourant 0,44 nA.\n",
+    )
+    cite_a = f"[../extracts/{rel_a}#page:65]"
+    cite_b = f"[../extracts/{rel_b}#page:66]"
+    (case / "output" / "note.md").write_text(
+        f"Tension 5 V {cite_a}, courant 0,44 nA {cite_b}.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report).count("OK") == 2

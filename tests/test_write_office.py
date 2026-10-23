@@ -545,6 +545,144 @@ def test_pdf_citation_adds_gotor_link(tmp_path: Path):
     assert gotor[0]["page"] == 0
 
 
+def _touch_pdf(path: Path) -> None:
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "page", fontsize=12)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(path)
+    doc.close()
+
+
+def test_pdf_citation_links_survive_wrap_underscore_and_parens(tmp_path: Path):
+    import pymupdf
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    long_name = "W" * 90 + ".pdf"
+    names = {
+        "ECSS_A.pdf": 4,
+        "ECSS_B.pdf": 5,
+        "ECSS-E-ST-10C-Rev.1(15February2017).pdf": 7,
+        long_name: 9,
+    }
+    for filename in names:
+        _touch_pdf(tmp_path / "sources" / filename)
+    prefix = "Phrase d'introduction assez longue pour couper la citation. " * 4
+    md = tmp_path / "output" / "note.md"
+    md.write_text(
+        "# Note\n\n"
+        "Paire [../extracts/ECSS_A.pdf.md#page:4][../extracts/ECSS_B.pdf.md#page:5].\n\n"
+        "Parentheses [../extracts/ECSS-E-ST-10C-Rev.1(15February2017).pdf.md#page:7].\n\n"
+        f"{prefix}[../extracts/{long_name}.md#page:9].\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "output" / "note.pdf"
+    result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = pymupdf.open(str(out))
+    try:
+        text = "\n".join(page.get_text() for page in document)
+        links = [link for page in document for link in page.get_links()]
+    finally:
+        document.close()
+    assert "ECSS_A" in text and "ECSS_B" in text
+    gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
+    found = {(link["file"].replace("\\", "/"), link["page"]) for link in gotor}
+    assert ("../sources/ECSS_A.pdf", 3) in found
+    assert ("../sources/ECSS_B.pdf", 4) in found
+    assert ("../sources/ECSS-E-ST-10C-Rev.1(15February2017).pdf", 6) in found
+    assert (f"../sources/{long_name}", 8) in found
+    wrapped = [
+        link["from"].y0
+        for link in gotor
+        if long_name in link["file"].replace("\\", "/")
+    ]
+    assert len({round(y, 0) for y in wrapped}) >= 2
+
+
+def test_pdf_citation_link_with_spaces_in_path(tmp_path: Path):
+    import pymupdf
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    pdf_name = (
+        "projet/1.Référence/020. DD/"
+        "XIFU-DD-40000-00820-CNES Is2 XIFU DJD Vol6 Command Control.pdf"
+    )
+    pdf_path = tmp_path / "sources" / pdf_name
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    _touch_pdf(pdf_path)
+    extract_rel = pdf_name + ".md"
+    (tmp_path / "extracts" / extract_rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "extracts" / extract_rel).write_text(
+        "<!-- page:65 method:native -->\n",
+        encoding="utf-8",
+    )
+    cite = (
+        f"[../extracts/{extract_rel}#page:65]"
+    )
+    md = tmp_path / "output" / "note.md"
+    md.write_text(f"Tension 5 V {cite}.\n", encoding="utf-8")
+    out = tmp_path / "output" / "note.pdf"
+    result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = pymupdf.open(str(out))
+    try:
+        links = [link for page in document for link in page.get_links()]
+    finally:
+        document.close()
+    gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
+    assert gotor
+    target = gotor[0]["file"].replace("\\", "/")
+    assert "Command%20Control.pdf" in target or "Command Control.pdf" in target
+    assert gotor[0]["page"] == 64
+
+
+def test_calcul_cite_keeps_underscore_without_link(tmp_path: Path):
+    import pymupdf
+    from docx import Document
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "analysis" / "moyenne_responsivite.py").write_text(
+        "print('moyenne')\n", encoding="utf-8"
+    )
+    md = tmp_path / "output" / "note.md"
+    md.write_text(
+        "Note_fit moyenne 0,425 A/W [../analysis/moyenne_responsivite.py#calcul].\n",
+        encoding="utf-8",
+    )
+    out_pdf = tmp_path / "output" / "note.pdf"
+    result = write("pdf", ["--in", str(md), "--out", str(out_pdf)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = pymupdf.open(str(out_pdf))
+    try:
+        text = "\n".join(page.get_text() for page in document)
+        links = [link for page in document for link in page.get_links()]
+    finally:
+        document.close()
+    assert "moyenne_responsivite.py#calcul" in text
+    gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
+    assert not any(".py" in (link.get("file") or "") for link in gotor)
+
+    out_docx = tmp_path / "output" / "note.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out_docx)], tmp_path)
+    assert result.returncode == 0
+    docx = Document(str(out_docx))
+    joined = "\n".join(p.text for p in docx.paragraphs)
+    assert "moyenne_responsivite.py#calcul" in joined
+    rels = docx.part.rels
+    targets = [
+        rels[r_id].target_ref
+        for r_id in rels
+        if rels[r_id].reltype.endswith("/hyperlink")
+    ]
+    assert not any(".py" in t for t in targets)
+
+
 def test_docx_citation_hyperlink_without_fragment(tmp_path: Path):
     from docx import Document
 

@@ -34,8 +34,15 @@ permission:
 Tu rédiges des livrables. Un tool fabrique le fichier binaire, jamais toi.
 
 Procédure : rédige le contenu en Markdown dans `output/` (jamais `extracts/`).
+Un `output/*.md` qui existe déjà se modifie avec edit ; write sur ce fichier
+est refusé. Pour le binaire, passe alors `markdown_path=output/<nom>.md`.
 Chaque nombre imprimé est suivi de `[extracts/….md#page:N]` (depuis `output/`,
-`../extracts/….md#page:N`). Appelle `doc_check_citations(file=output/<nom>.md)`.
+`../extracts/….md#page:N`). Copie le jeton entre crochets tel que `carte_fts` le
+rend ; un espace dans le nom de fichier reste dans le crochet, jamais de chemin
+nu ni de `%20`. Une valeur calculée se cite `[../analysis/<script>.py#calcul]`.
+Appelle `doc_check_citations(file=output/<nom>.md)`.
+`SANS_VALEUR` est un avertissement informatif : tu le montres, ce n'est pas
+`A REPRENDRE` et il n'arrête pas le binaire.
 Si le verdict machine est `A REPRENDRE`, tu t'arrêtes et tu montres le rapport.
 Sinon tu montres le Markdown, tu attends la validation, puis tu appelles
 `doc_write_docx`, `doc_write_xlsx` ou `doc_write_pdf`. Le Markdown reste la
@@ -43,7 +50,7 @@ source de vérité ; le binaire n'est qu'un rendu qu'on peut regénérer. Tu ne
 crées aucun répertoire : `case_init` l'a fait. `LIVRABLE RECEVABLE` se demande
 à `/qa` : le script ne signe pas à la place de l'utilisateur.
 
-Règles de contenu : français, unités SI, aucune valeur sans source ni page.
+Règles de contenu : français, unités SI, aucune mesure sans source ni page. Une valeur calculée cite le script analysis/*.py#calcul.
 Une page `extracts/wiki/` se cite avec son URL comme **contexte / procédure**,
 jamais comme une mesure, sauf spec interne adoptée dans `NOTES.md`.
 Toute valeur issue d'une page `method:vlm` ou `method:ocr`, ou listée en

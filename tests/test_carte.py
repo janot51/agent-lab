@@ -382,7 +382,7 @@ def test_fts_finds_exact_identifier(tmp_path: Path, monkeypatch):
     hit = carte(case, "fts", "--query", '"REQ-XIFU-123"')
     assert hit.returncode == 0, hit.stderr
     assert "REQ-XIFU-123" in hit.stdout
-    assert "page:3" in hit.stdout
+    assert "[extracts/spec.pdf.md#page:3]" in hit.stdout
     assert "REQ-XIFU-123" in hit.stdout.split("method:", 1)[-1]
 
 

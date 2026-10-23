@@ -57,7 +57,20 @@ def test_acrobat_argument_list_exact(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
     code, _ = osrc.open_citation(case, "[extracts/spec.pdf.md#page:2]", popen=popen)
     assert code == 0
-    assert launched == [[str(fake_acrobat), "/A", "page=2", str(pdf.resolve())]]
+    assert launched == [[str(fake_acrobat), "/n", "/A", "page=2", str(pdf.resolve())]]
+
+
+def test_parse_cite_path_with_spaces():
+    cite = (
+        "[../extracts/projet/1.Référence/020. DD/"
+        "XIFU-DD-40000-00820-CNES Is2 XIFU DJD Vol6 Command Control.pdf.md#page:65]"
+    )
+    path, page = osrc.parse_cite(cite)
+    assert page == 65
+    assert path == (
+        "extracts/projet/1.Référence/020. DD/"
+        "XIFU-DD-40000-00820-CNES Is2 XIFU DJD Vol6 Command Control.pdf.md"
+    )
 
 
 def test_refuse_traversal(tmp_path: Path):

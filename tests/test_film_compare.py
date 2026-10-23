@@ -48,7 +48,7 @@ def _doc_extract(turn: int = 2, tc: str = "e1") -> dict:
         "turn": turn,
         "tool_call_id": tc,
         "mode": "chef",
-        "detail": {"tool": "mcp/agent-lab-doc/doc_extract"},
+        "detail": {"tool": "mcp/lab/doc_extract"},
     }
 
 

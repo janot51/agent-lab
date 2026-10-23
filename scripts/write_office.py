@@ -1058,10 +1058,10 @@ def _load_citation_helpers():
     scripts = Path(__file__).resolve().parent
     if str(scripts) not in sys.path:
         sys.path.insert(0, str(scripts))
-    from check_citations import CITE_RE, SOURCE_CITE_RE  # noqa: WPS433
+    from check_citations import _CITE_MATCHERS  # noqa: WPS433
     from open_source import resolve_pdf  # noqa: WPS433
 
-    return CITE_RE, SOURCE_CITE_RE, resolve_pdf
+    return _CITE_MATCHERS, resolve_pdf
 
 
 def _relative_link(from_file: Path, target: Path) -> str:
@@ -1094,10 +1094,10 @@ def _add_styled_runs(
     out_path: Path | None = None,
 ) -> None:
     if links and case is not None and out_path is not None:
-        CITE_RE, SOURCE_CITE_RE, resolve_pdf = _load_citation_helpers()
+        cite_matchers, resolve_pdf = _load_citation_helpers()
         cursor = 0
         matches = sorted(
-            [*CITE_RE.finditer(text), *SOURCE_CITE_RE.finditer(text)],
+            [match for pattern in cite_matchers for match in pattern.finditer(text)],
             key=lambda m: m.start(),
         )
         for match in matches:
@@ -1113,19 +1113,22 @@ def _add_styled_runs(
                         run.italic = True
                     elif style == "code":
                         run.font.name = "Consolas"
-            cite_path = match.group("path").replace("\\", "/")
-            if cite_path.startswith("../"):
-                cite_path = cite_path[3:]
-            page = int(match.group("page"))
-            pdf, err = resolve_pdf(case, cite_path, page)
             label = match.group(0)
-            if pdf is not None and pdf.suffix.lower() == ".pdf":
-                href = _relative_link(out_path, pdf)
-                _paragraph_hyperlink(paragraph, href, label)
-            else:
+            if match.group(0).lower().endswith("#calcul"):
                 paragraph.add_run(label)
-                if err:
-                    log.warning("lien docx ignore : %s", err)
+            else:
+                cite_path = match.group("path").replace("\\", "/")
+                if cite_path.startswith("../"):
+                    cite_path = cite_path[3:]
+                page = int(match.group("page"))
+                pdf, err = resolve_pdf(case, cite_path, page)
+                if pdf is not None and pdf.suffix.lower() == ".pdf":
+                    href = _relative_link(out_path, pdf)
+                    _paragraph_hyperlink(paragraph, href, label)
+                else:
+                    paragraph.add_run(label)
+                    if err:
+                        log.warning("lien docx ignore : %s", err)
             cursor = match.end()
         tail = text[cursor:]
         if tail:
@@ -1191,42 +1194,63 @@ def style_or_none(document, *names: str):
     return None
 
 
-def apply_pdf_citation_links(out: Path, case: Path, markdown: str) -> None:
-    try:
-        import pymupdf
-    except ImportError:
-        return
-    CITE_RE, SOURCE_CITE_RE, resolve_pdf = _load_citation_helpers()
-    needles: list[tuple[str, Path, int]] = []
-    for match in CITE_RE.finditer(markdown):
-        rel = match.group("path").replace("\\", "/")
-        if rel.startswith("../"):
-            rel = rel[3:]
-        page = int(match.group("page"))
-        pdf, err = resolve_pdf(case, rel, page)
-        if pdf is None:
-            log.warning("lien PDF ignore (%s) : %s", match.group(0), err)
+def _pdf_literal(text: str) -> str:
+    """Contenu d'une chaine PDF `(...)`. Les parentheses d'un nom de fichier
+    coupent sinon le lien, et les liens suivants du fichier deviennent faux."""
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _merge_line_rects(rects: list) -> list:
+    import pymupdf
+
+    ordered = sorted(rects, key=lambda rect: (round(rect.y0, 1), rect.x0))
+    merged = []
+    for rect in ordered:
+        if (
+            merged
+            and abs(merged[-1].y0 - rect.y0) < 1.5
+            and rect.x0 <= merged[-1].x1 + 2
+        ):
+            prev = merged[-1]
+            merged[-1] = pymupdf.Rect(
+                min(prev.x0, rect.x0),
+                min(prev.y0, rect.y0),
+                max(prev.x1, rect.x1),
+                max(prev.y1, rect.y1),
+            )
+        else:
+            merged.append(pymupdf.Rect(rect))
+    return merged
+
+
+def _stamp_citation_links(document, hits: list[tuple[int, str, object]], targets: list[tuple[str, int]]) -> None:
+    import pymupdf
+
+    grouped: dict[tuple[int, int], list] = {}
+    for page_index, href, rect in hits:
+        try:
+            index = int(str(href).split(":", 1)[1])
+        except (IndexError, ValueError):
             continue
-        for needle in (f"[{match.group(0)}]", match.group(0)):
-            needles.append((needle, pdf, page))
-    if not needles:
-        return
-    document = pymupdf.open(str(out))
-    try:
-        for page_index in range(document.page_count):
-            page = document[page_index]
-            for needle, pdf, page_num in needles:
-                for rect in page.search_for(needle):
-                    link = {
-                        "kind": pymupdf.LINK_GOTOR,
-                        "from": rect,
-                        "file": _relative_link(out, pdf),
-                        "page": page_num - 1,
-                    }
-                    page.insert_link(link)
-        document.saveIncr()
-    finally:
-        document.close()
+        if not 0 <= index < len(targets):
+            continue
+        grouped.setdefault((page_index, index), []).append(rect)
+    for (page_index, index), rects in grouped.items():
+        if page_index < 0 or page_index >= document.page_count:
+            continue
+        file_rel, page_num = targets[index]
+        page = document[page_index]
+        for rect in _merge_line_rects(rects):
+            page.insert_link(
+                {
+                    "kind": pymupdf.LINK_GOTOR,
+                    "from": rect,
+                    "file": _pdf_literal(file_rel),
+                    "page": page_num,
+                    "to": pymupdf.Point(0, 0),
+                    "zoom": 0,
+                }
+            )
 
 
 def write_docx(
@@ -1413,6 +1437,7 @@ class StoryImg:
 
 DEFAULT_CSS = """
 body { font-family: sans-serif; font-size: 10pt; line-height: 1.35; }
+a { color: #0645ad; text-decoration: underline; }
 h1 { font-size: 18pt; margin: 0 0 8pt 0; }
 h2 { font-size: 14pt; margin: 12pt 0 4pt 0; }
 h3 { font-size: 11.5pt; margin: 10pt 0 3pt 0; }
@@ -1463,11 +1488,73 @@ def _styled_html(text: str) -> str:
     return "".join(out)
 
 
-def inline_html(text: str, math_hrefs: dict[int, StoryImg] | None = None) -> str:
+def _citation_spans(text: str) -> list[tuple[int, int, re.Match[str], str]]:
+    """Citations hors du parseur gras/italique.
+
+    Un `_` de nom de fichier (`ECSS_Rev`) est sinon lu comme de l'italique
+    des qu'une deuxieme citation en contient un dans le meme paragraphe.
+    Les crochets colles a la citation font partie de la zone cliquable.
+    """
+    cite_matchers, _resolve = _load_citation_helpers()
+    matches = sorted(
+        [match for pattern in cite_matchers for match in pattern.finditer(text)],
+        key=lambda match: match.start(),
+    )
+    spans: list[tuple[int, int, re.Match[str], str]] = []
+    cursor = 0
+    for match in matches:
+        if match.start() < cursor:
+            continue
+        start, end = match.start(), match.end()
+        if start > cursor and text[start - 1] == "[":
+            start -= 1
+        if end < len(text) and text[end] == "]":
+            end += 1
+        kind = "calcul" if match.group(0).lower().endswith("#calcul") else "page"
+        spans.append((start, end, match, kind))
+        cursor = end
+    return spans
+
+
+def _html_with_cites(text: str, cite_href) -> str:
+    spans = _citation_spans(text)
+    if not spans:
+        return _styled_html(text)
+    out: list[str] = []
+    cursor = 0
+    for start, end, match, kind in spans:
+        if start > cursor:
+            out.append(_styled_html(text[cursor:start]))
+        visible = text[start:end]
+        escaped = _html.escape(visible)
+        if kind == "calcul":
+            out.append(escaped)
+        else:
+            rel = match.group("path").replace("\\", "/")
+            if rel.startswith("../"):
+                rel = rel[3:]
+            href = None
+            if cite_href is not None:
+                href = cite_href(rel, int(match.group("page")))
+            if href:
+                out.append(f'<a href="{_html.escape(href, quote=True)}">{escaped}</a>')
+            else:
+                out.append(escaped)
+        cursor = end
+    if cursor < len(text):
+        out.append(_styled_html(text[cursor:]))
+    return "".join(out)
+
+
+def inline_html(
+    text: str,
+    math_hrefs: dict[int, StoryImg] | None = None,
+    cite_href=None,
+) -> str:
     hrefs = math_hrefs or {}
     parts = MATH_INLINE_RE.split(text)
     if len(parts) == 1:
-        return _styled_html(text)
+        return _html_with_cites(text, cite_href)
     out: list[str] = []
     for index, part in enumerate(parts):
         if index % 2 == 1:
@@ -1477,7 +1564,7 @@ def inline_html(text: str, math_hrefs: dict[int, StoryImg] | None = None) -> str
             else:
                 out.append("[formule]")
         elif part:
-            out.append(_styled_html(part))
+            out.append(_html_with_cites(part, cite_href))
     return "".join(out)
 
 
@@ -1486,6 +1573,7 @@ def blocks_to_html(
     title: str,
     image_hrefs: dict[int, StoryImg] | None = None,
     math_hrefs: dict[int, StoryImg] | None = None,
+    cite_href=None,
 ) -> str:
     parts: list[str] = []
     hrefs = image_hrefs or {}
@@ -1495,13 +1583,13 @@ def blocks_to_html(
     for index, block in enumerate(blocks):
         if block.kind == "heading":
             tag = f"h{min(block.level, 6)}"
-            parts.append(f"<{tag}>{inline_html(block.text, maths)}</{tag}>")
+            parts.append(f"<{tag}>{inline_html(block.text, maths, cite_href)}</{tag}>")
         elif block.kind == "para":
-            parts.append(f"<p>{inline_html(block.text, maths)}</p>")
+            parts.append(f"<p>{inline_html(block.text, maths, cite_href)}</p>")
         elif block.kind in ("list", "olist"):
             tag = "ul" if block.kind == "list" else "ol"
             items = "".join(
-                f"<li>{inline_html(i, maths)}</li>" for i in block.items or []
+                f"<li>{inline_html(i, maths, cite_href)}</li>" for i in block.items or []
             )
             parts.append(f"<{tag}>{items}</{tag}>")
         elif block.kind == "table" and block.rows:
@@ -1511,7 +1599,7 @@ def blocks_to_html(
             def cells(row: list[str], tag: str) -> str:
                 padded = list(row) + [""] * (width - len(row))
                 return "".join(
-                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths)}</{tag}>"
+                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths, cite_href)}</{tag}>"
                     for c in padded
                 )
 
@@ -1521,7 +1609,9 @@ def blocks_to_html(
         elif block.kind == "code":
             parts.append(f"<pre>{_html.escape(block.text)}</pre>")
         elif block.kind == "quote":
-            parts.append(f"<blockquote>{inline_html(block.text, maths)}</blockquote>")
+            parts.append(
+                f"<blockquote>{inline_html(block.text, maths, cite_href)}</blockquote>"
+            )
         elif block.kind == "anchor":
             parts.append(f"<p class='anchor'>{_html.escape(block.text)}</p>")
         elif block.kind == "image":
@@ -1603,25 +1693,64 @@ def write_pdf(
         archive.add(data, name)
         hrefs[index] = StoryImg(name)
 
-    html = blocks_to_html(blocks, title, hrefs, math_hrefs)
+    # Le lien est pose sur les rectangles reels du texte, y compris quand la
+    # citation passe a la ligne. Chercher la chaine entiere dans le PDF rate
+    # ce cas, et un `_` de nom de fichier avale par l'italique aussi.
+    link_cites = links and bool(markdown_source)
+    targets: list[tuple[str, int]] = []
+
+    def cite_href(rel: str, page_num: int) -> str | None:
+        _cite_matchers, resolve_pdf = _load_citation_helpers()
+        pdf, err = resolve_pdf(cwd, rel, page_num)
+        if pdf is None or pdf.suffix.lower() != ".pdf":
+            if err:
+                log.warning("lien PDF ignore (%s page %s) : %s", rel, page_num, err)
+            return None
+        targets.append((_relative_link(out, pdf), page_num - 1))
+        return f"labcite:{len(targets) - 1}"
+
+    html = blocks_to_html(
+        blocks,
+        title,
+        hrefs,
+        math_hrefs,
+        cite_href=cite_href if link_cites else None,
+    )
     story_kw: dict[str, Any] = {"html": html, "user_css": css or DEFAULT_CSS}
     if embedded:
         story_kw["archive"] = archive
     story = pymupdf.Story(**story_kw)
-    page = pymupdf.paper_rect("a4")
-    frame = page + (56, 56, -56, -56)
+    paper = pymupdf.paper_rect("a4")
+    frame = paper + (56, 56, -56, -56)
     out.parent.mkdir(parents=True, exist_ok=True)
     writer = pymupdf.DocumentWriter(str(out))
+    hits: list[tuple[int, str, object]] = []
+    placed = {"page": 0}
+
+    def record(pos):
+        href = pos.href or ""
+        if not href.startswith("labcite:"):
+            return
+        rect = pymupdf.Rect(pos.rect)
+        if rect.width < 0.8 or rect.height < 0.8:
+            return
+        hits.append((placed["page"], href, rect))
+
     more, guard = 1, 0
     while more:
         guard += 1
         if guard > 2000:
             raise InvalidInput("pagination non convergente (contenu trop large ?)")
-        device = writer.begin_page(page)
+        device = writer.begin_page(paper)
         more, _ = story.place(frame)
+        story.element_positions(record)
         story.draw(device)
         writer.end_page()
+        placed["page"] += 1
     writer.close()
+
+    if targets and not hits:
+        log.warning("citations non ancrees dans le PDF (%d)", len(targets))
 
     document = pymupdf.open(str(out))
     try:
@@ -1629,12 +1758,11 @@ def write_pdf(
         if title:
             meta["title"] = title
         document.set_metadata(meta)
+        if hits:
+            _stamp_citation_links(document, hits, targets)
         document.saveIncr()
     finally:
         document.close()
-
-    if links and markdown_source:
-        apply_pdf_citation_links(out, cwd or Path.cwd(), markdown_source)
 
 
 # --------------------------------------------------------------------------- #

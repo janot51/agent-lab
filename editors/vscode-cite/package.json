@@ -1,0 +1,107 @@
+{
+  "name": "cite",
+  "displayName": "agent-lab citations PDF",
+  "description": "Clic sur les citations [../extracts/….pdf.md#page:N] dans l'aperçu Markdown des brouillons output/, carte mentale d'une note output/, et surlignage de ce que l'agent a changé depuis la dernière validation",
+  "version": "0.5.1",
+  "publisher": "agent-lab",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onUri",
+    "onCommand:agentlab.noteMap",
+    "onCommand:agentlab.acceptChanges",
+    "onCommand:agentlab.rejectChanges",
+    "onCommand:agentlab.restoreVersion"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "markdown.markdownItPlugins": true,
+    "markdown.previewStyles": [
+      "./cite.css"
+    ],
+    "commands": [
+      {
+        "command": "agentlab.noteMap",
+        "title": "agent-lab : carte de la note",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "agentlab.acceptChanges",
+        "title": "agent-lab : valider les changements",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "agentlab.rejectChanges",
+        "title": "agent-lab : refuser les changements (revenir à la version validée)",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "agentlab.restoreVersion",
+        "title": "agent-lab : restaurer une version",
+        "icon": "$(history)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "agentlab.noteMap",
+          "when": "resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/",
+          "group": "navigation"
+        },
+        {
+          "command": "agentlab.acceptChanges",
+          "when": "resourceFilename == NOTES.md || resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/",
+          "group": "navigation"
+        },
+        {
+          "command": "agentlab.rejectChanges",
+          "when": "resourceFilename == NOTES.md || resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/",
+          "group": "navigation"
+        },
+        {
+          "command": "agentlab.restoreVersion",
+          "when": "resourceFilename == NOTES.md || resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "agentlab.noteMap",
+          "when": "resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/"
+        },
+        {
+          "command": "agentlab.acceptChanges",
+          "when": "resourceFilename == NOTES.md || resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/"
+        },
+        {
+          "command": "agentlab.rejectChanges",
+          "when": "resourceFilename == NOTES.md || resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/"
+        },
+        {
+          "command": "agentlab.restoreVersion",
+          "when": "resourceFilename == NOTES.md || resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "agentlab.noteMap",
+          "when": "resourceExtname == .md && resourcePath =~ /[\\\\/]output[\\\\/]/"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "agent-lab",
+      "properties": {
+        "agentlab.home": {
+          "type": "string",
+          "default": "",
+          "description": "Racine du dépôt agent-lab (défaut : variable AGENT_LAB_HOME)."
+        }
+      }
+    }
+  }
+}

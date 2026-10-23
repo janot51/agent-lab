@@ -1262,6 +1262,26 @@ def _stop_proc(proc: subprocess.Popen[str], *, kill: bool) -> None:
         drain.join(timeout=2)
 
 
+def install_subprocess_text_replace() -> None:
+    """PyMuPDF sonde Tesseract avec subprocess.run(text=True).
+
+    where.exe et tesseract répondent dans la page de codes de la console
+    (cp850), pas en UTF-8. Sans errors=replace, le fil de lecture lève
+    UnicodeDecodeError alors que l'extraction, elle, continue.
+    """
+    current = subprocess.run
+    if getattr(current, "_agentlab_text_replace", False):
+        return
+
+    def run(*args, **kwargs):
+        if (kwargs.get("text") or kwargs.get("universal_newlines")) and "errors" not in kwargs:
+            kwargs["errors"] = "replace"
+        return current(*args, **kwargs)
+
+    run._agentlab_text_replace = True  # type: ignore[attr-defined]
+    subprocess.run = run  # type: ignore[assignment]
+
+
 def _spawn(cmd: list[str]) -> subprocess.Popen[str]:
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
@@ -1294,14 +1314,73 @@ def _spawn(cmd: list[str]) -> subprocess.Popen[str]:
 def _await_ready(proc: subprocess.Popen[str]) -> bool:
     if proc.stdout is None:
         return False
-    line = _readline(proc.stdout, WORKER_READY_TIMEOUT_S)
-    if not line or not line.strip():
-        return False
-    try:
-        payload = json.loads(line)
-    except json.JSONDecodeError:
+    payload, cause, _noise = _read_worker_message(proc.stdout, WORKER_READY_TIMEOUT_S)
+    if cause or payload is None:
         return False
     return payload.get("ready") is True
+
+
+def _log_worker_noise(line: str) -> None:
+    """MuPDF écrit « error » pour un calque sans config par défaut. Ce n'est pas un échec."""
+    if "no default layer config" in line.casefold():
+        log.debug("%s", line)
+        return
+    log.warning("%s", line)
+
+
+def _read_worker_message(
+    stdout: Any, budget: float | None
+) -> tuple[dict[str, Any] | None, str, list[str]]:
+    """Lit le canal JSON en laissant passer le bruit MuPDF.
+
+    Le plafond couvre toute l'attente de la reponse, pas chaque ligne.
+    Retour (objet, cause, bruit). cause vaut \"\" quand l'objet est la,
+    \"budget\" quand le delai est depasse, \"eof\" quand le flux se ferme.
+    """
+    started = time.monotonic()
+    noise: list[str] = []
+    while True:
+        if budget is None:
+            remaining: float | None = None
+        else:
+            remaining = budget - (time.monotonic() - started)
+            if remaining <= 0:
+                return None, "budget", noise
+        line = _readline(stdout, remaining)
+        if line is None:
+            return None, "budget", noise
+        if line == "":
+            return None, "eof", noise
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError:
+            _log_worker_noise(stripped)
+            noise.append(stripped)
+            continue
+        if not isinstance(payload, dict):
+            _log_worker_noise(stripped)
+            noise.append(stripped)
+            continue
+        return payload, "", noise
+
+
+def _remember_noise(entry: dict[str, Any], noise: list[str]) -> None:
+    if not noise:
+        return
+    warnings = entry.get("warnings")
+    if isinstance(warnings, list):
+        for line in noise:
+            if line not in warnings:
+                warnings.append(line)
+        return
+    note = entry.get("note")
+    if isinstance(note, str):
+        extra = " ; ".join(line for line in noise if line not in note)
+        if extra:
+            entry["note"] = f"{note} ; {extra}"
 
 
 def _script_cmd(*args: str) -> list[str]:
@@ -1395,14 +1474,20 @@ def supervise_files(
                 job["out_rel"] = out_rel
             proc.stdin.write(json.dumps(job, ensure_ascii=False) + "\n")
             proc.stdin.flush()
-            line = _readline(proc.stdout, budget)
-            if line is None or not line.strip():
-                if line is None:
+            payload, cause, noise = _read_worker_message(proc.stdout, budget)
+            if payload is None:
+                if cause == "budget":
                     log.warning("budget depasse : %s", rel)
+                    entry = on_timeout(path, rel, budget)
+                elif noise:
+                    log.warning("reponse illisible : %s", rel)
+                    entry = on_timeout(path, rel, None)
                 else:
                     log.warning("worker arrete pendant %s", rel)
+                    entry = on_timeout(path, rel, None)
+                _remember_noise(entry, noise)
                 _stop_proc(proc, kill=True)
-                entries.append(on_timeout(path, rel, budget))
+                entries.append(entry)
                 pending.pop(0)
                 if not pending:
                     proc = None
@@ -1411,20 +1496,8 @@ def supervise_files(
                 if fatal:
                     return entries, 1, fatal
                 continue
-            try:
-                payload = json.loads(line)
-            except json.JSONDecodeError:
-                log.warning("reponse illisible : %s", rel)
-                _stop_proc(proc, kill=True)
-                entries.append(on_timeout(path, rel, budget))
-                pending.pop(0)
-                if not pending:
-                    proc = None
-                    break
-                fatal = start()
-                if fatal:
-                    return entries, 1, fatal
-                continue
+            if noise:
+                _remember_noise(payload, noise)
             if payload.get("status") == "missing_dependency":
                 return entries, 4, str(payload.get("error") or "dependance manquante")
             entries.append(payload)
@@ -1446,6 +1519,7 @@ def _read_job() -> dict[str, Any] | None:
 
 
 def run_inventory_worker() -> int:
+    install_subprocess_text_replace()
     _emit_line({"ready": True})
     while True:
         try:
@@ -1468,6 +1542,7 @@ def run_inventory_worker() -> int:
 
 
 def run_extract_worker(opts: argparse.Namespace) -> int:
+    install_subprocess_text_replace()
     root = Path(opts.root).resolve()
     in_dir = (root / opts.in_dir) if not Path(opts.in_dir).is_absolute() else Path(opts.in_dir)
     out_dir = (root / opts.out_dir) if not Path(opts.out_dir).is_absolute() else Path(opts.out_dir)

@@ -53,7 +53,8 @@ Grille de contrôle, dans cet ordre :
 2. Les unités sont-elles en SI et cohérentes entre sources ? Un facteur 1000
    silencieux est l'erreur la plus fréquente. La conversion s'écrit après la
    citation (`50 mV [extracts/….md#page:2] soit 0,05 V`) : le nombre devant
-   la citation est celui imprimé sur la page.
+   la citation est celui imprimé sur la page ; un blanc dans le chemin n'est
+   valide qu'entre crochets.
 3. Les conditions de mesure sont-elles comparables avant toute comparaison :
    polarisation, température, charge, longueur d'onde ?
 4. Quelles valeurs viennent d'une page `method:vlm` ou `method:ocr`, ou figurent

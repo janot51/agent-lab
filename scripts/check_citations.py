@@ -12,6 +12,8 @@ pas recontrolee ici. Si le meta de l'extrait a des numbers pour cette page,
 le nombre doit aussi egaler un span PDF (0,65 == 0.65). Sans ce champ, ou
 sans entree pour la page, le controle reste textuel. Une citation `extracts/mail/….md#mail` n'a pas de page :
 le nombre colle est un avertissement MAIL, memoire ou piece, jamais une mesure.
+Une citation analysis/<script>.py#calcul ou ../analysis/<script>.py#calcul est un avertissement CALCUL :
+le script doit exister, le nombre n'est pas relu sur une page.
 
 Usage
 -----
@@ -42,18 +44,59 @@ NUM_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
 ANCHOR_RE = re.compile(
     r"<!--\s*page:(?P<page>\d+)\s+method:(?P<method>\w+)(?P<rest>[^>]*)-->"
 )
+# `)` reste autorisé : des noms ECSS portent des parenthèses
+# (`Rev.1(15February2017).pdf.md`). Un blanc dans le chemin n'est admis qu'entre
+# crochets. Le `#page:` ou `#mail` borne la citation.
+_CITE_PATH = r"(?:\.\./|\.\.\\)?extracts[/\\]"
+_CITE_TIGHT = r"[^\s\]>\"']+?\.md"
+_CITE_BRACKET = r"[^\]\r\n]+?\.md"
+CITE_RE_BRACKET = re.compile(
+    rf"(?<=\[)(?P<path>{_CITE_PATH}{_CITE_BRACKET})#page:(?P<page>\d+)(?=\])",
+    re.IGNORECASE,
+)
 CITE_RE = re.compile(
-    r"(?P<path>(?:\.\./|\.\.\\)?extracts[/\\][^\s\]\)>\"']+?\.md)#page:(?P<page>\d+)",
+    rf"(?P<path>{_CITE_PATH}{_CITE_TIGHT})#page:(?P<page>\d+)",
+    re.IGNORECASE,
+)
+MAIL_CITE_RE_BRACKET = re.compile(
+    rf"(?<=\[)(?P<path>{_CITE_PATH}mail[/\\][^\]\r\n]+?\.md)#mail\b(?=\])",
     re.IGNORECASE,
 )
 MAIL_CITE_RE = re.compile(
-    r"(?P<path>(?:\.\./|\.\.\\)?extracts[/\\]mail[/\\][^\s\]\)>\"']+?\.md)#mail\b",
+    rf"(?P<path>{_CITE_PATH}mail[/\\][^\s\]>\"']+?\.md)#mail\b",
+    re.IGNORECASE,
+)
+SOURCE_CITE_RE_BRACKET = re.compile(
+    rf"(?<=\[)(?P<path>(?:\.\./|\.\.\\)?sources[/\\][^\]\r\n]+)#page:(?P<page>\d+)(?=\])",
     re.IGNORECASE,
 )
 SOURCE_CITE_RE = re.compile(
-    r"(?P<path>(?:\.\./|\.\.\\)?sources[/\\][^\s\]\)>\"']+)#page:(?P<page>\d+)",
+    rf"(?P<path>(?:\.\./|\.\.\\)?sources[/\\][^\s\]>\"']+)#page:(?P<page>\d+)",
     re.IGNORECASE,
 )
+ANALYSIS_CITE_RE_BRACKET = re.compile(
+    rf"(?<=\[)(?P<path>(?:\.\./|\.\.\\)?analysis[/\\][^\]\r\n]+?\.py)#calcul\b(?=\])",
+    re.IGNORECASE,
+)
+ANALYSIS_CITE_RE = re.compile(
+    rf"(?P<path>(?:\.\./|\.\.\\)?analysis[/\\][^\s\]>\"']+?\.py)#calcul\b",
+    re.IGNORECASE,
+)
+_CITE_MATCHERS: tuple[re.Pattern[str], ...] = (
+    CITE_RE_BRACKET,
+    CITE_RE,
+    SOURCE_CITE_RE_BRACKET,
+    SOURCE_CITE_RE,
+    MAIL_CITE_RE_BRACKET,
+    MAIL_CITE_RE,
+    ANALYSIS_CITE_RE_BRACKET,
+    ANALYSIS_CITE_RE,
+)
+
+
+def format_cite(rel: str, page: int) -> str:
+    path = rel.replace("\\", "/").lstrip("./")
+    return f"[{path}#page:{page}]"
 FENCE_RE = re.compile(r"^\s*```")
 TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}")
 
@@ -154,12 +197,32 @@ def is_list_marker(text: str, match: re.Match[str]) -> bool:
     return bool(re.match(r"\.(?!\d)", text[match.end() :]))
 
 
+_IDENT_CHARS = set(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-"
+)
+
+
+def number_in_identifier(text: str, match: re.Match[str]) -> bool:
+    """Vrai si le match est un segment d'un identifiant (ex. -10 dans ECSS-M-ST-10)."""
+    start, end = match.start(), match.end()
+    left = start
+    while left > 0 and text[left - 1] in _IDENT_CHARS:
+        left -= 1
+    right = end
+    while right < len(text) and text[right] in _IDENT_CHARS:
+        right += 1
+    token = text[left:right]
+    return bool(token) and any(ch.isalpha() for ch in token)
+
+
 def claim_numbers(text: str, table: bool) -> list[tuple[str, str]]:
     """(texte brut, valeur canonique) des nombres qui sont des affirmations."""
     found: list[tuple[str, str]] = []
     for match in NUM_RE.finditer(text):
         raw = match.group(0)
         if is_list_marker(text, match):
+            continue
+        if number_in_identifier(text, match):
             continue
         value = canon(raw)
         if value is None:
@@ -249,6 +312,23 @@ def resolve_under_root(root: Path, raw: str) -> Path | None:
     return path
 
 
+def resolve_analysis_script(root: Path, raw: str) -> Path | None:
+    rel = raw.replace("\\", "/").strip()
+    if rel.startswith("../"):
+        rel = rel[3:]
+    rel = rel.lstrip("/")
+    if any(part == ".." for part in rel.split("/")):
+        return None
+    if not rel.startswith("analysis/") or not rel.endswith(".py"):
+        return None
+    path = (root / rel).resolve()
+    try:
+        path.relative_to(root.resolve())
+    except ValueError:
+        return None
+    return path
+
+
 def draft_path(root: Path, file_arg: str) -> tuple[Path | None, str]:
     raw = Path(file_arg)
     path = raw if raw.is_absolute() else root / raw
@@ -301,11 +381,7 @@ def is_table_row(line: str) -> bool:
 
 
 def citations_in(line: str) -> list[re.Match[str]]:
-    found = [
-        *CITE_RE.finditer(line),
-        *SOURCE_CITE_RE.finditer(line),
-        *MAIL_CITE_RE.finditer(line),
-    ]
+    found = [match for pattern in _CITE_MATCHERS for match in pattern.finditer(line)]
     found.sort(key=lambda match: match.start())
     # Deux motifs peuvent se chevaucher si un chemin est mal forme : on garde
     # le premier et on saute ceux qui commencent dans son emprise.
@@ -332,6 +408,8 @@ def cite_label(match: re.Match[str]) -> str:
     path = match.group("path").replace("\\", "/")
     if path.startswith("../"):
         path = path[3:]
+    if match.group(0).lower().endswith("#calcul"):
+        return f"{path}#calcul"
     page = match.groupdict().get("page")
     if not page:
         return f"{path}#mail"
@@ -412,6 +490,42 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
 
         for match, numbers in bound:
             label = cite_label(match)
+            if match.group(0).lower().endswith("#calcul"):
+                script = resolve_analysis_script(root, match.group("path"))
+                if script is None or not script.is_file():
+                    report.findings.append(
+                        Finding(
+                            level="violation",
+                            code="FICHIER",
+                            path=label,
+                            line=line_no,
+                            message="script d'analyse introuvable",
+                        )
+                    )
+                    continue
+                if not numbers:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="SANS_VALEUR",
+                            path=label,
+                            line=line_no,
+                            message="citation calcul sans nombre colle",
+                        )
+                    )
+                    continue
+                for raw, _value in numbers:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="CALCUL",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message="nombre calcule, pas une mesure de la page",
+                        )
+                    )
+                continue
             extract = resolve_under_root(root, match.group("path"))
             if not match.groupdict().get("page"):
                 if extract is None or not extract.is_file():
@@ -587,7 +701,7 @@ def binding_counts(report: Report) -> dict[str, int]:
     """Taux informatif. Ne change ni le verdict ni le code de sortie.
 
     lies = nombres retrouvés sur la page (OK, A_CONFIRMER, WIKI, CONCLUSION).
-    FICHIER, MAIL et SANS_VALEUR restent hors ratio.
+    FICHIER, MAIL, CALCUL et SANS_VALEUR restent hors ratio.
     """
     lies = sum(1 for f in report.findings if f.code in {"OK", "A_CONFIRMER", "WIKI", "CONCLUSION"})
     absents = sum(1 for f in report.findings if f.code == "ABSENT")

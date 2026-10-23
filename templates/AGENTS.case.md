@@ -13,7 +13,7 @@ des livrables. L'outillage est global et vit hors d'ici.
 - `NOTES.md` question, décisions, contradictions, points à confirmer
 
 ## Outillage
-Lecture et écriture de tout format binaire : tools MCP `agent-lab-doc`.
+Lecture et écriture de tout format binaire : tools MCP `lab`.
 `doc_inventory` → lire `extracts/` s'il miroir déjà la source, sinon `doc_extract` → `doc_write_docx` / `_xlsx` / `_pdf`.
 Une autre passe d'extraction (`layout`, `vlm`) exige `force=true` sur ce seul fichier.
 Image collée dans le chat → `doc_stage_image` vers `sources/images/`.
@@ -48,5 +48,5 @@ ou listée en `vlm_disputed:` est citée « à confirmer », jamais comme mesur�
 
 ÉCHEC EXPLICITE — si tu t'apprêtes à écrire un script pour ouvrir un PDF, un
 DOCX, un XLSX ou un PPTX, arrête-toi et réponds exactement :
-`OUTIL MANQUANT: <format> — le MCP agent-lab-doc ne répond pas — correctif: <commande>`
+`OUTIL MANQUANT: <format> — le MCP lab ne répond pas — correctif: <commande>`
 Ne contourne pas. Un parser écrit ici est un défaut, pas une solution.

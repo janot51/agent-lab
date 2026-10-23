@@ -173,7 +173,7 @@ Le marqueur collé est alors le seul signet du fichier.
    `%USERPROFILE%\.config\kilo\kilo.jsonc`,
    `provider.sidonie.options.baseURL` vaut `http://127.0.0.1:8765/v1`.
    Fermer VS Code, le rouvrir sur l'affaire jouet, pas sur le dépôt
-   agent-lab. Kilo montre l'agent `chef` et le serveur MCP `agent-lab-doc`.
+   agent-lab. Kilo montre l'agent `chef` et le serveur MCP `lab`.
    Ce `baseURL` n'est pas gravé dans `config/kilo.base.jsonc` : le prochain
    `--apply` le remplacerait, et une affaire réelle échoue dès que Pellicule
    est éteint.

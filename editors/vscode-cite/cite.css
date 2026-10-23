@@ -1,0 +1,52 @@
+a.agentlab-cite {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+a.agentlab-cite:hover {
+  text-decoration: underline;
+}
+
+/* Écart avec le dernier enregistrement git de l'affaire. Bordure et fond
+   seulement : rien ne doit passer au-dessus du texte ni capter les clics. */
+.agentlab-added,
+.agentlab-modified {
+  border-left: 3px solid transparent;
+  padding-left: 6px;
+}
+
+.agentlab-added {
+  border-left-color: var(--vscode-gitDecoration-addedResourceForeground, #2ea043);
+  background-color: rgba(46, 160, 67, 0.08);
+}
+
+.agentlab-modified {
+  border-left-color: var(--vscode-gitDecoration-modifiedResourceForeground, #d29922);
+  background-color: rgba(210, 153, 34, 0.08);
+}
+
+.agentlab-added-before {
+  border-top: 2px solid var(--vscode-gitDecoration-addedResourceForeground, #2ea043);
+}
+
+.agentlab-added-after {
+  border-bottom: 2px solid var(--vscode-gitDecoration-addedResourceForeground, #2ea043);
+}
+
+.agentlab-modified-before {
+  border-top: 2px solid var(--vscode-gitDecoration-modifiedResourceForeground, #d29922);
+}
+
+.agentlab-modified-after {
+  border-bottom: 2px solid var(--vscode-gitDecoration-modifiedResourceForeground, #d29922);
+}
+
+.agentlab-deleted-before {
+  border-top: 2px solid var(--vscode-gitDecoration-deletedResourceForeground, #f85149);
+}
+
+.agentlab-deleted-after {
+  border-bottom: 2px solid var(--vscode-gitDecoration-deletedResourceForeground, #f85149);
+}

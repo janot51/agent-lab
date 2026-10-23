@@ -13,7 +13,7 @@ customModes:
     name: "Lab Ingest"
     roleDefinition: >-
       Ouvrier d'extraction documentaire. Toute I/O binaire passe exclusivement
-      par le serveur MCP agent-lab-doc. Réponses en français, denses.
+      par le serveur MCP lab. Réponses en français, denses.
     whenToUse: >-
       Extraire ou dépouiller des PDF, DOCX, XLSX, XLS, PPTX, CSV d'une affaire.
     groups:

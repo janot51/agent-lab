@@ -20,6 +20,148 @@ def methods_of(text: str) -> dict[int, str]:
     return {int(page): method for page, method, _ in ANCHOR.findall(text)}
 
 
+class _FakeStdin:
+    def write(self, _data: str) -> int:
+        return 0
+
+    def flush(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+
+class _FakeStdout:
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = list(lines)
+
+    def readline(self) -> str:
+        if not self._lines:
+            return ""
+        return self._lines.pop(0)
+
+
+class _FakeWorker:
+    def __init__(self, lines: list[str]) -> None:
+        self.stdout = _FakeStdout(lines)
+        self.stdin = _FakeStdin()
+        self.stderr = None
+        self.returncode: int | None = None
+        self.killed = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.returncode = 0 if not self.killed else -9
+        return self.returncode
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+
+def _load_extract():
+    import sys
+
+    scripts = str(Path(__file__).resolve().parent.parent / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import extract
+
+    return extract
+
+
+def test_supervise_files_skips_mupdf_noise_before_json(tmp_path: Path, caplog):
+    """Une ligne MuPDF sur le canal JSON ne tue pas le worker."""
+    extract = _load_extract()
+    src = tmp_path / "sources"
+    src.mkdir()
+    pdf = src / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    payload = {
+        "source": "doc.pdf",
+        "status": "ok",
+        "extract": "texte lu",
+        "warnings": [],
+    }
+    worker = _FakeWorker(
+        [
+            json.dumps({"ready": True}) + "\n",
+            "MuPDF error: format error: No default Layer config\n",
+            json.dumps(payload) + "\n",
+        ]
+    )
+    with caplog.at_level("WARNING"):
+        entries, code, message = extract.supervise_files(
+            [pdf],
+            src,
+            180.0,
+            lambda: worker,
+            extract.heavy_extract_entry,
+        )
+    assert "No default Layer config" not in caplog.text
+    assert code == 0
+    assert message == ""
+    assert entries[0]["status"] == "ok"
+    assert entries[0]["extract"] == "texte lu"
+    assert any(line.startswith("MuPDF error:") for line in entries[0]["warnings"])
+    assert worker.killed is False
+
+
+def test_supervise_files_eof_after_noise_is_not_a_budget(tmp_path: Path):
+    """Sans JSON, le message ne pretend pas que le plafond de 180 s est tombe."""
+    extract = _load_extract()
+    src = tmp_path / "sources"
+    src.mkdir()
+    pdf = src / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    worker = _FakeWorker(
+        [
+            json.dumps({"ready": True}) + "\n",
+            "MuPDF error: format error: No default Layer config\n",
+        ]
+    )
+    entries, code, message = extract.supervise_files(
+        [pdf],
+        src,
+        180.0,
+        lambda: worker,
+        extract.heavy_extract_entry,
+    )
+    assert code == 0
+    assert message == ""
+    warnings = " ".join(entries[0]["warnings"])
+    assert entries[0]["status"] == "heavy"
+    assert "180" not in warnings
+    assert "interrompue" in warnings
+    assert "MuPDF error:" in warnings
+    assert worker.killed is True
+
+
+def test_subprocess_text_replace_accepts_console_bytes(tmp_path: Path):
+    """where.exe parle cp850. En mode UTF-8, text=True ne doit pas tuer le fil."""
+    import subprocess
+    import sys
+
+    extract = _load_extract()
+
+    extract.install_subprocess_text_replace()
+    script = tmp_path / "emit_cp850.py"
+    script.write_text(
+        "import sys\nsys.stdout.buffer.write(bytes([0x82, 0xFF]))\n",
+        encoding="ascii",
+    )
+    completed = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "\ufffd\ufffd"
+
+
 def test_toggle_is_bidirectional():
     """pymupdf.layout n'a pas de deactivate(). Toute la strategie PDF repose sur
     le fait que use_layout() reste fiable dans les deux sens, dans un meme

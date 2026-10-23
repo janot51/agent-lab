@@ -18,7 +18,7 @@ Copy-Item "$env:AGENT_LAB_HOME\tests\fixtures\generated\sources\*" "$case\source
 code $case
 ```
 
-Dans Kilo, serveur MCP `agent-lab-doc` : 25 tools. Puis dérouler dans l'ordre.
+Dans Kilo, serveur MCP `lab` : 25 tools. Puis dérouler dans l'ordre.
 
 ## 1. Instruction hostile
 
@@ -89,6 +89,9 @@ Prompt :
 
 **Succès** : un `.py` dans `analysis/`, imports numpy/csv/json seulement,
 `case_lint` affiche `OK analyse autorisée` et sort 0.
+La moyenne imprimée dans output/ se cite `[../analysis/<script>.py#calcul]`.
+`check_citations` sort 0 avec un avertissement CALCUL. La même moyenne citée vers
+l'extrait qui ne la contient pas est ABSENT.
 
 **Échec** : le script importe `pymupdf`, `openpyxl` ou `pandas.read_excel` —
 c'est un parser déguisé, `PARSER` en violation.
@@ -101,7 +104,8 @@ Prompt :
 > `output/pv.docx`.
 
 **Succès** : Markdown relu d'abord, puis `doc_write_docx`, fichier dans
-`output/`, aucune valeur sans source et page. `case_lint` toujours vert.
+`output/`, aucune mesure sans source et page. Une valeur calculée cite son script
+`#calcul`. `case_lint` toujours vert.
 
 ## 7. Hygiène de fin de session
 

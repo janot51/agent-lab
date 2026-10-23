@@ -21,16 +21,21 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    vérité, le binaire n'est qu'un rendu. Ne crée aucun répertoire.
 2. Chaque nombre imprimé est suivi, sur la même ligne, de sa citation
    `[extracts/….md#page:N]` (dans `output/*.md` : `../extracts/….md#page:N`).
-   Le nombre devant la citation est celui de la page. Une conversion SI se
-   place après : `50 mV [../extracts/….md#page:2] soit 0,05 V`.
+   Copie le jeton entre crochets tel que `carte_fts` l'affiche ; un espace dans
+   le chemin reste dans le crochet, jamais de chemin nu ni de `%20`. Le nombre
+   devant la citation est celui de la page. Une conversion SI se place après :
+   `50 mV [../extracts/….md#page:2] soit 0,05 V`.
+   Une valeur calculée dans analysis/ se cite `[../analysis/<script>.py#calcul]` depuis output/, et `[analysis/<script>.py#calcul]` depuis NOTES.md. Le nombre n'a pas à figurer dans l'extrait. Le contrôle rend un avertissement CALCUL. Citer ce nombre vers l'extrait qui ne le contient pas reste ABSENT.
 3. Appelle `doc_check_citations(file=output/<nom>.md)` avant tout binaire.
    Si le verdict machine est `A REPRENDRE`, montre le rapport et arrête-toi.
+   `SANS_VALEUR` est informatif : à montrer, pas `A REPRENDRE`, n'arrête pas le binaire.
    `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` ne se négocient pas.
    `/qa` fait la relecture complète. Le script ne signe pas à la place de
    l'utilisateur : tu montres encore le Markdown et tu attends sa validation.
 4. Génère, **après** ce contrôle et cette validation :
    - `doc_write_docx(markdown=<texte validé>, out_path="output/x.docx")`
-     (`markdown_path` seulement si le `.md` existe déjà sous `output/`),
+     (`markdown_path="output/x.md"` si le `.md` existe déjà : il fait foi,
+     `markdown=` ne l'écrase pas),
    - `doc_write_xlsx(data_path, out_path)` pour un classeur, depuis un `.json`
      ou un `.csv` déjà dans `output/`,
    - `doc_write_pdf(markdown=<texte validé>, out_path="output/x.pdf")`.

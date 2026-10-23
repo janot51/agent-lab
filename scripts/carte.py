@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
+
 TOOL = "agent-lab/carte.py"
 VERSION = "1.1.0"
 # Un ancrage est un seul fichier deja choisi. Le plafond de 180 s vaut pour
@@ -1230,12 +1231,17 @@ def fts_query(case: Path, query: str, limit: int = 8) -> str:
         conn.close()
         raise CarteError(2, "requete vide")
     def _format_rows(rows) -> list[str]:
+        if str(SCRIPTS) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS))
+        from check_citations import format_cite  # noqa: WPS433
+
         out: list[str] = []
         for row in rows:
             flag = " (a confirmer)" if row["method"] == "vlm" else ""
             snip = row["snip"] if "snip" in row.keys() else row["body"].strip()[:200]
             out.append(
-                f"- {row['cite']} method:{row['method']}{flag}\n  {snip}"
+                f"- {format_cite(row['path'], int(row['page']))} "
+                f"method:{row['method']}{flag}\n  {snip}"
             )
         return out
 

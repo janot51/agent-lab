@@ -13,7 +13,7 @@ Affaire : <NOM>. Ce dossier est un jeu de documents, pas un dépôt de code.
 Question technique : <UNE PHRASE>
 
 Contraintes :
-- Toolbox globale : MCP agent-lab-doc. Lecture = doc_extract.
+- Toolbox globale : MCP lab. Lecture = doc_extract.
   Écriture = doc_write_docx / doc_write_xlsx / doc_write_pdf.
 - Interdiction d'écrire ou d'exécuter du code d'I/O documentaire ici.
   Un parseur dans ce dossier est un échec de tâche, pas une solution.

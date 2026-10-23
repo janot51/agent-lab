@@ -102,7 +102,7 @@ def test_lock_zero_is_present(built: dict):
 def test_mcp_declaration_matches_schema_shape(built: dict):
     """command est un TABLEAU et les variables s'appellent environment : deux
     pieges ou une config ecrite de memoire echoue silencieusement."""
-    server = built["mcp"]["agent-lab-doc"]
+    server = built["mcp"]["lab"]
     assert server["type"] == "local"
     assert isinstance(server["command"], list) and len(server["command"]) == 2
     assert Path(server["command"][1]).name == "agent_lab_doc.py"
@@ -467,9 +467,9 @@ def test_merge_preserves_user_settings():
         "permission": {"read": {"*": "allow"}},
         "mcp": {"autre-serveur": {"type": "local", "command": ["x"]}},
     }
-    merged = detect_kilo.deep_merge(existing, {"mcp": {"agent-lab-doc": {"type": "local"}}})
+    merged = detect_kilo.deep_merge(existing, {"mcp": {"lab": {"type": "local"}}})
     assert merged["reasoning_display"] == "expanded"
-    assert set(merged["mcp"]) == {"autre-serveur", "agent-lab-doc"}
+    assert set(merged["mcp"]) == {"autre-serveur", "lab"}
 
 
 def test_merge_overwrites_permissive_task_and_bash(built: dict):
@@ -541,6 +541,15 @@ def test_apply_replaces_stale_plan_agent(tmp_path, built):
     assert written["agent"]["chef"]["options"]["displayName"] == "Plan"
 
 
+def test_apply_installs_versioning_plugin(tmp_path, built):
+    """--apply pose le plugin de versionnage dans <racine Kilo>/plugin/."""
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    source = detect_kilo.PLUGINS_DIR / "lab-versions.ts"
+    dest = tmp_path / "plugin" / "lab-versions.ts"
+    assert dest.read_bytes() == source.read_bytes()
+    assert detect_kilo.install_plugins(tmp_path) == []
+
+
 def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
     """Un Kilo plus recent que le schema fige (indexing, subagent_*, flags
     experimental) ne doit pas faire echouer --apply : on fusionne, on garde."""
@@ -570,10 +579,31 @@ def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
     assert written["subagent_variant"] == existing["subagent_variant"]
     assert written["experimental"]["agent_manager_tool"] is True
     assert written["experimental"]["codebase_search"] is True
-    assert "agent-lab-doc" in written["mcp"]
+    assert "lab" in written["mcp"]
     assert "autre-serveur" in written["mcp"]
     backups = list(tmp_path.glob("kilo.jsonc.bak-*"))
     assert len(backups) == 1
+
+
+def test_apply_retires_legacy_mcp_server(tmp_path, built):
+    """Renommage agent-lab-doc -> lab : --apply ne doit pas laisser les deux serveurs."""
+    existing = {
+        "mcp": {
+            detect_kilo.MCP_SERVER_LEGACY: {
+                "type": "local",
+                "command": ["old"],
+            },
+            "autre-serveur": {"type": "local", "command": ["echo"]},
+        },
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    assert detect_kilo.MCP_SERVER in written["mcp"]
+    assert detect_kilo.MCP_SERVER_LEGACY not in written["mcp"]
+    assert "autre-serveur" in written["mcp"]
 
 
 def test_apply_repairs_user_command_missing_template(tmp_path, built):
@@ -716,6 +746,6 @@ def test_apply_still_rejects_broken_patch(tmp_path, built):
     doit toujours empecher l'ecriture."""
     (tmp_path / "kilo.jsonc").write_text("{}\n", encoding="utf-8")
     broken = copy.deepcopy(built)
-    broken["mcp"]["agent-lab-doc"]["command"] = "pas-un-tableau"
+    broken["mcp"]["lab"]["command"] = "pas-un-tableau"
     assert detect_kilo.apply_v7(broken, tmp_path, force=False) == 1
     assert json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8")) == {}

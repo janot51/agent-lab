@@ -94,7 +94,8 @@ l'affaire. Tu n'inventes pas un marqueur.
 | `conclusion` | À confirmer. C'est le `NOTES.md` ou le `output/` d'une autre affaire |
 | sha changé, `PERIME` | Ne pas relire l'instantané. Redemander un stage |
 
-Depuis `output/` : `../extracts/projet/….md#page:N`.
+Depuis `output/` : `../extracts/projet/….md#page:N`. Les hits `carte_fts` arrivent
+déjà entre crochets : copie le jeton tel quel, espaces compris, sans chemin nu.
 
 ## Interdits
 

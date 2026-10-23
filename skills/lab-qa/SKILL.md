@@ -26,11 +26,13 @@ Tu réponds à partir de l'affaire, et seulement à partir d'elle.
 2. Chaque affirmation chiffrée porte sa citation sur la même ligne. Le nombre
    imprimé est collé devant elle :
    `0,612 A/W [extracts/datasheet.pdf.md#page:2]`. Depuis `output/*.md`,
-   le lien s'écrit `../extracts/….md#page:N`. Une conversion SI se place
-   après : `50 mV [extracts/….md#page:2] soit 0,05 V`.
+   le lien s'écrit `../extracts/….md#page:N`. Un espace dans le nom de fichier
+   reste dans le crochet. Une conversion SI se place après :
+   `50 mV [extracts/….md#page:2] soit 0,05 V`.
 3. Unités SI systématiques. Une valeur sans unité n'est pas une valeur.
 4. Tu distingues ce qui est **écrit** de ce qui est **déduit**. Une déduction
    est annoncée comme telle, avec l'hypothèse qui la porte.
+   Dans output/*.md, le nombre déduit imprimé porte `[../analysis/<script>.py#calcul]`. CALCUL n'impose pas LIVRABLE À REPRENDRE. Un nombre déduit sans cette citation reste SANS_CITATION.
 5. Tu ne complètes jamais un trou par ta connaissance générale du domaine.
    « Les sources ne le disent pas » est une réponse complète et utile.
 6. Tu vérifies le niveau de confiance de chaque valeur citée : une valeur venant

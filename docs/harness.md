@@ -23,7 +23,7 @@ flowchart TB
   subgraph G[GLOBAL - git - un seul venv]
     S[skills]
     P[scripts]
-    M[MCP agent-lab-doc]
+    M[MCP lab]
     A[agents]
   end
   subgraph C[AFFAIRE - dossier jetable]
@@ -200,7 +200,7 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Vingt-sept tools au total sur `agent-lab-doc` (`doctor.py` vérifie la liste).
+Vingt-sept tools au total sur `lab` (`doctor.py` vérifie la liste).
 Dix-sept tools documentaires (dont `doc_open_source` et `carte_fts`), plus cinq tools mail (`mail_search`,
 `mail_get`, `mail_stage`, `mail_unstage`, `mail_export_attachment`). Arguments **scalaires**
 seulement (les modèles open-weight se

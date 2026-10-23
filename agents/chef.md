@@ -74,8 +74,9 @@ droit de les lancer, et ce n'est pas une limitation à contourner.
 
 Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`
 avec l'outil edit, tu le montres dans le chat et tu attends la validation.
-Ensuite tu appelles `doc_write_docx` (ou `_xlsx` / `_pdf`) avec `markdown=`
-égal au texte validé et `out_path=output/<nom>.docx`. Tu ne lis pas
+Ensuite tu appelles `doc_write_docx` (ou `_xlsx` / `_pdf`) avec
+`markdown_path=output/<nom>.md` et `out_path=output/<nom>.docx` : le fichier
+sur disque fait foi, `markdown=` ne l'écrase pas. Tu ne lis pas
 `extracts/pv.md` : ce fichier n'existe pas. Tu ne lances pas `task` pour
 produire le binaire. Tu ne fais pas `mkdir`.
 
@@ -85,7 +86,9 @@ pas : ce sont les deux seules choses qui exigent ton jugement.
 
 Tu tiens `NOTES.md` à jour après chaque étape : inventaire chiffré, décisions
 datées, contradictions instruites, valeurs à confirmer, points ouverts. Ce qui
-n'est pas écrit là est perdu à la prochaine compaction de contexte. Quand tu
+n'est pas écrit là est perdu à la prochaine compaction de contexte.
+`NOTES.md` et un `output/*.md` existants se modifient avec edit, par
+morceaux ; write sur ces fichiers est refusé. Quand tu
 délègues à `qa`, tu lui passes le chemin `output/*.md`. `qa` appelle
 `doc_check_citations` et n'écrit pas. Quand `qa` te rend un bloc
 `### À AJOUTER DANS NOTES.md`, c'est toi qui l'écris.

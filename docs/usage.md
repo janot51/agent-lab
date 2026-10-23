@@ -8,7 +8,7 @@ Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**. Si la question dépasse ce dossier, le projet au-dessus
 a une carte : tu choisis ce qu’on va lire. L’assistant ne fouille pas tout seul.
 
-Vérification de 10 secondes : le serveur MCP `agent-lab-doc` expose 27 tools.
+Vérification de 10 secondes : le serveur MCP `lab` expose 27 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ---
@@ -19,13 +19,23 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    (ou laisse Kilo appeler `case_init`).
 2. Une fois : `.\install.ps1 -ApplyConfig` puis `.\install.ps1 -InstallSendTo`.
 3. Dans l’Explorateur : clic droit sur un PDF → **Envoyer vers** →
-   **agent-lab (ajouter)**. Le fichier est copié dans `sources/` et extrait.
-   Le journal est sous `%LOCALAPPDATA%\agent-lab\logs\agentlab.log`.
+   **agent-lab (ajouter)**. S’il est déjà dans une affaire, il est copié dans
+   `sources/`, extrait, puis la section Inventaire de `NOTES.md` est réécrite
+   à partir d’un inventaire réel de `sources/` (le même comptage que
+   `doc_inventory`). Sinon, la console liste les affaires du projet
+   (dossier `.agent-lab` au-dessus), les plus récentes en premier : un numéro,
+   un mot pour filtrer, ou Entrée pour le dernier choix. L’original ne bouge
+   pas. La même console affiche chaque étape, puis le résumé. Entrée la ferme.
+   Le détail est dans `%LOCALAPPDATA%\agent-lab\logs\agentlab.log`.
 4. **agent-lab (ouvrir le chat)** lance `kilo -c` dans ce dossier. N'utilise
    pas `kilo run` ni le mode automatique du CLI.
-5. Dans un livrable PDF ou Word généré depuis `output/`, clique une citation
-   `[../extracts/….md#page:N]` : le lien ouvre le PDF source (Acrobat si
-   installé). Depuis le chat : tool `doc_open_source` ou script de repli.
+5. Pendant la relecture, dans l’**aperçu Markdown de VS Code** d’un fichier
+   `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
+   PDF source s’ouvre à la page (Acrobat si installé). Le texte du brouillon
+   ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans un livrable
+   Word ou PDF déjà généré, le clic sur la citation fait la même chose. Depuis
+   le chat : tool `doc_open_source` ou script de repli. Cursor ne charge pas
+   cette extension : utilise VS Code / Kilo Code.
 
 Recherche d’identifiant dans les extraits déjà là : `/cherche REQ-…` ou
 `carte_fts` (FTS5, pas d’embeddings).
@@ -42,11 +52,11 @@ Un dossier de travail, jetable. Dedans :
 |---|---|
 | `sources/` | Originaux de **cette** affaire. Jamais modifiés. |
 | `sources/images/` | Captures et schémas rangés (`/stage-image`) + sidecar `.meta.json` (original ou extrait). |
-| `extracts/` | Miroir Markdown des originaux (`.md` + `.meta.json`). **Seule base de citation** pour un chiffre. PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits. |
+| `extracts/` | Miroir Markdown des originaux (`.md` + `.meta.json`). **Base de citation des mesures.** Une valeur calculée se cite `analysis/<script>.py#calcul`. PNG de pages rendues à la demande (`.pdf.pN.png`), hors extraits. |
 | `extracts/projet/` | Pages lues dans le reste du projet, le jour où tu as dit oui. Le fichier d’origine reste à sa place. |
 | `extracts/wiki/` | Pages Confluence ancrées. Mémoire de la maison, pas une mesure. |
 | `output/` | Brouillons Markdown de livrable, puis Word / Excel / PDF. |
-| `analysis/` | Calcul numérique seulement. |
+| `analysis/` | Calcul numérique seulement. Dans un livrable, la valeur imprimée se cite `../analysis/<script>.py#calcul`. |
 | `NOTES.md` | Question, décisions datées, contradictions, valeurs à confirmer. |
 | `AGENTS.md` | Contrat du dossier. Posé au démarrage. Ne pas le vider. |
 

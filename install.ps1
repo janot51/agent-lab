@@ -146,6 +146,42 @@ if ($current -eq $Home_) {
 $env:AGENT_LAB_HOME = $Home_
 
 # --------------------------------------------------------------------------- #
+function Install-VscodeCiteExtension {
+    $src = Join-Path $Home_ 'editors\vscode-cite'
+    $pkgPath = Join-Path $src 'package.json'
+    if (-not (Test-Path $pkgPath)) {
+        Warn "extension cite absente dans le depot ($src)"
+        return
+    }
+    $pkg = Get-Content $pkgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $ver = $pkg.version
+    $destRoot = Join-Path $env:USERPROFILE '.vscode\extensions'
+    if (-not (Test-Path $destRoot)) {
+        New-Item -ItemType Directory -Path $destRoot -Force | Out-Null
+    }
+    Get-ChildItem $destRoot -Directory -Filter 'agent-lab.cite-*' -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force
+    $dest = Join-Path $destRoot "agent-lab.cite-$ver"
+    Copy-Item -Path $src -Destination $dest -Recurse -Force
+    $extJson = Join-Path $destRoot 'extensions.json'
+    if (Test-Path $extJson) {
+        $env:CITE_EXT_JSON = $extJson
+        $env:CITE_DEST = $dest
+        $env:CITE_VER = $ver
+        $regScript = Join-Path $Home_ 'scripts\register_vscode_cite.py'
+        & $VenvPy $regScript
+        if ($LASTEXITCODE -ne 0) {
+            Warn "extensions.json non mis a jour (register_vscode_cite.py code $LASTEXITCODE)"
+        }
+    }
+    Ok "extension VS Code cite : $dest"
+    Warn "fermer puis rouvrir VS Code (pas Cursor) pour charger les clics PDF dans l'aperçu output/"
+}
+
+Step '4b' 'Extension VS Code (citations PDF dans apercu output/)'
+Install-VscodeCiteExtension
+
+# --------------------------------------------------------------------------- #
 Step 5 "Auto-test"
 if ($SelfTest) {
     & $VenvPy (Join-Path $Home_ 'tests\fixtures\make_fixtures.py') | Out-Null
@@ -174,13 +210,13 @@ function Install-AgentLabSendTo {
     $wsh = New-Object -ComObject WScript.Shell
     $addLnk = Join-Path $sendTo 'agent-lab (ajouter).lnk'
     $chatLnk = Join-Path $sendTo 'agent-lab (ouvrir le chat).lnk'
-    $addTarget = $VenvPyw
-    $addArgs = "`"$($Home_)\tools\agentlab_add.py`""
+    $addTarget = $VenvPy
+    $addArgs = "-u `"$($Home_)\tools\agentlab_add.py`""
     $s1 = $wsh.CreateShortcut($addLnk)
     $s1.TargetPath = $addTarget
     $s1.Arguments = $addArgs
     $s1.WorkingDirectory = $Home_
-    $s1.WindowStyle = 7
+    $s1.WindowStyle = 1
     $s1.Save()
     $s2 = $wsh.CreateShortcut($chatLnk)
     $s2.TargetPath = $VenvPy
@@ -225,7 +261,7 @@ Etapes suivantes, dans l'ordre :
   1. Copier .env.example vers .env et renseigner gateway + 3 Model IDs.
      detect_kilo.py lit .env au --apply ; un .env edite plus tard ne suffit pas.
   2. .\install.ps1 -ApplyConfig     (sauvegarde automatique de kilo.jsonc)
-  3. FERMER et rouvrir VS Code. Verifier 12 tools MCP 'agent-lab-doc'.
+  3. FERMER et rouvrir VS Code. Verifier 27 tools MCP 'lab'.
   4. Ouvrir un dossier d'AFFAIRE (pas ce depot). Voir docs/usage.md
   5. Une fois par machine : derouler docs/ACCEPTANCE.md dans Kilo.
      Doc complete : docs/README.md

@@ -202,6 +202,44 @@ def check_mermaid(doc: Doctor) -> None:
     )
 
 
+def check_vscode_cite_extension(doc: Doctor) -> None:
+    if os.name != "nt":
+        doc.add(
+            "Extension VS Code cite",
+            True,
+            "hors Windows — installation manuelle si besoin",
+            critical=False,
+        )
+        return
+    ext_root = Path.home() / ".vscode" / "extensions"
+    matches = sorted(ext_root.glob("agent-lab.cite-*"))
+    pkg = HOME / "editors" / "vscode-cite" / "package.json"
+    expected_ver = ""
+    if pkg.is_file():
+        try:
+            expected_ver = json.loads(pkg.read_text(encoding="utf-8")).get("version", "")
+        except json.JSONDecodeError:
+            expected_ver = ""
+    if not matches:
+        doc.add(
+            "Extension VS Code cite",
+            False,
+            "absente sous %USERPROFILE%\\.vscode\\extensions",
+            fix=f'"{HOME / "install.ps1"}"   puis fermer rouvrir VS Code',
+            critical=False,
+        )
+        return
+    name = matches[-1].name
+    ok = bool(expected_ver) and name == f"agent-lab.cite-{expected_ver}"
+    doc.add(
+        "Extension VS Code cite",
+        ok,
+        name if ok else f"{name} (attendu agent-lab.cite-{expected_ver or '?'})",
+        fix=f'"{HOME / "install.ps1"}"   puis fermer rouvrir VS Code',
+        critical=False,
+    )
+
+
 def check_home(doc: Doctor) -> None:
     value = os.environ.get("AGENT_LAB_HOME", "")
     ok = bool(value) and Path(value).resolve() == HOME
@@ -349,11 +387,12 @@ def check_generated_config(doc: Doctor) -> None:
     for entry in report["roots"]:
         target = Path(entry["path"]) / "kilo.jsonc"
         data = detect_kilo.read_jsonc(target) if target.is_file() else None
-        if isinstance(data, dict) and "agent-lab-doc" in json.dumps(data.get("mcp", {})):
+        mcp = (data or {}).get("mcp") if isinstance(data, dict) else None
+        if isinstance(mcp, dict) and detect_kilo.MCP_SERVER in mcp:
             installed = True
             break
     doc.add(
-        "Serveur agent-lab-doc declare dans Kilo",
+        f"Serveur {detect_kilo.MCP_SERVER} declare dans Kilo",
         installed,
         "declare" if installed else "pas encore installe",
         fix=f'"{venv_python()}" config/detect_kilo.py --apply',
@@ -545,6 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     check_onnx_models(doc)
     check_mermaid(doc)
     check_home(doc)
+    check_vscode_cite_extension(doc)
     check_scripts(doc)
     check_templates(doc)
     check_skills_and_agents(doc)

@@ -17,6 +17,7 @@ Dès que le tour modifie une surface figée dans la config :
 - `agents/*.md` (prompt, `permission`, modèle)
 - `config/kilo.base.jsonc` (commandes, permissions, MCP)
 - `config/detect_kilo.py` quand la fusion ou les substitutions changent le fichier écrit
+- `config/kilo-plugin/*.ts` (copiés dans `~/.config/kilo/plugin/`)
 - `.env` : `MODEL_FLASH`, `MODEL_QWEN`, `MODEL_QWEN_THINK`, `MODEL_VISION`, chemins substitués
 
 Pas d'`--apply` pour un skill (`skills/**/SKILL.md`), une doc, un test ou un script

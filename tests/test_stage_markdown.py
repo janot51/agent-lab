@@ -57,6 +57,20 @@ def test_stage_markdown_rewrites_existing_output_file(tmp_path: Path):
     assert "![a](../sources/x.png)" in md.read_text(encoding="utf-8")
 
 
+def test_inline_markdown_does_not_overwrite_existing_output_file(tmp_path: Path):
+    """Le .md valide sur disque fait foi : un texte retape ne l'ecrase pas."""
+    (tmp_path / "output").mkdir()
+    md = tmp_path / "output" / "pv.md"
+    md.write_text("# PV valide\n\n![a](sources/x.png)\n", encoding="utf-8")
+    path, err = mcp.stage_markdown(
+        tmp_path, "", "# PV retape\n", "output/pv.docx"
+    )
+    assert err == "" and path == "output/pv.md"
+    text = md.read_text(encoding="utf-8")
+    assert text.startswith("# PV valide")
+    assert "![a](../sources/x.png)" in text
+
+
 def test_extracts_draft_is_rejected(tmp_path: Path):
     (tmp_path / "extracts").mkdir()
     (tmp_path / "extracts" / "pv.md").write_text("# no\n", encoding="utf-8")

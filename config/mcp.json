@@ -1,7 +1,7 @@
 {
   "//": "agent-lab :: declaration du serveur MCP, forme 'mcpServers' commune a Cline, Kilo herite, Claude Desktop et la plupart des clients. Les {{PLACEHOLDER}} sont substitues par config/detect_kilo.py --apply.",
   "mcpServers": {
-    "agent-lab-doc": {
+    "lab": {
       "command": "{{PYTHON}}",
       "args": ["{{AGENT_LAB_HOME}}/mcp/agent_lab_doc.py"],
       "env": {

@@ -13,13 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agentlab_cli import find_case  # noqa: E402
 
 HOME = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HOME / "config"))
+import detect_kilo  # noqa: E402
+
+MCP_SERVER = detect_kilo.MCP_SERVER
 
 
 def kilo_config_path() -> Path:
     return Path.home() / ".config" / "kilo" / "kilo.jsonc"
 
 
-def config_has_agent_lab_doc() -> bool:
+def config_has_lab_mcp() -> bool:
     path = kilo_config_path()
     if not path.is_file():
         return False
@@ -27,14 +31,14 @@ def config_has_agent_lab_doc() -> bool:
         text = path.read_text(encoding="utf-8-sig")
     except OSError:
         return False
-    if "agent-lab-doc" not in text:
+    if f'"{MCP_SERVER}"' not in text and MCP_SERVER not in text:
         return False
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
-        return "agent-lab-doc" in text and '"mcp"' in text
+        return MCP_SERVER in text and '"mcp"' in text
     mcp = data.get("mcp") or {}
-    server = mcp.get("agent-lab-doc") or {}
+    server = mcp.get(MCP_SERVER) or {}
     return bool(server.get("enabled", True))
 
 
@@ -72,9 +76,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 3
-    if not config_has_agent_lab_doc():
+    if not config_has_lab_mcp():
         print(
-            "Le MCP agent-lab-doc n'est pas dans ~/.config/kilo/kilo.jsonc.\n"
+            f"Le MCP {MCP_SERVER} n'est pas dans ~/.config/kilo/kilo.jsonc.\n"
             "Lancez .\\install.ps1 -ApplyConfig (detect_kilo --apply), "
             "puis fermez et rouvrez Kilo.",
             file=sys.stderr,

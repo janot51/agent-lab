@@ -4,7 +4,7 @@ Pour qui : tu cherches un nom de tool, une variable, un code de sortie, un
 format JSON. Comportement détaillé : [extraction.md](extraction.md).
 Permissions : [harness.md](harness.md).
 
-## Tools MCP `agent-lab-doc`
+## Tools MCP `lab`
 
 Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 
@@ -19,8 +19,9 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
-| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI`, `MAIL` et `CONCLUSION` n'échouent pas le code. N'écrit pas |
-| `doc_open_source` | `cite`, `case_dir?` | Ouvre le PDF derrière une citation à la page citée. Acrobat `/A page=N` si présent, sinon lecteur par défaut (page 1). Résolution `meta.source`, miroir `extracts/` → `sources/`, puis `canonical_path` pour `extracts/projet/`. Refus hors affaire ou projet. Ne lit pas les octets du PDF |
+| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. Un espace dans le chemin n'est reconnu qu'entre crochets `[…#page:N]`. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une citation `analysis/<script>.py#calcul` ou `../analysis/<script>.py#calcul` est un avertissement `CALCUL` : le script doit exister, le nombre n'est pas relu sur une page. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI`, `MAIL`, `CALCUL` et `CONCLUSION` n'échouent pas le code. N'écrit pas |
+| `doc_open_source` | `cite`, `case_dir?` | Ouvre le PDF derrière une citation à la page citée. Acrobat `/n /A page=N` si présent : une fenêtre par PDF, pour éviter l'attente d'environ 40 s du second onglet. Sinon lecteur par défaut (page 1). Résolution `meta.source`, miroir `extracts/` → `sources/`, puis `canonical_path` pour `extracts/projet/`. Refus hors affaire ou projet. Ne lit pas les octets du PDF |
+| `note_map.py` (CLI / extension VS Code) | `--file output/<note>.md`, `--root`, `--json` | Carte JSON déterministe : sections, paragraphes, listes, lignes de tableau, citations PDF et héritage depuis le dernier paragraphe cité de la section. Agrégats par section : comptage des citations **non héritées** uniquement. `warn: sans_citation` si contenu sans source. Codes `0` ok, `2` hors `output/*.md`, `3` absent. Rendu interactif : extension `agent-lab.cite` commande `agentlab.noteMap` |
 | `carte_fts` | `query`, `limit?` (défaut 8), `case_dir?` | FTS5 SQLite sur les `extracts/**/*.md` déjà produits, une ligne par ancre `<!-- page:N`. Requête entre guillemets = identifiant exact d'abord, sinon `bm25`. Hit `method:vlm` marqué « à confirmer ». Liste entière dans le chat |
 | `wiki_search` | `query`, `space?` (allowlist, défaut `ATHENA-XIFU`), `limit?` (défaut 8, max 25) | Hits **sans corps** : titre en lien markdown `[titre](url)`, date, auteur, noms de PJ. Restituer la liste entière. Lecture seule |
 | `wiki_get` | `page_id` (id ou URL), `max_chars?` (4000) | Corps tronqué si la page n'est pas ancrée. Si `extracts/wiki/` l'a déjà, chemin local, sans appel Confluence |

@@ -53,7 +53,7 @@ TEMPLATES = HOME / "templates"
 PYTHON = sys.executable
 
 server = MCPServer(
-    name="agent-lab-doc",
+    name="lab",
     instructions=(
         "Document I/O for engineering case folders. ALWAYS use these tools to read "
         "or write PDF, DOCX, XLSX, XLS, PPTX, CSV, ODS and chat images. Never write "
@@ -214,7 +214,7 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         if stray_docs or stray_images:
             lines.append(
                 "Je ne deplace rien sans accord. Apres deplacement, relancer "
-                "doc_inventory (tool name: doc_inventory, not agent-lab-doc_doc_inventory)."
+                "doc_inventory (tool name: doc_inventory, not lab_doc_inventory)."
             )
         else:
             lines.append("subdir='.' seulement si les originaux sont deja a la racine.")
@@ -534,6 +534,8 @@ def stage_markdown(
 
     `chef` n'a souvent pas l'outil write (edit deny hors NOTES/output).
     Le modele doit pouvoir passer le texte deja valide dans `markdown=`.
+    Un .md deja present fait foi : `markdown=` ne cree que les fichiers absents,
+    sinon un texte retape par le modele ecraserait le brouillon valide.
     Retourne (chemin relatif, message d'erreur). Erreur vide = ok.
     """
     content = markdown or ""
@@ -553,9 +555,10 @@ def stage_markdown(
             dest.relative_to(root.resolve())
         except ValueError:
             return "", f"chemin hors affaire : {path}"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(relativize_case_links(content, path), encoding="utf-8")
-        return path, ""
+        if not dest.is_file():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(relativize_case_links(content, path), encoding="utf-8")
+            return path, ""
     if not path:
         return (
             "",
@@ -1450,7 +1453,8 @@ def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
         "Full-text search in extracts/ already produced for this case. "
         "No embeddings, no mail/wiki. Quote the query for an exact identifier "
         "match first; otherwise BM25 rank. Each hit returns cite "
-        "extracts/<file>.md#page:N, method, snippet. method:vlm is marked "
+        "[extracts/<file>.md#page:N] (brackets included), method, snippet. "
+        "method:vlm is marked "
         "a confirmer. Restitute the full list in chat. "
         "Recherche FTS5 par page d'ancre dans les extraits de l'affaire."
     )
@@ -1475,8 +1479,9 @@ def carte_fts(query: str, limit: str = "8", case_dir: str = "") -> str:
         "Open the PDF behind a citation at the cited page. cite is "
         "[extracts/….md#page:N], [../extracts/….md#page:N] or [sources/….pdf#page:N]. "
         "Read-only: resolves meta source, mirror path, or canonical_path for "
-        "extracts/projet/. Launches Acrobat /A page=N when installed, else the "
-        "default viewer at page 1. Refuses paths outside the case or project. "
+        "extracts/projet/. Launches Acrobat /n /A page=N when installed "
+        "(a new window, so a second PDF does not wait on the open Reader), "
+        "else the default viewer at page 1. Refuses paths outside the case or project. "
         "Ouvrir le PDF source d'une citation a la bonne page."
     )
 )
@@ -1502,9 +1507,11 @@ def doc_open_source(cite: str, case_dir: str = "") -> str:
         "(or ../extracts/… from output/, or sources/<file>#page:N) must occur on "
         "that page. A mail cite extracts/mail/<file>.md#mail is a MAIL warning, "
         "not a measurement. 612 where the page says 0,612 is ABSENT. A SI conversion "
-        "belongs after the citation and is not rechecked. SANS_CITATION, FICHIER, "
+        "belongs after the citation and is not rechecked. A cite analysis/<script>.py#calcul "
+        "or ../analysis/<script>.py#calcul is a CALCUL warning: the script must exist, "
+        "the number is not read off a page. SANS_CITATION, FICHIER, "
         "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr), "
-        "WIKI, MAIL and CONCLUSION stay warnings. Does not write. Controler les citations d'un "
+        "WIKI, MAIL, CALCUL and CONCLUSION stay warnings. Does not write. Controler les citations d'un "
         "brouillon : le nombre imprime est-il sur la page citee ?"
     )
 )

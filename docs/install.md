@@ -31,9 +31,16 @@ L'installeur :
 1. Choisit un Python 3.11+ (3.13, puis 3.12, puis 3.11)
 2. Crée `.venv` dans le dépôt, installe `requirements.txt` (+ pytest si `-SelfTest`)
 3. Pose `AGENT_LAB_HOME` au niveau **utilisateur** (aucun admin)
-4. Si `-SelfTest` : fabrique les fixtures, lance pytest, lance le smoke MCP
-5. Construit la config Kilo dans `config/build/` **sans l'écrire** dans Kilo
-6. Lance `doctor.py`
+4. Copie l’extension **agent-lab cite** dans
+   `%USERPROFILE%\.vscode\extensions\agent-lab.cite-<version>` (clics PDF dans
+   l’aperçu des `output/*.md`, et **carte mentale** d’une note `output/*.md` :
+   commande palette ou bouton « agent-lab : carte de la note » dans la barre de
+   titre de l’éditeur ; la carte se met à jour à chaque sauvegarde du Markdown).
+   **Fermer puis rouvrir VS Code** après la première install ou une mise à jour.
+   Cursor n’est pas la cible.
+5. Si `-SelfTest` : fabrique les fixtures, lance pytest, lance le smoke MCP
+6. Construit la config Kilo dans `config/build/` **sans l'écrire** dans Kilo
+7. Lance `doctor.py`
 
 Ne copie pas un `.venv` d'une machine à l'autre : les versions de Python
 diffèrent. Relance l'installeur.
@@ -104,8 +111,10 @@ Après `-ApplyConfig` :
 ```
 
 Crée deux raccourcis dans le menu **Envoyer vers** : ajouter des fichiers à
-l'affaire (`tools\agentlab_add.py`) et ouvrir Kilo dans le dossier
-(`tools\agentlab_chat.py`). Retrait : `-UninstallSendTo`.
+une affaire (`tools\agentlab_add.py`, console visible pendant le travail) et
+ouvrir Kilo dans le dossier (`tools\agentlab_chat.py`). Depuis une référence,
+hors affaire, ajouter propose la liste des affaires du projet `.agent-lab`.
+Retrait : `-UninstallSendTo`.
 
 ## Brancher Kilo
 
@@ -127,7 +136,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `agent-lab-doc` → 27 tools
+1. Panneau Kilo → MCP `lab` → 27 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine
