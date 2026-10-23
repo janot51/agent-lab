@@ -78,6 +78,15 @@ def test_ahk_config_block_before_functions():
         assert name in head
 
 
+def test_ahk_explorer_uses_selected_items_not_folder_items():
+    text = AHK.read_text(encoding="utf-8")
+    start = text.index("ExplorerContext()")
+    end = text.index("WriteHandoff")
+    block = text[start:end]
+    assert "SelectedItems" in block
+    assert ".Items()" not in block
+
+
 def test_ahk_command_line_has_no_user_text():
     text = AHK.read_text(encoding="utf-8")
     match = re.search(r"RunHelper\([^)]*\)\s*\{([^}]+)\}", text, flags=re.DOTALL)

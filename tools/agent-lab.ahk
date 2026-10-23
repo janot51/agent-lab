@@ -41,7 +41,7 @@ ExplorerContext() {
             folderPath := folder.Self.Path
             if (folderPath != "")
                 hints.Push(folderPath)
-            for item in folder.Items() {
+            for item in window.Document.SelectedItems() {
                 if (item.IsFolder)
                     continue
                 path := item.Path
