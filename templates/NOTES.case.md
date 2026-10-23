@@ -2,7 +2,7 @@
 
 <!-- Chaque ligne factuelle porte une citation
      `[../extracts/<fichier>.pdf.md#page:N]` (même syntaxe que check_citations)
-     ou l'étiquette « à confirmer ». Pas d'étiquette « déduction ». -->
+     ou l'étiquette « à confirmer ». -->
 
 ## Question
 <!-- La question technique à laquelle cette affaire doit répondre, en une ou

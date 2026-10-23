@@ -23,7 +23,12 @@ permission:
     "**/*.pst": deny
   edit:
     "*": deny
-    "**/output/**": allow
+    "**/output/*.md": allow
+    "**/output/**/*.md": allow
+    "output/*.md": allow
+    "output/**/*.md": allow
+    "**/analysis/**": deny
+    "analysis/**": deny
   bash:
     "*agent-lab*write_office.py*": allow
     "*agent-lab*check_citations.py*": allow

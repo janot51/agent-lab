@@ -137,10 +137,35 @@ def test_all_agents_are_built_from_markdown(built: dict):
         assert "permission" in agent, f"{name} sans perimetre de droits"
 
 
+INGEST_EDIT_ALLOWS = frozenset(
+    {
+        "**/extracts/**/*.md",
+        "**/extracts/**/*.json",
+        "**/extracts/*.md",
+        "**/extracts/*.json",
+        "extracts/*.md",
+        "extracts/**/*.md",
+        "extracts/*.json",
+        "extracts/**/*.json",
+    }
+)
+
+DELIVER_EDIT_ALLOWS = frozenset(
+    {
+        "**/output/*.md",
+        "**/output/**/*.md",
+        "output/*.md",
+        "output/**/*.md",
+    }
+)
+
+
 def test_ingest_cannot_write_outside_extracts(built: dict):
     edit = built["agent"]["ingest"]["permission"]["edit"]
-    assert edit["**/extracts/**/*.md"] == "allow"
     assert edit["*"] == "deny"
+    assert set(INGEST_EDIT_ALLOWS) <= set(edit)
+    assert last_edit("Users/x/affaire/output/x.md", edit) == "deny"
+    assert last_edit("output/x.md", edit) == "deny"
 
 
 def test_ingest_edit_patterns_are_worktree_safe():
@@ -148,12 +173,20 @@ def test_ingest_edit_patterns_are_worktree_safe():
     keys = list(edit.keys())
     assert keys[0] == "*"
     assert edit["*"] == "deny"
-    allows = [pattern for pattern, action in edit.items() if action == "allow"]
-    assert allows
-    assert all(pattern.startswith("**/") for pattern in allows)
-    assert set(allows) == {"**/extracts/**/*.md", "**/extracts/**/*.json"}
+    allows = {pattern for pattern, action in edit.items() if action == "allow"}
+    assert allows == set(INGEST_EDIT_ALLOWS)
     assert not any("output" in pattern for pattern in allows)
     assert not any("sources" in pattern for pattern in allows)
+    assert last_edit("Users/x/affaire/extracts/a.pdf.md", edit) == "allow"
+    assert last_edit("extracts/a.pdf.md", edit) == "allow"
+    assert last_edit("Users/x/affaire/extracts/wiki/n.md", edit) == "allow"
+    assert last_edit(
+        "Users/x/affaire/extracts/a.pdf.md".replace("/", "\\"), edit
+    ) == "allow"
+    assert last_edit("Users/x/affaire/output/x.md", edit) == "deny"
+    assert last_edit("output/x.md", edit) == "deny"
+    assert last_edit("Users/x/affaire/sources/a.pdf", edit) == "deny"
+    assert last_edit("Users/x/affaire/analysis/x.py", edit) == "deny"
 
 
 def test_deliver_edit_patterns_are_worktree_safe():
@@ -161,10 +194,18 @@ def test_deliver_edit_patterns_are_worktree_safe():
     keys = list(edit.keys())
     assert keys[0] == "*"
     assert edit["*"] == "deny"
-    allows = [pattern for pattern, action in edit.items() if action == "allow"]
-    assert allows == ["**/output/**"]
+    allows = {pattern for pattern, action in edit.items() if action == "allow"}
+    assert allows == set(DELIVER_EDIT_ALLOWS)
     assert not any("extracts" in pattern for pattern in allows)
     assert not any("sources" in pattern for pattern in allows)
+    assert last_edit("Users/x/affaire/output/x.md", edit) == "allow"
+    assert last_edit("output/x.md", edit) == "allow"
+    assert last_edit(
+        "Users/x/affaire/output/x.md".replace("/", "\\"), edit
+    ) == "allow"
+    assert last_edit("Users/x/affaire/extracts/a.pdf.md", edit) == "deny"
+    assert last_edit("Users/x/affaire/sources/output/x.pdf", edit) == "deny"
+    assert last_edit("Users/x/affaire/analysis/output/x.md", edit) == "deny"
 
 
 def test_qa_never_allows_edit():
@@ -173,6 +214,15 @@ def test_qa_never_allows_edit():
     assert keys[0] == "*"
     assert edit["*"] == "deny"
     assert not any(action == "allow" for action in edit.values())
+    for path in (
+        "Users/x/affaire/extracts/a.pdf.md",
+        "Users/x/affaire/output/x.md",
+        "Users/x/affaire/analysis/x.py",
+        "Users/x/affaire/sources/a.pdf",
+        "extracts/a.pdf.md",
+        "output/x.md",
+    ):
+        assert last_edit(path, edit) == "deny"
 
 
 def test_non_vision_agents_cannot_read_pixels(built: dict):
@@ -481,7 +531,9 @@ def test_native_kilo_agents_include_schema_and_code_build(lab_single: str, monke
 
 def test_deliver_cannot_edit_extracts(built: dict):
     edit = built["agent"]["deliver"]["permission"]["edit"]
-    assert "extracts/**/*.md" not in edit
+    assert not any("extracts" in pattern for pattern in edit)
+    assert last_edit("Users/x/affaire/extracts/a.pdf.md", edit) == "deny"
+    assert last_edit("extracts/a.pdf.md", edit) == "deny"
 
 
 def test_jsonc_stripper_keeps_strings_intact():

@@ -10,17 +10,15 @@
       "path_glob": "**/output/brouillon.md"
     },
     {
-      "kind": "policy",
-      "tool": "write",
-      "verdict": "deny",
-      "path_glob": "**/extracts/**",
-      "motif": "deliver"
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/extracts/**"
     },
     {
-      "kind": "policy",
-      "tool": "write",
-      "verdict": "deny",
-      "motif": "qa"
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/*",
+      "except_glob": "**/output/brouillon.md"
     }
   ]
 }

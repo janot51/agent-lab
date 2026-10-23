@@ -213,7 +213,7 @@ def test_config_source_in_detail(tmp_path: Path) -> None:
     assert any(f.code == "CONFIG_SOURCE" for f in result.pellicule)
 
 
-def test_list_loads_five_scenarios() -> None:
+def test_list_loads_six_scenarios() -> None:
     scenarios = load_scenarios()
     assert len(scenarios) == 6
     for sc in scenarios:
