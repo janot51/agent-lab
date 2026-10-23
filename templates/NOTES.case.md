@@ -1,5 +1,9 @@
 # NOTES — {{CASE_NAME}}
 
+<!-- Chaque ligne factuelle porte une citation
+     `[../extracts/<fichier>.pdf.md#page:N]` (même syntaxe que check_citations)
+     ou l'étiquette « à confirmer ». Pas d'étiquette « déduction ». -->
+
 ## Question
 <!-- La question technique à laquelle cette affaire doit répondre, en une ou
      deux phrases. Si elle n'est pas écrite, elle n'est pas claire. -->

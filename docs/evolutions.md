@@ -138,6 +138,9 @@ le globalStorage » ici.
 
 ### 3. Fermer la triche sur la preuve
 
+**Jeu de référence.** Pour chaque question de référence, noter toutes les pages
+qui établissent le fait, pas une seule.
+
 Retirer `extracts/**/*.md` du `edit` de `agents/deliver.md`. Faire échouer
 `case_lint` si `output/*.md` reprend `method:vlm` ou `vlm_disputed` sans
 « à confirmer ». Un test rouge puis vert dans `tests/test_case_lint.py`.

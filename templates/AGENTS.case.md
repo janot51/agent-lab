@@ -38,6 +38,9 @@ Chaque page porte sa méthode : `<!-- page:12 method:native -->`.
 `native` et `layout` viennent des coordonnées du document. `vlm` est une
 transcription : un nombre peut être plausible et faux. Toute valeur `method:vlm`
 ou listée en `vlm_disputed:` est citée « à confirmer », jamais comme mesurée.
+Si `NOTES.md` ou `AGENTS.md` contredit un extrait cité, **l'extrait prime** :
+l'écart est noté dans `NOTES.md` sur une ligne `ÉCART : …` avec la citation
+`[../extracts/….md#page:N]` de l'extrait retenu.
 
 ## Interdits dans ce dossier
 - Écrire ou exécuter du code d'I/O documentaire : `pymupdf`, `fitz`, `pdfplumber`,
