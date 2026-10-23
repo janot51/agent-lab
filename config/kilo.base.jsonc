@@ -81,7 +81,7 @@
     "ingest": {
       "description": "Extraire toutes les sources vers extracts/",
       "agent": "ingest",
-      "template": "Utilise la skill doc-read. Si extracts/ a deja le .md et le .meta.json d'une source, LIS ce Markdown et n'appelle pas doc_extract. Exception : l'inventaire dit PERIME, les octets ont change, relire est faux, doc_extract(file=..., force=true) sur ce seul fichier. Appelle doc_extract seulement pour les sources sans miroir, sans force, layout et vlm par defaut. Une autre passe exige force=true sur ce seul fichier. Puis rends un depouillement de 3 a 8 lignes par document : nature, grandeurs cles avec unites SI et ancre de page, tableaux utiles, manques. Signale tout NEEDS_OCR, method:vlm et vlm_disputed comme non fiable."
+      "template": "Utilise la skill doc-read. Si extracts/ a deja le .md et le .meta.json d'une source, LIS ce Markdown et n'appelle pas doc_extract. Exception : l'inventaire dit PERIME, les octets ont change, relire est faux, doc_extract(file=..., force=true) sur ce seul fichier. Appelle doc_extract seulement pour les sources sans miroir, sans force, layout et vlm par defaut. Une autre passe exige force=true sur ce seul fichier. Puis rends un depouillement de 3 a 8 lignes par document : nature, grandeurs cles avec unites SI et ancre de page, tableaux utiles, manques. Signale tout NEEDS_OCR, method:vlm et vlm_disputed comme non fiable. Pour finir, appelle case_digest(kind=\"suggest\", files=\"<$ARGUMENTS si c'est un chemin sous sources/ ou extracts/, sinon vide>\"), recopie la liste telle quelle sans la commenter, et n'en traite aucune sans mon accord."
     },
     "qa": {
       "description": "Controler un livrable contre les extraits",

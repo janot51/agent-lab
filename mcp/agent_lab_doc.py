@@ -1551,6 +1551,21 @@ def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
         return (
             "Argument invalide : kind doit valoir 'suggest' ou 'tableau'."
         )
+    root = resolve_case(case_dir)
+    if k == "suggest":
+        parts = [p.strip() for p in (files or "").split(",") if p.strip()][:10]
+        args = ["--root", "."]
+        if parts:
+            args.extend(["--new", *parts])
+        code, stdout, stderr = run_script("suggest.py", args, root)
+        if code == 2:
+            return fail(
+                2,
+                stderr or stdout,
+                "files = chemins extracts/ ou sources/ (virgules, max 10)",
+            )
+        text = (stdout or "").strip()
+        return text if text else "pistes indisponibles"
     return "case_digest : cette piste n'est pas encore disponible."
 
 

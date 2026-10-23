@@ -318,6 +318,10 @@ Tu dois voir `sources/`, `extracts/`, `output/`, `analysis/`, `NOTES.md`,
 
 > Extraire `sources/` vers `extracts/`. Trois à huit lignes par document. Ne conclus pas.
 
+À la fin de `/ingest`, une liste de pistes apparaît dans le chat. Elle est heuristique ;
+rien n'est lu ni écrit de plus sans ton accord ; elle n'apparaît pas si tu fais extraire
+sans `/ingest`.
+
 Tu dois voir un `.md` miroir pour chaque source, par exemple :
 
 ```text

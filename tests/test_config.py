@@ -367,7 +367,21 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "cherche", "reprendre", "vision"} <= set(commands)
+    assert {
+        "intake",
+        "ingest",
+        "qa",
+        "deliver",
+        "lint",
+        "stage-image",
+        "render-pages",
+        "wiki",
+        "mail",
+        "carte",
+        "cherche",
+        "reprendre",
+        "vision",
+    } <= set(commands)
     assert commands["lint"]["agent"] == "lint"
     assert "case_lint" in commands["lint"]["template"]
     if detect_kilo.lab_single_agent_enabled():
@@ -906,6 +920,43 @@ def test_reprendre_command(built: dict):
     assert "check_citations" not in tpl
     assert "doc_write_" not in tpl
     assert cmd.get("subtask") is not True
+
+
+@pytest.mark.parametrize("lab_single", ("1", "0"))
+def test_ingest_template_ends_with_the_digest(lab_single: str, monkeypatch):
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    cfg, _ = detect_kilo.build_config()
+    tpl = cfg["command"]["ingest"]["template"]
+    assert "case_digest" in tpl
+    assert "kind=" in tpl and "suggest" in tpl
+    assert "$ARGUMENTS" in tpl
+    if lab_single == "1":
+        assert tpl.startswith("Delegue via task a l'agent ingest")
+        assert tpl.index("case_digest") > tpl.index("Ensuite :")
+    else:
+        assert tpl.startswith("Utilise la skill doc-read")
+    for rel in (
+        "agents/ingest.md",
+        "agents/qa.md",
+        "agents/deliver.md",
+        "skills/case-intake/SKILL.md",
+    ):
+        assert "case_digest" not in (HOME / rel).read_text(encoding="utf-8")
+    assert cfg["command"]["ingest"].get("subtask") is not True
+
+
+def test_case_digest_suggest_runs_suggest_script():
+    import ast
+
+    tree = ast.parse((HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "case_digest":
+            body = ast.get_source_segment(
+                (HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8"), node
+            ) or ""
+            assert "suggest.py" in body
+            return
+    raise AssertionError("case_digest introuvable")
 
 
 def _mcp_tool_functions() -> dict:
