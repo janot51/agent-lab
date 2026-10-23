@@ -35,6 +35,9 @@ présent ».
 
 ## Boucle de preuve
 
+Mesure de latence (opt-in `LAB_TRACE`, `tools/agentlab_diag.py`) :
+[latence.md](latence.md).
+
 Les barrières historiques, dans l'ordre où elles ont été franchies :
 
 1. Fixtures (`tests/fixtures/make_fixtures.py`) — datasheet 2 col, tableau sans

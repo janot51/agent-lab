@@ -73,10 +73,47 @@ def resolve_case(case_dir: str) -> Path:
     return path.resolve()
 
 
+def _trace_enabled() -> bool:
+    return os.environ.get("LAB_TRACE", "").strip().lower() in ("1", "true", "yes")
+
+
+def _trace_log_path() -> Path:
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    path = Path(local) / "agent-lab" / "logs" / "mcp-timing.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _trace_rotate(path: Path, max_bytes: int = 1_048_576) -> None:
+    try:
+        if path.is_file() and path.stat().st_size > max_bytes:
+            backup = path.with_suffix(path.suffix + ".1")
+            if backup.is_file():
+                backup.unlink()
+            path.rename(backup)
+    except OSError:
+        pass
+
+
+def _trace_write(name: str, code: int, ms: int, cwd: Path) -> None:
+    if not _trace_enabled():
+        return
+    try:
+        log_path = _trace_log_path()
+        _trace_rotate(log_path)
+        stamp = __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        line = f"{stamp} {name} code={code} ms={ms} case={cwd.name}\n"
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+    except OSError:
+        pass
+
+
 def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
     script = SCRIPTS / name
     if not script.is_file():
         return 4, "", f"script absent : {script}"
+    started = __import__("time").perf_counter()
     proc = subprocess.run(
         [PYTHON, str(script), *args],
         cwd=str(cwd),
@@ -87,6 +124,8 @@ def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
         timeout=3600,
         env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
     )
+    elapsed_ms = int((__import__("time").perf_counter() - started) * 1000)
+    _trace_write(name, proc.returncode, elapsed_ms, cwd)
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 
