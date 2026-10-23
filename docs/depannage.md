@@ -19,10 +19,18 @@ bloquent pas.
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
 | L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 27 tools |
 | Clic sur citation : mauvaise page ou rien | Lecteur absent, ou PDF déplacé | SumatraPDF installé (priorité), ou Acrobat Reader, ou repli lecteur défaut (page 1). `LAB_SUMATRA` / `LAB_ACROBAT` seulement vers `SumatraPDF.exe` ou un exécutable Adobe listé. Tool `doc_open_source` |
+| Boîte « citation non reconnue » (Win+Alt+O) | Texte sélectionné hors format `[../extracts/….pdf.md#page:N]` | Copier une citation du brouillon ; voir `doc_check_citations` |
+| Win+Alt+O : mauvaise page ou lecteur par défaut | Ni SumatraPDF ni Acrobat détecté | Installer SumatraPDF (priorité) ou Reader/Acrobat ; `LAB_SUMATRA` / `LAB_ACROBAT` ; repli `startfile` ouvre en page 1 |
 | Second PDF visible seulement ~40 s après, dans un onglet | Acrobat Reader réutilise l'instance déjà ouverte | Installer SumatraPDF : `open_source.py` l'utilise en priorité (`-reuse-instance`, onglets rapides). Repli Acrobat : `/n` ou désactiver l'affichage des fichiers en ligne dans Reader |
 | Clic dans un PDF livrable : mauvaise page | Lecteur ne suit pas le GoToR relatif `../sources/` | SumatraPDF 3.5+ ou Acrobat. Le lien est standard ; pas de changement côté `write_office` |
 | Clic dans l’aperçu `output/*.md` sans effet | Extension cite absente, VS Code pas rouvert, ou lecture dans Cursor | `install.ps1`, fermer rouvrir **VS Code**. `doctor.py` : NOTE « Extension VS Code cite ». Réglage `agentlab.home` si `AGENT_LAB_HOME` invisible à chaud |
 | `kilo.exe` introuvable depuis « Ouvrir le chat » | Extension Kilo pas installée ou hors PATH | `KILO_EXE` vers `…\kilocode.kilo-code-*\bin\kilo.exe`. Puis `install.ps1 -ApplyConfig` |
+| `kilo.exe` introuvable (Win+Alt+C) | Extension Kilo absente | `KILO_EXE` vers `kilocode.kilo-code-*\bin\kilo.exe` ; même correctif que « Ouvrir le chat » |
+| Raccourci clavier (Win+Alt+A/O/C) sans effet | Conflit avec un autre logiciel, script AHK non lancé, ou AutoHotkey v2 absent | Vérifier l'icône AHK dans la zone de notification ; tester les combinaisons ou les changer en tête de `tools/agent-lab.ahk` ; `.\install.ps1 -InstallAhk` |
+| « Aucune affaire trouvée » (ajout ou chat) | Aucune fenêtre Explorateur sur une affaire et journal vide | Ouvrir l'Explorateur sur le dossier d'affaire, ou passer une fois par **Envoyer vers → agent-lab (ajouter)** |
+| Infobulle « Aucun fichier sélectionné » (Win+Alt+A) | Aucun fichier sélectionné dans l'Explorateur actif | Sélectionner un ou plusieurs fichiers, pas seulement un dossier |
+| Win+Alt+O ne copie rien dans le terminal VS Code | `Ctrl+Insert` non pris en charge dans ce terminal | Changer `CopyKeys` en tête de `tools/agent-lab.ahk` (ex. autre combinaison de copie) |
+| Affaire « courante » inattendue | Journal ou dernier choix Envoyer vers | Journal : `%LOCALAPPDATA%\agent-lab\logs\agentlab.log` ; dernier choix sélecteur : `%LOCALAPPDATA%\agent-lab\last-case.json` |
 | Menu Kilo : quatre agents au lieu de Plan + vision | `LAB_SINGLE_AGENT=0` ou vieux `kilo.jsonc` | `.env` : `LAB_SINGLE_AGENT=1`, puis `install.ps1 -ApplyConfig`, fermer rouvrir Kilo. Repli voulu : laisser `=0` |
 | Capture d'une figure PDF sans parent | `kind` oublié, ou `kind=original` deviné au collage | Le collage depuis le chat refuse `kind=original`. Relancer sans `kind`, demander, puis au tour suivant `dest`+`kind`. Extrait : `kind=excerpt` `from_file=sources/<pdf>` |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
@@ -84,15 +92,6 @@ $py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
 ```
 
 Si ça échoue aussi : s'arrêter, coller le message. Ne pas compenser.
-
-| Raccourci clavier (Win+Alt+A/O/C) sans effet | Conflit avec un autre logiciel, script AHK non lancé, ou AutoHotkey v2 absent | Vérifier l'icône AHK dans la zone de notification ; tester les combinaisons ou les changer en tête de `tools/agent-lab.ahk` ; `.\install.ps1 -InstallAhk` |
-| « Aucune affaire trouvée » (ajout ou chat) | Aucune fenêtre Explorateur sur une affaire et journal vide | Ouvrir l'Explorateur sur le dossier d'affaire, ou passer une fois par **Envoyer vers → agent-lab (ajouter)** |
-| Infobulle « Aucun fichier sélectionné » (Win+Alt+A) | Aucun fichier sélectionné dans l'Explorateur actif | Sélectionner un ou plusieurs fichiers, pas seulement un dossier |
-| Boîte « citation non reconnue » (Win+Alt+O) | Texte sélectionné hors format `[../extracts/….pdf.md#page:N]` | Copier une citation du brouillon ; voir `doc_check_citations` |
-| Win+Alt+O : mauvaise page ou lecteur par défaut | Ni SumatraPDF ni Acrobat détecté | Installer SumatraPDF (priorité) ou Reader/Acrobat ; `LAB_SUMATRA` / `LAB_ACROBAT` ; repli `startfile` ouvre en page 1 |
-| `kilo.exe` introuvable (Win+Alt+C) | Extension Kilo absente | `KILO_EXE` vers `kilocode.kilo-code-*\bin\kilo.exe` ; même correctif que « Ouvrir le chat » |
-| Win+Alt+O ne copie rien dans le terminal VS Code | `Ctrl+Insert` non pris en charge dans ce terminal | Changer `CopyKeys` en tête de `tools/agent-lab.ahk` (ex. autre combinaison de copie) |
-| Affaire « courante » inattendue | Journal ou dernier choix Envoyer vers | Journal : `%LOCALAPPDATA%\agent-lab\logs\agentlab.log` ; dernier choix sélecteur : `%LOCALAPPDATA%\agent-lab\last-case.json` |
 
 ## Ce qu'il ne faut pas faire
 
