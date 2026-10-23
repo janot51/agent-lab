@@ -78,6 +78,15 @@ def test_ahk_config_block_before_functions():
         assert name in head
 
 
+def test_ahk_capture_uses_prev_text_not_clipboard_all():
+    text = AHK.read_text(encoding="utf-8")
+    start = text.index("CaptureSelectionText()")
+    end = text.index("AddFromExplorer")
+    block = text[start:end]
+    assert "prevText" in block
+    assert "return saved" not in block
+
+
 def test_ahk_explorer_uses_selected_items_not_folder_items():
     text = AHK.read_text(encoding="utf-8")
     start = text.index("ExplorerContext()")

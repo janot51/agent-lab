@@ -84,16 +84,12 @@ RunHelper(action, handoffPath, visible) {
 
 CaptureSelectionText() {
     saved := ClipboardAll()
+    prevText := A_Clipboard
     A_Clipboard := ""
     try {
         Send CopyKeys
-        if !ClipWait(ClipWaitSeconds) {
-            try restored := saved
-            catch
-                restored := ""
-            if (restored != "")
-                return restored
-        }
+        if !ClipWait(ClipWaitSeconds)
+            return prevText
         return A_Clipboard
     } finally {
         A_Clipboard := saved
