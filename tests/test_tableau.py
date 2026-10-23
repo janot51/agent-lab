@@ -72,10 +72,71 @@ def test_tableau_orders_by_last_activity(tmp_path: Path):
     newer = make_case(project, "activites/beta")
     (older / "output" / "t.md").write_text("x", encoding="utf-8")
     (newer / "output" / "t.md").write_text("x", encoding="utf-8")
+    os.utime(older / "NOTES.md", (1_000_000_000, 1_000_000_000))
+    os.utime(newer / "NOTES.md", (1_000_000_000, 1_000_000_000))
     os.utime(older / "output" / "t.md", (1_600_000_000, 1_600_000_000))
     os.utime(newer / "output" / "t.md", (1_700_000_000, 1_700_000_000))
     out = tableau(project).stdout
     assert out.index("| activites/beta |") < out.index("| activites/alpha |")
+
+
+def test_tableau_notes_newer_than_output_ranks_higher(tmp_path: Path):
+    project = make_project(tmp_path)
+    low = make_case(project, "activites/low")
+    high = make_case(project, "activites/high")
+    (low / "output" / "t.md").write_text("x", encoding="utf-8")
+    (high / "output" / "t.md").write_text("x", encoding="utf-8")
+    os.utime(low / "NOTES.md", (1_000_000_000, 1_000_000_000))
+    os.utime(high / "NOTES.md", (1_900_000_000, 1_900_000_000))
+    os.utime(low / "output" / "t.md", (1_800_000_000, 1_800_000_000))
+    os.utime(high / "output" / "t.md", (1_700_000_000, 1_700_000_000))
+    out = tableau(project).stdout
+    assert out.index("| activites/high |") < out.index("| activites/low |")
+
+
+def test_tableau_quality_stale_scalar_does_not_crash(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/q")
+    (case / "extracts" / "_quality.json").write_text(
+        json.dumps({"stale": 5, "needs_ocr": ["b.pdf"]}),
+        encoding="utf-8",
+    )
+    result = tableau(project)
+    assert result.returncode == 0
+    assert "ocr: b.pdf" in result.stdout
+    assert "périmé:" not in result.stdout
+
+
+def test_tableau_inventaire_non_extrait_with_other_alerts(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/m")
+    (case / "sources" / "doc.pdf").write_bytes(b"%PDF")
+    (case / "extracts" / "_quality.json").write_text("{not-json", encoding="utf-8")
+    out = tableau(project).stdout
+    assert "inventaire non extrait" in out
+    assert "non extrait: doc.pdf" in out
+
+
+def test_tableau_no_source_newer_alert_without_livrable(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/x")
+    (case / "sources" / "doc.pdf").write_bytes(b"%PDF")
+    os.utime(case / "sources" / "doc.pdf", (1_900_000_000, 1_900_000_000))
+    out = tableau(project).stdout
+    assert "source plus récente que le dernier livrable" not in out
+
+
+def test_tableau_activity_date_uses_paris_timezone(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/tz")
+    note = case / "output" / "note.md"
+    note.write_text("# n\n", encoding="utf-8")
+    os.utime(case / "NOTES.md", (1_000_000_000, 1_000_000_000))
+    # 2026-01-01 23:30 UTC → 2026-01-02 en Europe/Paris (hiver UTC+1)
+    os.utime(note, (1767319800, 1767319800))
+    out = tableau(project).stdout
+    assert "| activites/tz |" in out
+    assert "| 2026-01-02 |" in out
 
 
 def test_tableau_flags_sources_newer_than_last_output(tmp_path: Path):

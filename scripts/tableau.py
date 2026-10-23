@@ -136,22 +136,31 @@ def paris_stamp(stamp: str) -> str:
     return local.strftime("%Y-%m-%d %H:%M")
 
 
-def latest_mtime(case: Path, folders: tuple[str, ...]) -> float:
+def last_activity_mtime(case: Path) -> float:
     best = 0.0
-    for name in folders:
-        root = case / name
-        if not root.is_dir():
-            continue
-        for path in root.rglob("*"):
+    notes = case / "NOTES.md"
+    if notes.is_file():
+        best = max(best, notes.stat().st_mtime)
+    output = case / "output"
+    if output.is_dir():
+        for path in output.rglob("*.md"):
             if path.is_file():
                 best = max(best, path.stat().st_mtime)
     return best
 
 
+def fmt_activity_date(mtime: float) -> str:
+    if mtime <= 0:
+        return "—"
+    when = datetime.fromtimestamp(mtime, tz=timezone.utc).astimezone(PARIS)
+    return when.strftime("%Y-%m-%d")
+
+
 def fmt_date(mtime: float) -> str:
     if mtime <= 0:
         return "—"
-    return datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+    when = datetime.fromtimestamp(mtime, tz=timezone.utc).astimezone(PARIS)
+    return when.strftime("%Y-%m-%d")
 
 
 def count_sources(case: Path) -> tuple[int, float]:
@@ -212,20 +221,29 @@ def missing_mirrors(case: Path) -> list[str]:
     return missing
 
 
-def quality_lists(case: Path) -> tuple[list[str], list[str], list[str]]:
+def _list_field(payload: dict, key: str) -> list[str]:
+    value = payload.get(key)
+    if not isinstance(value, list):
+        return []
+    return [str(x) for x in value if str(x).strip()]
+
+
+def quality_state(case: Path) -> tuple[bool, list[str], list[str], list[str]]:
     path = case / "extracts" / "_quality.json"
     if not path.is_file():
-        return [], [], []
+        return False, [], [], []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return [], [], []
+        return False, [], [], []
     if not isinstance(payload, dict):
-        return [], [], []
-    stale = [str(x) for x in (payload.get("stale") or []) if str(x).strip()]
-    ocr = [str(x) for x in (payload.get("needs_ocr") or []) if str(x).strip()]
-    disputed = [str(x) for x in (payload.get("vlm_disputed") or []) if str(x).strip()]
-    return stale, ocr, disputed
+        return False, [], [], []
+    return (
+        True,
+        _list_field(payload, "stale"),
+        _list_field(payload, "needs_ocr"),
+        _list_field(payload, "vlm_disputed"),
+    )
 
 
 def count_section_bullets(notes: Path, heading: str) -> int:
@@ -251,19 +269,18 @@ def count_section_bullets(notes: Path, heading: str) -> int:
 
 def build_alerts(case: Path) -> str:
     parts: list[str] = []
-    stale, ocr, _disputed = quality_lists(case)
-    for name in stale:
+    quality_ok, stale, ocr, _disputed = quality_state(case)
+    if not quality_ok:
+        parts.append("inventaire non extrait")
+    for name in sorted(stale):
         parts.append(f"périmé: {name}")
-    for name in ocr:
+    for name in sorted(ocr):
         parts.append(f"ocr: {name}")
-    for rel in missing_mirrors(case):
+    for rel in sorted(missing_mirrors(case)):
         parts.append(f"non extrait: {rel}")
-    src_latest = 0.0
     _count, src_latest = count_sources(case)
     out_latest = last_output_mtime(case)
-    if src_latest > out_latest and out_latest > 0:
-        parts.append("source plus récente que le dernier livrable")
-    elif src_latest > 0 and out_latest == 0:
+    if out_latest > 0 and src_latest > out_latest:
         parts.append("source plus récente que le dernier livrable")
     notes = case / "NOTES.md"
     if notes.is_file():
@@ -276,17 +293,13 @@ def build_alerts(case: Path) -> str:
                 parts.append(f"Valeurs à confirmer: {confirm}")
         except UnicodeDecodeError:
             raise
-    if not parts:
-        q = case / "extracts" / "_quality.json"
-        if not q.is_file():
-            parts.append("inventaire non extrait")
     return "; ".join(parts) if parts else "—"
 
 
 def row_for_case(project: Path, case: Path, roles: dict[str, list[str]]) -> dict[str, str]:
     rel = case_rel(project, case)
     role = role_of(rel, roles) or "—"
-    activity = latest_mtime(case, CASE_DIRS)
+    activity = last_activity_mtime(case)
     src_n, src_latest = count_sources(case)
     livrables = count_livrables(case)
     sources_cell = f"{src_n}" if src_n else "0"
@@ -295,7 +308,7 @@ def row_for_case(project: Path, case: Path, roles: dict[str, list[str]]) -> dict
     return {
         "affaire": rel,
         "role": role,
-        "activity": fmt_date(activity),
+        "activity": fmt_activity_date(activity),
         "_sort": activity,
         "sources": sources_cell,
         "livrables": str(livrables),

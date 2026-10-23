@@ -272,7 +272,10 @@ Le code ne connaît pas ces noms. Un autre projet en écrit d’autres.
 
 `/tableau` appelle `case_digest(kind="tableau")` : le script écrit `TABLEAU.md` à
 la racine du projet et l’agent recopie le tableau dans le chat. Aucun fichier
-sous `sources/` n’est modifié.
+sous `sources/` n’est modifié. Un `projet.json` minimal (par exemple
+`{"roles":{"affaire":"."}}`) suffit pour obtenir un tableau (code 0) : seuls
+`roles` et `ignore` sont lus par `tableau.py`. `carte.py` exige en revanche les
+clés habituelles de marqueur et refuse ce fichier minimal — comportement voulu.
 
 Cinq règles, les mêmes que le métier (spec et ICD d’un côté, définition et
 justification de l’autre, rapport d’essai à part, contrat à part) :
