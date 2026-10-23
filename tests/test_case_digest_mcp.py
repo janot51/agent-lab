@@ -19,15 +19,32 @@ def _load_mcp():
     return mod
 
 
-def test_case_digest_rejects_dash_in_files():
-    mod = _load_mcp()
-    out = mod.case_digest(
-        "suggest",
-        files="extracts/z.md,--root,/tmp/autre",
-        case_dir=str(HOME),
+def _toy_case(tmp_path: Path) -> Path:
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    (case / "extracts" / "z.md").write_text(
+        "<!-- page:1 method:native -->\n\nREQ-01A1 texte\n",
+        encoding="utf-8",
     )
-    assert "ECHEC" in out or "chemin refuse" in out.lower()
-    assert "suggest.py" not in out or "ECHEC" in out
+    return case
+
+
+def test_case_digest_rejects_dash_in_files(tmp_path: Path):
+    mod = _load_mcp()
+    case = _toy_case(tmp_path)
+    autre = tmp_path / "autre"
+    autre.mkdir()
+    payloads = (
+        f"extracts/z.md,--root,{autre}",
+        "--new=x",
+        "-h",
+    )
+    for files in payloads:
+        out = mod.case_digest("suggest", files=files, case_dir=str(case))
+        assert out.startswith("ECHEC (code 2).")
+        assert "chemin refuse" in out.lower()
+        assert not list(autre.rglob("*.sqlite"))
 
 
 def test_case_digest_single_resolve_case():

@@ -242,6 +242,27 @@ def test_tableau_is_not_indexed_by_carte(tmp_path: Path):
     assert "TABLEAU.md" not in search.stdout
 
 
+def test_tableau_caps_at_fifty_cases(tmp_path: Path):
+    project = make_project(tmp_path)
+    for index in range(55):
+        make_case(project, f"activites/c{index:02d}")
+    result = tableau(project)
+    assert result.returncode == 0
+    assert "5 affaires de plus" in result.stdout
+    rows = [ln for ln in result.stdout.splitlines() if ln.startswith("| activites/")]
+    assert len(rows) == 50
+
+
+def test_tableau_role_from_projet_json(tmp_path: Path):
+    project = make_project(
+        tmp_path,
+        roles={"sujets": ["sujets"], "activites": ["activites"]},
+    )
+    make_case(project, "sujets/theme")
+    out = tableau(project).stdout
+    assert "| sujets/theme | sujets |" in out
+
+
 def test_tableau_minimal_projet_json(tmp_path: Path):
     project = make_project(tmp_path, roles={})
     make_case(project, "dossier/affaire")

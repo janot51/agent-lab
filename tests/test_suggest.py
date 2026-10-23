@@ -5,7 +5,9 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -391,6 +393,144 @@ def test_vlm_hit_marked_a_confirmer(tmp_path: Path):
     )
     out = run_script("suggest.py", ["--root", ".", "--new", "extracts/a.md"], case)
     assert "à confirmer" in out.stdout
+
+
+def test_unavailable_when_fts_rebuild_fails(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    mod = load_suggest()
+    with patch.object(mod, "run_carte", return_value=None):
+        code = mod.main(["--root", str(case)])
+    assert code == 0
+
+
+def test_output_header_counts_pistes(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.md",
+        "<!-- page:1 method:native -->\n\nREF-11X2 needlewordone\n",
+        "2026-02-01T00:00:00Z",
+    )
+    write_extract(
+        case,
+        "extracts/b.md",
+        "<!-- page:1 method:native -->\n\nREF-11X2 needlewordone copie\n",
+        "2026-01-01T00:00:00Z",
+    )
+    out = run_script("suggest.py", ["--root", ".", "--new", "extracts/a.md"], case)
+    assert out.returncode == 0
+    assert "PISTES (heuristique, à vérifier)" in out.stdout
+    assert "1 piste(s)" in out.stdout
+
+
+def test_suggest_emits_at_most_eight_pistes(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/hub.md",
+        "<!-- page:1 method:native -->\n\nREQ-77A1 alimentation stable\n",
+        "2026-01-01T00:00:00Z",
+    )
+    for idx in range(10):
+        write_extract(
+            case,
+            f"extracts/new{idx}.md",
+            "<!-- page:1 method:native -->\n\nREQ-77A1 alimentation stable\n",
+            f"2026-02-{idx + 1:02d}T00:00:00Z",
+        )
+    paths = [f"extracts/new{idx}.md" for idx in range(10)]
+    out = run_script("suggest.py", ["--root", ".", "--new", *paths], case)
+    assert out.returncode == 0
+    lines = [ln for ln in out.stdout.splitlines() if ln.startswith("[ ]")]
+    assert len(lines) == 8
+    assert "8 piste(s)" in out.stdout
+
+
+def _case_file_snapshot(case: Path) -> dict[str, float]:
+    snap: dict[str, float] = {}
+    for path in case.rglob("*"):
+        if path.is_file():
+            snap[path.relative_to(case).as_posix()] = path.stat().st_mtime_ns
+    return snap
+
+
+def test_suggest_leaves_case_tree_unchanged(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.md",
+        "<!-- page:1 method:native -->\n\nREQ-66D3 alimentation\n",
+        "2026-02-01T00:00:00Z",
+    )
+    write_extract(
+        case,
+        "extracts/b.md",
+        "<!-- page:1 method:native -->\n\nREQ-66D3 alimentation copie\n",
+        "2026-01-01T00:00:00Z",
+    )
+    before = _case_file_snapshot(case)
+    run_script("suggest.py", ["--root", ".", "--new", "extracts/a.md"], case)
+    after = _case_file_snapshot(case)
+    assert before == after
+
+
+def test_suggest_new_extract_not_in_its_own_pistes(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-55E4 alimentation\n",
+        "2026-02-01T00:00:00Z",
+        source_name="a.txt",
+    )
+    write_extract(
+        case,
+        "extracts/b.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-55E4 alimentation copie\n",
+        "2026-01-01T00:00:00Z",
+        source_name="b.txt",
+    )
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case,
+    )
+    assert "[extracts/a.txt.md" not in out.stdout
+    assert "b.txt.md" in out.stdout
+
+
+def test_suggest_output_has_no_invented_citation(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-44F5 alimentation\n",
+        "2026-02-01T00:00:00Z",
+        source_name="a.txt",
+    )
+    write_extract(
+        case,
+        "extracts/b.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-44F5 alimentation copie\n",
+        "2026-01-01T00:00:00Z",
+        source_name="b.txt",
+    )
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case,
+    )
+    cites = re.findall(r"\[(extracts/[^\]]+)\]", out.stdout)
+    assert cites
+    fts = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--query", '"req-44f5"', "--limit", "12"],
+        case,
+    )
+    assert fts.returncode == 0
+    for cite in cites:
+        path = cite.split("#", 1)[0]
+        assert path in fts.stdout
 
 
 def test_suggest_deterministic_output(tmp_path: Path):
