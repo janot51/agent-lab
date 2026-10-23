@@ -176,6 +176,38 @@ def candidate_cases(
     return ordered
 
 
+def picker_cases(
+    active_dir: Path | None,
+    other_dirs: list[Path],
+    explicit: Path | None,
+    files: list[Path],
+) -> list[Path]:
+    """Liste pour le sélecteur d'ajout : tout le projet de la dernière affaire connue."""
+    recent = recent_cases()
+    project = find_project(recent[0]) if recent else None
+    if project is None and active_dir is not None:
+        project = find_project(active_dir)
+    if project is not None:
+        ordered = order_cases(list_cases(project), recent)
+    else:
+        ordered = []
+    known = {case.resolve() for case in ordered}
+    for raw in other_dirs:
+        case = find_case(raw)
+        if case is None:
+            continue
+        key = case.resolve()
+        if key not in known:
+            known.add(key)
+            ordered.append(key)
+    for case in candidate_cases(explicit, [], files):
+        key = case.resolve()
+        if key not in known:
+            known.add(key)
+            ordered.append(key)
+    return ordered
+
+
 def recent_cases(limit: int = 20) -> list[Path]:
     """Affaires vues dans le journal, de la plus récente à la plus ancienne."""
     path = log_file()

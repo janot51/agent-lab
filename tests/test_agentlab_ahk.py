@@ -86,21 +86,57 @@ def test_candidate_cases_recent_log_is_last_resort(tmp_path: Path):
     assert ordered == [case.resolve()]
 
 
+def test_picker_cases_includes_unlogged_project_case(tmp_path: Path):
+    project = tmp_path / "PROJ"
+    (project / ".agent-lab").mkdir(parents=True)
+    logged = make_case(project / "logged")
+    missing = make_case(project / "not-logged")
+    cli.append_log(logged, "a.pdf", "ok", 0)
+    ordered = cli.picker_cases(None, [], None, [])
+    names = {path.name for path in ordered}
+    assert "not-logged" in names
+    assert "logged" in names
+
+
 import agentlab_ahk as ahk  # noqa: E402
 
 
-def _write_handoff(tmp_path: Path, hints: list[str], items: str) -> Path:
+def _handoff(
+    active: str | Path | None = None,
+    other: list[str | Path] | None = None,
+    items: str = "",
+) -> ahk.Handoff:
+    active_dir = Path(active) if active else None
+    other_dirs = [Path(item) for item in (other or [])]
+    return ahk.Handoff(active_dir, other_dirs, items)
+
+
+def _write_handoff(
+    tmp_path: Path,
+    hints: list[str] | None = None,
+    items: str = "",
+    *,
+    active: str = "",
+    other: list[str] | None = None,
+) -> Path:
+    if hints is not None:
+        active = hints[0] if hints else ""
+        other = hints[1:] if len(hints) > 1 else []
     path = ahk.handoff_dir() / "exchange.txt"
-    body = "\n".join(hints) + "\n" + ahk.SEP + "\n" + items
+    body = f"{ahk.ACTIVE_MARK}\n{active}\n{ahk.OTHER_MARK}\n"
+    for line in other or []:
+        body += f"{line}\n"
+    body += f"{ahk.SEP}\n{items}"
     path.write_text(body, encoding="utf-8")
     return path
 
 
 def test_read_handoff_splits_hints_and_items(tmp_path: Path):
     path = _write_handoff(tmp_path, ["/a/hint", "/b/hint"], "ligne1\nligne2")
-    hints, text = ahk.read_handoff(path, keep=True)
-    assert hints == [Path("/a/hint"), Path("/b/hint")]
-    assert text == "ligne1\nligne2"
+    handoff = ahk.read_handoff(path, keep=True)
+    assert handoff.active_dir == Path("/a/hint")
+    assert handoff.other_dirs == [Path("/b/hint")]
+    assert handoff.items_text == "ligne1\nligne2"
 
 
 def test_read_handoff_deletes_file_after_read(tmp_path: Path):
@@ -120,8 +156,8 @@ def test_read_handoff_keeps_long_add_payload(tmp_path: Path):
     long_paths = "\n".join(f"/tmp/{'a' * 2000}_{i}.pdf" for i in range(3))
     assert len(long_paths) > ahk.MAX_TEXT
     path = _write_handoff(tmp_path, [], long_paths)
-    _hints, text = ahk.read_handoff(path, keep=True)
-    assert text == long_paths
+    handoff = ahk.read_handoff(path, keep=True)
+    assert handoff.items_text == long_paths
 
 
 def test_do_cite_truncates_long_citation_text(tmp_path: Path, monkeypatch):
@@ -137,15 +173,57 @@ def test_do_cite_truncates_long_citation_text(tmp_path: Path, monkeypatch):
         return None, None
 
     monkeypatch.setattr(osrc, "parse_cite", fake_parse)
-    ahk.do_cite([case], cite)
+    ahk.do_cite(_handoff(case, items=cite))
     assert seen == [ahk.MAX_TEXT]
 
 
 def test_handoff_keeps_special_filenames(tmp_path: Path):
     name = "pièce & (1) ; $x %PATH% é.pdf"
     path = _write_handoff(tmp_path, [], name)
-    _hints, text = ahk.read_handoff(path, keep=True)
-    assert text == name
+    handoff = ahk.read_handoff(path, keep=True)
+    assert handoff.items_text == name
+
+
+def test_add_other_explorer_window_triggers_picker(tmp_path: Path, monkeypatch):
+    project = tmp_path / "PROJ"
+    (project / ".agent-lab").mkdir(parents=True)
+    case_y = make_case(project / "affaireY")
+    cli.append_log(case_y, "a.pdf", "ok", 0)
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    fichier = downloads / "doc.pdf"
+    fichier.write_bytes(b"x")
+    picker_used = []
+
+    def fake_picker(ordered, root, preselect):
+        picker_used.append(True)
+        return ordered[0]
+
+    monkeypatch.setattr(ahk, "pick_case", fake_picker)
+    monkeypatch.setattr(ahk, "add", lambda *args, **kwargs: (0, "ok"))
+    code, _ = ahk.do_add(
+        _handoff(active=downloads, other=[case_y], items=str(fichier)),
+    )
+    assert picker_used
+    assert code == 0
+
+
+def test_add_active_explorer_on_case_resolves_without_picker(tmp_path: Path, monkeypatch):
+    project = tmp_path / "PROJ"
+    (project / ".agent-lab").mkdir(parents=True)
+    case = make_case(project / "affaireX")
+    ref = project / "reference"
+    ref.mkdir()
+    fichier = ref / "doc.pdf"
+    fichier.write_bytes(b"x")
+
+    def fail_picker(*_args):
+        raise AssertionError("picker should not run")
+
+    monkeypatch.setattr(ahk, "pick_case", fail_picker)
+    monkeypatch.setattr(ahk, "add", lambda *args, **kwargs: (0, "ok"))
+    code, _ = ahk.do_add(_handoff(active=case, other=[project], items=str(fichier)))
+    assert code == 0
 
 
 def test_add_uses_resolved_case_not_file_location(tmp_path: Path, monkeypatch):
@@ -166,7 +244,7 @@ def test_add_uses_resolved_case_not_file_location(tmp_path: Path, monkeypatch):
         md.write_text("texte\n", encoding="utf-8")
         return FakeProc()
 
-    code, _message = ahk.do_add([case], str(outside), runner=fake_runner)
+    code, _message = ahk.do_add(_handoff(case, items=str(outside)), runner=fake_runner)
     assert code == 0
     assert (case / "sources" / "doc.pdf").is_file()
     assert calls
@@ -180,7 +258,7 @@ def test_add_refuses_more_than_max_files(tmp_path: Path):
         p = tmp_path / f"f{i}.txt"
         p.write_text("x", encoding="utf-8")
     lines = "\n".join(str(tmp_path / f"f{i}.txt") for i in range(count))
-    code, message = ahk.do_add([case], lines)
+    code, message = ahk.do_add(_handoff(case, items=lines))
     assert code == 6
     assert "Trop de fichiers sélectionnés" in message
     assert str(count) in message
@@ -196,14 +274,14 @@ def test_add_keeps_many_long_paths_intact(tmp_path: Path, monkeypatch):
         captured.extend(files)
         return 0, str(len(files))
 
-    monkeypatch.setattr(ahk, "_resolve_add_case", lambda *_a: case)
+    monkeypatch.setattr(ahk, "_resolve_add_case", lambda *_a: (case, None))
     monkeypatch.setattr(
         ahk,
         "expand_inputs",
         lambda argv: [Path(arg) for arg in argv],
     )
     monkeypatch.setattr(ahk, "add", fake_add)
-    code, message = ahk.do_add([case], "\n".join(lines))
+    code, message = ahk.do_add(_handoff(case, items="\n".join(lines)))
     assert len(captured) == 3
     assert len(str(captured[0])) > 1800
     assert code == 0
@@ -211,7 +289,7 @@ def test_add_keeps_many_long_paths_intact(tmp_path: Path, monkeypatch):
 
 
 def test_add_without_case_returns_3(tmp_path: Path):
-    code, message = ahk.do_add([], "fichier.pdf")
+    code, message = ahk.do_add(_handoff(items="fichier.pdf"))
     assert code == 3
     assert "Explorateur" in message
 
@@ -222,7 +300,7 @@ def test_add_duplicate_is_reported_not_copied(tmp_path: Path):
     (case / "sources" / "a.pdf").write_bytes(payload)
     incoming = tmp_path / "b.pdf"
     incoming.write_bytes(payload)
-    code, message = ahk.do_add([case], str(incoming))
+    code, message = ahk.do_add(_handoff(case, items=str(incoming)))
     assert code == 0
     assert "doublon" in message
     assert not (case / "sources" / "b.pdf").exists()
@@ -254,7 +332,7 @@ def test_cite_launches_acrobat_with_exact_arguments(tmp_path: Path, monkeypatch)
     import open_source as osrc  # noqa: E402
 
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
-    code, _ = ahk.do_cite([case], "[extracts/spec.pdf.md#page:2]", popen=popen)
+    code, _ = ahk.do_cite(_handoff(case, items="[extracts/spec.pdf.md#page:2]"), popen=popen)
     assert code == 0
     assert launched == [[str(fake_acrobat), "/n", "/A", "page=2", str(pdf.resolve())]]
 
@@ -310,20 +388,20 @@ def test_cite_accepts_variants(tmp_path: Path, cite: str, monkeypatch):
     def popen(_args):
         return None
 
-    code, _ = ahk.do_cite([case], cite, popen=popen)
+    code, _ = ahk.do_cite(_handoff(case, items=cite), popen=popen)
     assert code == 0
 
 
 def test_cite_rejects_plain_text(tmp_path: Path):
     case = make_case(tmp_path / "affaire")
-    code, message = ahk.do_cite([case], "pas une citation")
+    code, message = ahk.do_cite(_handoff(case, items="pas une citation"))
     assert code == 2
     assert "non reconnue" in message
 
 
 def test_cite_rejects_page_zero(tmp_path: Path):
     case = make_case(tmp_path / "affaire")
-    code, message = ahk.do_cite([case], "[extracts/a.pdf.md#page:0]")
+    code, message = ahk.do_cite(_handoff(case, items="[extracts/a.pdf.md#page:0]"))
     assert code == 2
     assert "invalide" in message
 
@@ -335,14 +413,31 @@ def test_cite_mail_citation_is_not_opened(tmp_path: Path, monkeypatch):
     def popen(args):
         launched.append(args)
 
-    code, _ = ahk.do_cite([case], "[output/note.md#mail]", popen=popen)
+    code, _ = ahk.do_cite(_handoff(case, items="[output/note.md#mail]"), popen=popen)
     assert code == 2
     assert not launched
 
 
+def test_cite_failure_leaves_journal_unchanged(tmp_path: Path, monkeypatch):
+    case1 = make_case(tmp_path / "one")
+    case2 = make_case(tmp_path / "two")
+    case3 = make_case(tmp_path / "three")
+    log_path = cli.log_file()
+    before = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import open_source as osrc  # noqa: E402
+
+    monkeypatch.setattr(osrc, "open_citation", lambda *_a, **_k: (3, "absent"))
+    ahk.do_cite(
+        _handoff(active=case1, other=[case2, case3], items="[extracts/a.pdf.md#page:1]"),
+    )
+    after = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
+    assert before == after
+
+
 def test_cite_refuses_traversal(tmp_path: Path):
     case = make_case(tmp_path / "affaire")
-    code, message = ahk.do_cite([case], "[../extracts/x.pdf.md#page:1]")
+    code, message = ahk.do_cite(_handoff(case, items="[../extracts/x.pdf.md#page:1]"))
     assert code != 0
 
 
@@ -371,7 +466,7 @@ def test_cite_tries_next_case_when_first_fails(tmp_path: Path, monkeypatch):
     def popen(_args):
         calls.append(1)
 
-    code, message = ahk.do_cite([case1, case2], "[extracts/a.pdf.md#page:1]", popen=popen)
+    code, message = ahk.do_cite(_handoff(other=[case1, case2], items="[extracts/a.pdf.md#page:1]"), popen=popen)
     assert code == 0
     assert case2.name in message
     assert len(calls) == 1
@@ -396,7 +491,7 @@ def test_cite_message_names_case_and_pdf(tmp_path: Path, monkeypatch):
     import open_source as osrc  # noqa: E402
 
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
-    code, message = ahk.do_cite([case], "[extracts/a.pdf.md#page:1]", popen=lambda _a: None)
+    code, message = ahk.do_cite(_handoff(case, items="[extracts/a.pdf.md#page:1]"), popen=lambda _a: None)
     assert code == 0
     assert "MonAffaire" in message
     assert "a.pdf" in message
@@ -410,8 +505,10 @@ def test_chat_logs_case_and_calls_launcher(tmp_path: Path, monkeypatch):
         seen.append(list(argv))
         return 0
 
-    monkeypatch.setattr(ahk, "chat_main", fake_main)
-    code = ahk.do_chat([case])
+    import agentlab_chat
+
+    monkeypatch.setattr(agentlab_chat, "main", fake_main)
+    code = ahk.do_chat(_handoff(case))
     assert code == 0
     assert seen == [[str(case)]]
     assert cli.recent_cases() == [case.resolve()]
@@ -420,12 +517,14 @@ def test_chat_logs_case_and_calls_launcher(tmp_path: Path, monkeypatch):
 
 
 def test_chat_without_case_returns_3(tmp_path: Path):
-    assert ahk.do_chat([]) == 3
+    assert ahk.do_chat(_handoff()) == 3
 
 
 def test_chat_failure_keeps_console_open(tmp_path: Path, monkeypatch):
     case = make_case(tmp_path / "affaire")
-    monkeypatch.setattr(ahk, "chat_main", lambda _argv: 5)
+    import agentlab_chat
+
+    monkeypatch.setattr(agentlab_chat, "main", lambda _argv: 5)
     monkeypatch.setattr(ahk, "_chat_error_in_console", lambda: True)
     calls: list[tuple[str, str]] = []
 
@@ -433,7 +532,7 @@ def test_chat_failure_keeps_console_open(tmp_path: Path, monkeypatch):
         calls.append((message, title))
 
     monkeypatch.setattr(ahk, "show_report", fake_show)
-    code = ahk.do_chat([case])
+    code = ahk.do_chat(_handoff(case))
     assert code == 5
     assert len(calls) == 1
     assert calls[0][1] == "agent-lab — chat"
@@ -499,7 +598,9 @@ def test_log_written_outside_case_dirs(tmp_path: Path, monkeypatch):
         return 0, "ok"
 
     monkeypatch.setattr(ahk, "do_cite", fake_cite)
-    monkeypatch.setattr(ahk, "chat_main", lambda _argv: 0)
+    import agentlab_chat
+
+    monkeypatch.setattr(agentlab_chat, "main", lambda _argv: 0)
     before = {
         name: set((case / name).rglob("*"))
         for name in cli.CASE_DIRS

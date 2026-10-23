@@ -31,45 +31,37 @@ Tip(text) {
 ExplorerContext() {
     activeHwnd := WinGetID("A")
     shell := ComObject("Shell.Application")
-    hints := []
+    activeDir := ""
+    otherDirs := []
     selected := []
     for window in shell.Windows {
         try {
-            if (window.HWND != activeHwnd)
-                continue
             folder := window.Document.Folder
             folderPath := folder.Self.Path
-            if (folderPath != "")
-                hints.Push(folderPath)
-            for item in window.Document.SelectedItems() {
-                if (item.IsFolder)
-                    continue
-                path := item.Path
-                if (path != "")
-                    selected.Push(path)
-            }
+            if (window.HWND = activeHwnd) {
+                if (folderPath != "")
+                    activeDir := folderPath
+                for item in window.Document.SelectedItems() {
+                    if (item.IsFolder)
+                        continue
+                    path := item.Path
+                    if (path != "")
+                        selected.Push(path)
+                }
+            } else if (folderPath != "")
+                otherDirs.Push(folderPath)
         }
     }
-    for window in shell.Windows {
-        try {
-            if (window.HWND = activeHwnd)
-                continue
-            folder := window.Document.Folder
-            folderPath := folder.Self.Path
-            if (folderPath != "")
-                hints.Push(folderPath)
-        }
-    }
-    return {hints: hints, selected: selected}
+    return {active_dir: activeDir, other_dirs: otherDirs, selected: selected}
 }
 
-WriteHandoff(hints, itemsText) {
+WriteHandoff(activeDir, otherDirs, itemsText) {
     dir := EnvGet("LOCALAPPDATA") "\agent-lab\ahk"
     DirCreate dir
     path := dir "\" A_TickCount ".txt"
-    lines := ""
-    for hint in hints
-        lines .= hint "`n"
+    lines := "<<<ACTIVE_DIR>>>`n" activeDir "`n<<<OTHER_DIRS>>>`n"
+    for dirPath in otherDirs
+        lines .= dirPath "`n"
     lines .= "<<<ITEMS>>>`n" itemsText
     FileAppend lines, path, "UTF-8"
     return path
@@ -105,7 +97,7 @@ AddFromExplorer(*) {
     items := ""
     for path in ctx.selected
         items .= path "`n"
-    handoff := WriteHandoff(ctx.hints, RTrim(items, "`n"))
+    handoff := WriteHandoff(ctx.active_dir, ctx.other_dirs, RTrim(items, "`n"))
     RunHelper("add", handoff, true)
 }
 
@@ -116,13 +108,13 @@ OpenCitation(*) {
         return
     }
     ctx := ExplorerContext()
-    handoff := WriteHandoff(ctx.hints, text)
+    handoff := WriteHandoff(ctx.active_dir, ctx.other_dirs, text)
     RunHelper("cite", handoff, false)
 }
 
 OpenChat(*) {
     ctx := ExplorerContext()
-    handoff := WriteHandoff(ctx.hints, "")
+    handoff := WriteHandoff(ctx.active_dir, ctx.other_dirs, "")
     RunHelper("chat", handoff, true)
 }
 
