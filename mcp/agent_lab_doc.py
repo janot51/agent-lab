@@ -31,6 +31,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -101,7 +103,7 @@ def _trace_write(name: str, code: int, ms: int, cwd: Path) -> None:
     try:
         log_path = _trace_log_path()
         _trace_rotate(log_path)
-        stamp = __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         line = f"{stamp} {name} code={code} ms={ms} case={cwd.name}\n"
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(line)
@@ -113,7 +115,7 @@ def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
     script = SCRIPTS / name
     if not script.is_file():
         return 4, "", f"script absent : {script}"
-    started = __import__("time").perf_counter()
+    started = time.perf_counter()
     proc = subprocess.run(
         [PYTHON, str(script), *args],
         cwd=str(cwd),
@@ -124,7 +126,7 @@ def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
         timeout=3600,
         env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
     )
-    elapsed_ms = int((__import__("time").perf_counter() - started) * 1000)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
     _trace_write(name, proc.returncode, elapsed_ms, cwd)
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
@@ -1545,15 +1547,22 @@ def doc_check_citations(file: str, case_dir: str = "") -> str:
 )
 def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
     """Pistes de fin d'ingest ou tableau de bord projet."""
-    _ = resolve_case(case_dir)
+    root = resolve_case(case_dir)
     k = (kind or "").strip().lower()
     if k not in ("suggest", "tableau"):
         return (
             "Argument invalide : kind doit valoir 'suggest' ou 'tableau'."
         )
-    root = resolve_case(case_dir)
     if k == "suggest":
         parts = [p.strip() for p in (files or "").split(",") if p.strip()][:10]
+        for part in parts:
+            if part.startswith("-"):
+                return fail(
+                    2,
+                    f"chemin refuse : {part}",
+                    "chaque entree de files est un chemin sous sources/ ou extracts/, "
+                    "sans option en ligne de commande",
+                )
         args = ["--root", "."]
         if parts:
             args.extend(["--new", *parts])
