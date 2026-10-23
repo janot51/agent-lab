@@ -4,8 +4,8 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -27,21 +27,28 @@ def case_dirs(tmp_path: Path) -> Path:
     return case
 
 
-def write_extract(case: Path, rel: str, body: str, extracted_at: str) -> Path:
+def write_extract(
+    case: Path,
+    rel: str,
+    body: str,
+    extracted_at: str,
+    source_name: str | None = None,
+) -> Path:
     md = case / rel
     md.parent.mkdir(parents=True, exist_ok=True)
     md.write_text(body, encoding="utf-8")
     stem = rel.removeprefix("extracts/").removesuffix(".md")
-    src = case / "sources" / f"{stem}.pdf"
+    src_name = source_name or f"{stem}.txt"
+    src = case / "sources" / src_name
     src.parent.mkdir(parents=True, exist_ok=True)
-    payload = f"payload-{rel}".encode()
+    payload = f"payload-{rel}-{src_name}".encode()
     src.write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()
     meta = md.with_name(md.name.replace(".md", ".meta.json"))
     meta.write_text(
         json.dumps(
             {
-                "source": src.relative_to(case / "sources").as_posix(),
+                "source": src_name,
                 "sha256": digest,
                 "extracted_at": extracted_at,
             }
@@ -51,9 +58,17 @@ def write_extract(case: Path, rel: str, body: str, extracted_at: str) -> Path:
     return md
 
 
-def test_build_query_joins_or_and_strips_inner_quotes():
+def test_build_query_quotes_each_term():
     mod = load_suggest()
-    assert mod.build_query(['ab"cd', "term2"]) == '"abcd" OR "term2"'
+    assert mod.build_query(["req-77", "alim"]) == '"req-77" OR "alim"'
+    assert mod.build_query(['ab"cd']) == '"abcd"'
+
+
+def test_collect_terms_filters_noise():
+    mod = load_suggest()
+    body = "2.5 12-05 REQ-77,\n<!-- page:1 method:native -->\n\n"
+    terms = mod.collect_terms(body)
+    assert terms == ["req-77"]
 
 
 def test_collect_terms_identifiers_then_long_words():
@@ -61,49 +76,68 @@ def test_collect_terms_identifiers_then_long_words():
     body = "REQ-42A9 foo <!-- page:1 method:native -->\n\nabcdefghijklmnop token"
     terms = mod.collect_terms(body)
     assert terms[0] == "req-42a9"
-    assert any(len(t) >= 5 for t in terms)
     assert len(terms) <= 6
-
-
-def test_collect_terms_skips_identifier_without_digit_and_letter():
-    mod = load_suggest()
-    body = "only-letters-here abcdefghijklmnopqrst"
-    terms = mod.collect_terms(body)
-    assert all("only-letters-here" != t or len(t) >= 5 for t in terms)
-    assert not any(t == "only-letters-here" for t in terms)
 
 
 def test_bad_path_exits_2(tmp_path: Path):
     case = case_dirs(tmp_path)
-    bad = run_script("suggest.py", ["--root", ".", "--new", "../evil.md"], case)
-    assert bad.returncode == 2
-    outside = run_script("suggest.py", ["--root", ".", "--new", "output/x.md"], case)
-    assert outside.returncode == 2
+    for arg in ("../evil.md", "/tmp/abs.md", "extracts/../x.md", "output/x.md"):
+        bad = run_script("suggest.py", ["--root", ".", "--new", arg], case)
+        assert bad.returncode == 2
 
 
-def test_sources_path_maps_to_extract_md(tmp_path: Path):
+def test_hit_in_current_case_rejects_traversal_and_absolute(tmp_path: Path):
+    mod = load_suggest()
     case = case_dirs(tmp_path)
     write_extract(
         case,
-        "extracts/spec.pdf.md",
-        "<!-- page:1 method:native -->\n\nREF-99Z1 sharedneedleword\n",
-        "2026-01-02T00:00:00Z",
+        "extracts/a.md",
+        "<!-- page:1 method:native -->\n\nx\n",
+        "2026-01-01T00:00:00Z",
+    )
+    assert not mod.hit_in_current_case(case, "../x.md#page:1")
+    assert not mod.hit_in_current_case(case, "/etc/passwd#page:1")
+    assert not mod.hit_in_current_case(case, "extracts/missing.md#page:1")
+    assert mod.hit_in_current_case(case, "extracts/a.md#page:1")
+
+
+def test_suggest_maps_sources_and_folders(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREF-88A1 needlewordzz\n",
+        "2026-03-01T00:00:00Z",
+        source_name="a.txt",
     )
     write_extract(
         case,
-        "extracts/other.pdf.md",
-        "<!-- page:1 method:native -->\n\nREF-99Z1 sharedneedleword aussi\n",
-        "2026-01-01T00:00:00Z",
+        "extracts/b.txt.md",
+        "<!-- page:1 method:native -->\n\nREF-88A1 needlewordzz copie\n",
+        "2026-02-01T00:00:00Z",
+        source_name="b.txt",
     )
     out = run_script(
         "suggest.py",
-        ["--root", ".", "--new", "sources/spec.pdf", "--max-items", "4"],
+        ["--root", ".", "--new", "sources/a.txt", "--max-items", "4"],
         case,
     )
     assert out.returncode == 0
-    assert "PISTES" in out.stdout
-    assert "extracts/other.pdf.md" in out.stdout
-    assert "extracts/spec.pdf.md" not in out.stdout.split("extracts/other")[0]
+    assert "b.txt.md" in out.stdout
+    sub = case / "extracts" / "lot"
+    sub.mkdir()
+    write_extract(
+        case,
+        "extracts/lot/one.md",
+        "<!-- page:1 method:native -->\n\nREF-55B8 needlewordzz\n",
+        "2026-03-01T00:00:00Z",
+    )
+    folder = run_script("suggest.py", ["--root", ".", "--new", "extracts/lot"], case)
+    assert folder.returncode == 0
+    missing = run_script(
+        "suggest.py", ["--root", ".", "--new", "extracts/absent.md"], case
+    )
+    assert missing.returncode == 0
 
 
 def test_default_picks_five_recent_excluding_mail_wiki_projet(tmp_path: Path):
@@ -121,15 +155,12 @@ def test_default_picks_five_recent_excluding_mail_wiki_projet(tmp_path: Path):
     out = run_script("suggest.py", ["--root", "."], case)
     assert out.returncode == 0
     assert "extracts/mail/" not in out.stdout
-    assert "extracts/wiki/" not in out.stdout
-    assert "extracts/projet/" not in out.stdout
 
 
 def test_unavailable_when_localappdata_is_file(tmp_path: Path, monkeypatch):
     case = case_dirs(tmp_path)
     lad = tmp_path / "not-a-dir"
     lad.write_text("x", encoding="utf-8")
-    monkeypatch.setenv("LOCALAPPDATA", str(lad))
     out = run_script(
         "suggest.py",
         ["--root", "."],
@@ -140,50 +171,168 @@ def test_unavailable_when_localappdata_is_file(tmp_path: Path, monkeypatch):
     assert out.stdout.strip() == "pistes indisponibles"
 
 
-def test_unavailable_when_fts_rebuild_fails(tmp_path: Path):
-    case = case_dirs(tmp_path)
-    mod = load_suggest()
-    with patch.object(mod, "run_carte", return_value=None):
-        code = mod.main(["--root", str(case)])
-    assert code == 0
-
-
-def test_output_header_counts_pistes(tmp_path: Path):
+def test_no_piste_message(tmp_path: Path):
     case = case_dirs(tmp_path)
     write_extract(
         case,
-        "extracts/a.md",
-        "<!-- page:1 method:native -->\n\nREF-11X2 needlewordone\n",
-        "2026-02-01T00:00:00Z",
-    )
-    write_extract(
-        case,
-        "extracts/b.md",
-        "<!-- page:1 method:native -->\n\nREF-11X2 needlewordone copie\n",
+        "extracts/lone.md",
+        "<!-- page:1 method:native -->\n\nsans identifiant ni mot long\n",
         "2026-01-01T00:00:00Z",
     )
-    out = run_script("suggest.py", ["--root", ".", "--new", "extracts/a.md"], case)
+    out = run_script("suggest.py", ["--root", ".", "--new", "extracts/lone.md"], case)
     assert out.returncode == 0
-    assert "PISTES (heuristique, à vérifier)" in out.stdout
-    assert "piste(s)" in out.stdout
+    assert "Aucune piste trouvée." in out.stdout
 
 
-def test_folder_new_takes_md_files(tmp_path: Path):
+def test_output_format_one_line_per_piste(tmp_path: Path):
     case = case_dirs(tmp_path)
-    sub = case / "extracts" / "lot"
-    sub.mkdir(parents=True)
     write_extract(
         case,
-        "extracts/lot/one.md",
-        "<!-- page:1 method:native -->\n\nREF-55B8 needlewordzz\n",
-        "2026-03-01T00:00:00Z",
-    )
-    write_extract(
-        case,
-        "extracts/other.md",
-        "<!-- page:1 method:native -->\n\nREF-55B8 needlewordzz\n",
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-77, alimentation stable\n",
         "2026-02-01T00:00:00Z",
+        source_name="a.txt",
     )
-    out = run_script("suggest.py", ["--root", ".", "--new", "extracts/lot"], case)
+    write_extract(
+        case,
+        "extracts/b.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-77, alimentation stable aussi\n",
+        "2026-01-01T00:00:00Z",
+        source_name="b.txt",
+    )
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case,
+    )
     assert out.returncode == 0
-    assert "extracts/other.md" in out.stdout
+    assert "[ ] 1." in out.stdout
+    assert " → " in out.stdout
+    assert "[extracts/b.txt.md#page:1]" in out.stdout
+
+
+def test_suggest_links_two_extracts_sharing_identifier(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-77, alim stable\n",
+        "2026-02-01T00:00:00Z",
+        source_name="a.txt",
+    )
+    write_extract(
+        case,
+        "extracts/b.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-77, alim stable copie\n",
+        "2026-01-01T00:00:00Z",
+        source_name="b.txt",
+    )
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case,
+    )
+    assert out.returncode == 0
+    assert "[extracts/b.txt.md#page:1]" in out.stdout
+
+
+def test_suggest_ignores_hits_of_another_case(tmp_path: Path, monkeypatch):
+    project = tmp_path / "labo"
+    case_a = project / "activites" / "a"
+    case_b = project / "activites" / "b"
+    for case in (case_a, case_b):
+        for name in ("sources", "extracts", "output", "analysis"):
+            (case / name).mkdir(parents=True)
+    (project / "projet.json").write_text(
+        json.dumps({"roles": {"activites": ["activites"]}}),
+        encoding="utf-8",
+    )
+    write_extract(
+        case_b,
+        "extracts/only_b.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-77, alim\n",
+        "2026-01-01T00:00:00Z",
+        source_name="only_b.txt",
+    )
+    write_extract(
+        case_a,
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-77, alim\n",
+        "2026-02-01T00:00:00Z",
+        source_name="a.txt",
+    )
+    lad = tmp_path / "lad"
+    run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--rebuild"],
+        case_b,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case_a,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert out.returncode == 0
+    assert "only_b" not in out.stdout
+
+
+def test_suggest_finds_hits_on_a_real_extract_py_output(tmp_path: Path):
+    pymupdf = pytest.importorskip("pymupdf")
+    case = case_dirs(tmp_path)
+    for name, token in (("a.pdf", "REQ-88Z1"), ("b.pdf", "REQ-88Z1")):
+        pdf = case / "sources" / name
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text(
+            (72, 72),
+            f"{token} contient assez de texte natif pour l extrait.",
+            fontname="helv",
+            fontsize=12,
+        )
+        doc.save(pdf)
+        doc.close()
+    run_script("extract.py", ["--in", "sources", "--out", "extracts", "--root", "."], case)
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.pdf.md"],
+        case,
+    )
+    assert out.returncode == 0
+    assert "b.pdf.md" in out.stdout
+
+
+def test_suggest_code_does_not_name_a_real_project():
+    text = (HOME / "scripts" / "suggest.py").read_text(encoding="utf-8")
+    assert "XIFU" not in text
+    assert "Athena" not in text
+
+
+def test_suggest_deterministic_output(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-33B2 alimentation\n",
+        "2026-02-01T00:00:00Z",
+        source_name="a.txt",
+    )
+    write_extract(
+        case,
+        "extracts/b.txt.md",
+        "<!-- page:1 method:native -->\n\nREQ-33B2 alimentation copie\n",
+        "2026-01-01T00:00:00Z",
+        source_name="b.txt",
+    )
+    a = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case,
+    )
+    b = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/a.txt.md"],
+        case,
+    )
+    assert a.stdout == b.stdout

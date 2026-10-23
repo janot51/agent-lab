@@ -16,17 +16,12 @@ if str(SCRIPTS) not in sys.path:
 import carte  # noqa: E402
 
 IDENT_RE = re.compile(r"[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+")
-FTS_HIT = re.compile(r"^- (.+?) method:(\w+)( \(a confirmer\))?")
-SEARCH_HIT = re.compile(r"^- (extracts/[^\s]+)")
-SKIP = ("extracts/projet/", "extracts/wiki/", "extracts/mail/")
+FTS_LINE = re.compile(r"^- \[([^\]]+)\] method:(\w+)( \(a confirmer\))?$")
+SEARCH_LINE = re.compile(r"^- (extracts/[^\s]+)")
+SKIP_PREFIX = ("extracts/projet/", "extracts/wiki/", "extracts/mail/")
 UNAVAILABLE = "pistes indisponibles"
-
-
-def cite_path(cite: str) -> str:
-    raw = cite.strip()
-    if raw.startswith("[") and "]" in raw:
-        raw = raw[1 : raw.index("]")]
-    return raw.split("#", 1)[0]
+NO_PISTE = "Aucune piste trouvée."
+WIN_ABS = re.compile(r"^[A-Za-z]:")
 
 
 def emit(text: str) -> None:
@@ -64,7 +59,9 @@ def collect_terms(body: str) -> list[str]:
     seen: set[str] = set()
     for match in IDENT_RE.finditer(body):
         token = match.group(0).lower()
-        if token in seen or not (any(c.isalpha() for c in token) and any(c.isdigit() for c in token)):
+        if token in seen or not (
+            any(c.isalpha() for c in token) and any(c.isdigit() for c in token)
+        ):
             continue
         seen.add(token)
         terms.append(token)
@@ -92,6 +89,31 @@ def meta_at(md: Path) -> str:
     return v if isinstance(v, str) else ""
 
 
+def path_rejected(rel: str) -> bool:
+    norm = rel.replace("\\", "/")
+    if ".." in norm.split("/"):
+        return True
+    if norm.startswith("/") or WIN_ABS.match(norm):
+        return True
+    return False
+
+
+def hit_in_current_case(case: Path, cite_inner: str) -> bool:
+    inner = cite_inner.replace("\\", "/").strip()
+    if path_rejected(inner):
+        return False
+    file_part = inner.split("#", 1)[0]
+    if not file_part.startswith("extracts/"):
+        return False
+    target = (case / file_part).resolve()
+    extracts = (case / "extracts").resolve()
+    try:
+        target.relative_to(extracts)
+    except ValueError:
+        return False
+    return target.is_file()
+
+
 def expand_raw(case: Path, rel: str) -> list[Path]:
     path = case / rel
     if path.is_dir():
@@ -111,13 +133,14 @@ def resolve_inputs(case: Path, raw_paths: list[str]) -> list[Path]:
         out: list[Path] = []
         for raw in raw_paths:
             rel = carte.safe_rel(raw)
-            if rel is None:
+            if rel is None or path_rejected(rel):
                 raise ValueError(f"chemin invalide : {raw}")
-            if not (rel.startswith(("extracts/", "sources/")) or (case / rel).is_dir()):
+            if not (
+                rel.startswith(("extracts/", "sources/"))
+                or (case / rel).is_dir()
+            ):
                 raise ValueError(f"chemin hors extracts/ ou sources/ : {raw}")
             found = expand_raw(case, rel)
-            if not found:
-                raise ValueError(f"extrait absent : {raw}")
             out.extend(found)
         return out
     extracts = case / "extracts"
@@ -126,51 +149,85 @@ def resolve_inputs(case: Path, raw_paths: list[str]) -> list[Path]:
     scored = [
         (meta_at(md), md)
         for md in extracts.rglob("*.md")
-        if not any(md.relative_to(case).as_posix().startswith(p) for p in SKIP)
+        if not any(md.relative_to(case).as_posix().startswith(p) for p in SKIP_PREFIX)
     ]
     scored.sort(key=lambda x: x[0] or "", reverse=True)
     return [md for _, md in scored[:5]]
 
 
-def push(store: list[str], seen: set[str], cite: str, origin: str, vlm: bool, cap: int) -> bool:
-    base = cite_path(cite)
-    if not base.startswith("extracts/"):
-        return False
-    key = cite if "#" in cite else base
-    if key in seen or len(store) >= cap:
-        return len(store) >= cap
-    seen.add(key)
-    flag = "à confirmer" if vlm else "à vérifier"
-    store.append(f"- {cite} ({origin}, {flag})")
-    return len(store) >= cap
+class Piste:
+    def __init__(self, md: Path, terms: list[str]) -> None:
+        self.md = md
+        self.terms = terms
+        self.cites: list[str] = []
+        self.carte_paths: list[str] = []
+
+    def add_cite(self, inner: str, vlm: bool) -> bool:
+        if len(self.cites) >= 3:
+            return True
+        token = f"[{inner}]"
+        if vlm and "à confirmer" not in token:
+            token = f"{token} à confirmer"
+        if token not in self.cites:
+            self.cites.append(token)
+        return len(self.cites) >= 3
+
+    def add_search(self, path: str) -> bool:
+        if path in self.carte_paths or len(self.carte_paths) >= 2:
+            return len(self.cites) >= 3 and len(self.carte_paths) >= 2
+        self.carte_paths.append(path)
+        return len(self.cites) >= 3 and len(self.carte_paths) >= 2
 
 
-def suggest_for(case: Path, md: Path, self_rels: set[str], cap: int, store: list[str], seen: set[str]) -> None:
+def gather_piste(case: Path, md: Path, self_rels: set[str]) -> Piste | None:
     try:
         body = md.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return
+        return None
     terms = collect_terms(body)
     if not terms:
-        return
+        return None
+    piste = Piste(md, terms)
     fts = run_carte(case, ["fts", "--query", build_query(terms), "--limit", "12"], 20)
     if fts and fts.returncode == 0:
         for line in fts.stdout.splitlines():
-            m = FTS_HIT.match(line)
+            m = FTS_LINE.match(line.strip())
             if not m:
                 continue
-            cite, method, mark = m.group(1).strip(), m.group(2), m.group(3)
-            if cite_path(cite) in self_rels:
+            inner = m.group(1).strip()
+            rel = inner.split("#", 1)[0]
+            if rel in self_rels or not hit_in_current_case(case, inner):
                 continue
-            if push(store, seen, cite, "fts", mark is not None or method == "vlm", cap):
-                return
-    if len(terms) >= 3 and len(store) < cap:
+            vlm = m.group(2) == "vlm" or m.group(3) is not None
+            if piste.add_cite(inner, vlm):
+                break
+    if len(terms) >= 3 and (len(piste.cites) < 3 or len(piste.carte_paths) < 2):
         srch = run_carte(case, ["search", "--query", " ".join(terms[:3])], 20)
         if srch and srch.returncode == 0:
             for line in srch.stdout.splitlines():
-                m = SEARCH_HIT.match(line)
-                if m and m.group(1) not in self_rels and push(store, seen, m.group(1), "carte", False, cap):
-                    return
+                m = SEARCH_LINE.match(line.strip())
+                if not m:
+                    continue
+                path = m.group(1)
+                if path in self_rels or not hit_in_current_case(case, path):
+                    continue
+                if piste.add_search(path):
+                    break
+    if not piste.cites and not piste.carte_paths:
+        return None
+    return piste
+
+
+def format_piste(index: int, piste: Piste) -> str:
+    name = piste.md.name
+    terms = ", ".join(piste.terms)
+    parts = list(piste.cites)
+    for path in piste.carte_paths:
+        if len(parts) >= 3:
+            break
+        parts.append(path)
+    cites = ", ".join(parts[:3])
+    return f"[ ] {index}. {name} : {terms} → {cites}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -196,17 +253,21 @@ def main(argv: list[str] | None = None) -> int:
         emit(UNAVAILABLE)
         return 0
     self_rels = {x.relative_to(case).as_posix() for x in targets}
-    cap = max(1, min(int(args.max_items), 25))
-    pistes: list[str] = []
-    seen: set[str] = set()
+    cap = max(1, min(int(args.max_items), 8))
+    lines: list[str] = []
     for md in targets:
-        suggest_for(case, md, self_rels, cap, pistes, seen)
-        if len(pistes) >= cap:
+        piste = gather_piste(case, md, self_rels)
+        if piste is None:
+            continue
+        lines.append(format_piste(len(lines) + 1, piste))
+        if len(lines) >= cap:
             break
-    emit(f"PISTES (heuristique, à vérifier) — {len(pistes)} piste(s)")
-    if pistes:
+    emit(f"PISTES (heuristique, à vérifier) — {len(lines)} piste(s)")
+    if lines:
         emit("")
-        emit("\n".join(pistes))
+        emit("\n".join(lines))
+    else:
+        emit(NO_PISTE)
     return 0
 
 
