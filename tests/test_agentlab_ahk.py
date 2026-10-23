@@ -294,6 +294,50 @@ def test_add_without_case_returns_3(tmp_path: Path):
     assert "Explorateur" in message
 
 
+def test_add_cancelled_by_picker_returns_message(tmp_path: Path, monkeypatch):
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    fichier = downloads / "doc.pdf"
+    fichier.write_bytes(b"x")
+    case = make_case(tmp_path / "affaire")
+    monkeypatch.setattr(ahk, "picker_cases", lambda *_a: [case])
+    monkeypatch.setattr(ahk, "pick_case", lambda *_a: None)
+    code, message = ahk.do_add(_handoff(active=downloads, items=str(fichier)))
+    assert code == 3
+    assert message == "Ajout annulé."
+
+
+def test_do_chat_without_case_shows_report(tmp_path: Path, monkeypatch):
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ahk,
+        "show_report",
+        lambda message, title="agent-lab": calls.append((message, title)),
+    )
+    code = ahk.do_chat(_handoff())
+    assert code == 3
+    assert calls
+    assert "Explorateur" in calls[0][0]
+
+
+def test_main_invalid_handoff_cite_shows_box(tmp_path: Path, monkeypatch):
+    boxes: list[str] = []
+    monkeypatch.setattr(ahk, "show_box", lambda message, title="agent-lab": boxes.append(message))
+    code = ahk.main(["cite", "--from-file", str(tmp_path / "missing.txt")])
+    assert code == 7
+    assert boxes
+
+
+def test_main_cite_unexpected_error_shows_box(tmp_path: Path, monkeypatch):
+    path = _write_handoff(tmp_path, [str(make_case(tmp_path / "a"))], "cite")
+    monkeypatch.setattr(ahk, "do_cite", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")))
+    boxes: list[str] = []
+    monkeypatch.setattr(ahk, "show_box", lambda message, title="agent-lab": boxes.append(message))
+    code = ahk.main(["cite", "--from-file", str(path)])
+    assert code == 1
+    assert boxes and "boom" in boxes[0]
+
+
 def test_add_duplicate_is_reported_not_copied(tmp_path: Path):
     case = make_case(tmp_path / "affaire")
     payload = b"same"

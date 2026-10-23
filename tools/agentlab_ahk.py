@@ -196,6 +196,10 @@ def _chat_error_in_console() -> bool:
 def do_chat(handoff: Handoff, explicit: Path | None = None) -> int:
     cases = candidate_cases(explicit, handoff.hint_paths(), [])
     if not cases:
+        show_report(
+            "Ouvre l'Explorateur sur une affaire, ou utilise Envoyer vers.",
+            "agent-lab — chat",
+        )
         return 3
     case = cases[0]
     from agentlab_chat import main as chat_main  # noqa: E402
@@ -219,13 +223,7 @@ def _run_action(action: str, handoff: Handoff, explicit: Path | None) -> int:
             show_box(message, title="agent-lab — citation")
         return code
     if action == "chat":
-        code = do_chat(handoff, explicit=explicit)
-        if code == 3:
-            show_report(
-                "Ouvre l'Explorateur sur une affaire, ou utilise Envoyer vers.",
-                "agent-lab — chat",
-            )
-        return code
+        return do_chat(handoff, explicit=explicit)
     return 2
 
 
