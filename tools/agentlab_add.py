@@ -130,11 +130,23 @@ def resolve_case(anchor: Path, picker=pick_case) -> tuple[Path | None, int, str]
         return case, 0, ""
     project = find_project(anchor)
     if project is None:
-        progress("Aucun projet agent-lab au-dessus de ce fichier.")
-        return None, 3, (
-            "Aucune affaire trouvée. Ce dossier n'est pas dans un projet "
-            "agent-lab (.agent-lab)."
-        )
+        recent = recent_cases()
+        if not recent:
+            progress("Aucun projet agent-lab au-dessus de ce fichier.")
+            return None, 3, (
+                "Aucune affaire trouvée. Ce dossier n'est pas dans un projet "
+                "agent-lab (.agent-lab)."
+            )
+        label_root = find_project(recent[0]) or recent[0].parent
+        chosen = picker(recent, label_root, recent[0])
+        if chosen is None:
+            progress("Ajout annulé.")
+            return None, 3, "Ajout annulé."
+        progress(f"Affaire choisie : {chosen}")
+        projet = find_project(chosen)
+        if projet is not None:
+            save_last_case(projet, chosen)
+        return chosen, 0, ""
     progress(f"Projet : {project}")
     progress("Parcours des dossiers pour lister les affaires…")
     cases = list_cases(project)
