@@ -1540,5 +1540,19 @@ def doc_check_citations(file: str, case_dir: str = "") -> str:
     )
 
 
+@server.tool(
+    description="Pistes (suggest) ou tableau de bord (tableau, écrit TABLEAU.md à la racine du projet).",
+)
+def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
+    """Pistes de fin d'ingest ou tableau de bord projet."""
+    _ = resolve_case(case_dir)
+    k = (kind or "").strip().lower()
+    if k not in ("suggest", "tableau"):
+        return (
+            "Argument invalide : kind doit valoir 'suggest' ou 'tableau'."
+        )
+    return "case_digest : cette piste n'est pas encore disponible."
+
+
 if __name__ == "__main__":
     server.run("stdio")

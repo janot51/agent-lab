@@ -179,7 +179,7 @@ if (-not $NoOpen) {
     } else {
         Write-Step "VS Code ($codeExe)"
         Start-Process -FilePath $codeExe -ArgumentList @($CasePath)
-        Write-Ok 'fenêtre lancée (Kilo : vérifier 25 tools agent-lab-doc)'
+        Write-Ok 'fenêtre lancée (Kilo : vérifier 28 tools agent-lab-doc)'
     }
 }
 

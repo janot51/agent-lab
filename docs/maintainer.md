@@ -45,7 +45,7 @@ Les barrières historiques, dans l'ordre où elles ont été franchies :
 2. `extract.py` — ancres `method:`, miroir, idempotence
 3. `case_lint.py` — refuse un parser, accepte `analysis/fit.py`
 4. `write_office.py` — DOCX / XLSX / PDF ouvrables, nombres coercés
-5. MCP — handshake 25 tools, parcours `init → inventory → extract → render-pages → write → lint` (+ `wiki_*` si creds, `mail_*` si l'index PST est là, `carte_*` si un `projet.json` est au-dessus)
+5. MCP — handshake 28 tools, parcours `init → inventory → extract → render-pages → write → lint` (+ `wiki_*` si creds, `mail_*` si l'index PST est là, `carte_*` si un `projet.json` est au-dessus)
 6. Config Kilo — `test_config.py` contre le schéma officiel
 7. Installeur + `doctor.py`
 

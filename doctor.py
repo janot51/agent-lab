@@ -460,6 +460,7 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "carte_unstage",
         "carte_report",
         "carte_fts",
+        "case_digest",
     }
     doc.add(
         "Handshake MCP et liste des tools",

@@ -908,6 +908,84 @@ def test_reprendre_command(built: dict):
     assert cmd.get("subtask") is not True
 
 
+def _mcp_tool_functions() -> dict:
+    import ast
+
+    tree = ast.parse((HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8"))
+    tools: dict = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for dec in node.decorator_list:
+            if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute):
+                if dec.func.attr == "tool":
+                    desc = ""
+                    for kw in dec.keywords:
+                        if kw.arg == "description" and isinstance(kw.value, ast.Constant):
+                            desc = str(kw.value.value)
+                    tools[node.name] = (node, desc)
+    return tools
+
+
+def test_case_digest_tool_is_declared():
+    tools = _mcp_tool_functions()
+    assert "case_digest" in tools
+    node, desc = tools["case_digest"]
+    assert desc == (
+        "Pistes (suggest) ou tableau de bord (tableau, écrit TABLEAU.md à la racine du projet)."
+    )
+    args = [a.arg for a in node.args.args]
+    assert args[:3] == ["kind", "files", "case_dir"]
+    assert "lecture seule" not in desc.casefold()
+    assert all(tools[name][1] for name in tools)
+
+
+def test_tool_count_is_documented():
+    tools = _mcp_tool_functions()
+    count = len(tools)
+    assert count == 28
+    paths = (
+        HOME / "README.md",
+        HOME / "docs/install.md",
+        HOME / "docs/ACCEPTANCE.md",
+        HOME / "docs/depannage.md",
+        HOME / "docs/usage.md",
+        HOME / "docs/maintainer.md",
+        HOME / "acceptance.ps1",
+    )
+    for path in paths:
+        assert "28 tools" in path.read_text(encoding="utf-8"), path
+    harness = (HOME / "docs/harness.md").read_text(encoding="utf-8")
+    assert "Vingt-huit tools" in harness
+    assert "Dix-sept tools documentaires" not in harness
+    for path in paths + (HOME / "docs/harness.md",):
+        text = path.read_text(encoding="utf-8")
+        assert "27 tools" not in text, path
+        assert "25 tools" not in text, path
+        assert "Vingt-sept" not in text, path
+
+
+def test_doctor_and_smoke_expect_case_digest():
+    doctor = (HOME / "doctor.py").read_text(encoding="utf-8")
+    smoke = (HOME / "tests/mcp_smoke.py").read_text(encoding="utf-8")
+    assert '"case_digest"' in doctor
+    assert '"case_digest"' in smoke
+
+
+def test_case_digest_rejects_unknown_kind():
+    import ast
+
+    tree = ast.parse((HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "case_digest":
+            body = ast.get_source_segment(
+                (HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8"), node
+            ) or ""
+            assert "Argument invalide" in body
+            return
+    raise AssertionError("case_digest introuvable")
+
+
 def test_apply_still_rejects_broken_patch(tmp_path, built):
     """Une vraie faute de forme dans NOTRE patch (pas une cle inconnue)
     doit toujours empecher l'ecriture."""

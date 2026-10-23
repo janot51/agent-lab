@@ -97,6 +97,7 @@ async def run(case: Path) -> int:
                 "carte_report",
                 "carte_fts",
                 "doc_open_source",
+                "case_digest",
             }
             missing = expected - set(names)
             if missing:

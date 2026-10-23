@@ -8,7 +8,7 @@ Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**. Si la question dépasse ce dossier, le projet au-dessus
 a une carte : tu choisis ce qu’on va lire. L’assistant ne fouille pas tout seul.
 
-Vérification de 10 secondes : le serveur MCP `lab` expose 27 tools.
+Vérification de 10 secondes : le serveur MCP `lab` expose 28 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ---

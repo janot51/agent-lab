@@ -255,9 +255,8 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Vingt-sept tools au total sur `lab` (`doctor.py` vérifie la liste).
-Dix-sept tools documentaires (dont `doc_open_source` et `carte_fts`), plus cinq tools mail (`mail_search`,
-`mail_get`, `mail_stage`, `mail_unstage`, `mail_export_attachment`). Arguments **scalaires**
+Vingt-huit tools au total sur `lab` (`doctor.py` vérifie la liste), dont `case_digest`.
+Arguments **scalaires**
 seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.
 
@@ -291,7 +290,7 @@ passer `figure='2'`, jamais `pages='2'`. `all` / `*` sont refusés. Après succ�
 un chemin, un prompt figé, aucun texte du père. `task` agent `vision` est
 refusé. Le repli, image déjà dans le chat, est `/vision` (`@`).
 
-`doc_check_citations` est la porte de relecture mécanique. Elle n'écrit pas.
+`case_digest` prépare les pistes de fin d'`/ingest` et `TABLEAU.md`. `doc_check_citations` est la porte de relecture mécanique. Elle n'écrit pas.
 Elle vérifie que le nombre collé à `extracts/….md#page:N` est sur cette page.
 `/qa` s'en sert, puis juge unités, conditions et contradictions. Le contrôle est
 lancé par `/qa` ou sur demande ; il n'est jamais lancé automatiquement.
