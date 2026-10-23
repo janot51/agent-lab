@@ -136,6 +136,46 @@ def list_cases(project: Path) -> list[Path]:
     return found
 
 
+def candidate_cases(
+    explicit: Path | None,
+    hints: list[Path],
+    files: list[Path],
+    recent_limit: int = 5,
+) -> list[Path]:
+    """Affaires possibles pour les raccourcis : ordre de priorité, sans doublon."""
+    ordered: list[Path] = []
+    known: set[Path] = set()
+
+    def append_case(raw: Path | str | None) -> None:
+        if raw is None:
+            return
+        path = Path(raw)
+        case = find_case(path)
+        if case is None:
+            return
+        try:
+            key = case.resolve()
+        except OSError:
+            return
+        if key in known:
+            return
+        known.add(key)
+        ordered.append(key)
+
+    if explicit is not None:
+        append_case(explicit)
+    for item in files:
+        append_case(item)
+    for item in hints:
+        append_case(item)
+    env_case = os.environ.get("AGENT_LAB_CASE", "").strip()
+    if env_case:
+        append_case(env_case)
+    for item in recent_cases(recent_limit):
+        append_case(item)
+    return ordered
+
+
 def recent_cases(limit: int = 20) -> list[Path]:
     """Affaires vues dans le journal, de la plus récente à la plus ancienne."""
     path = log_file()
