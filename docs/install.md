@@ -137,6 +137,10 @@ Installation (opt-in) :
 .\install.ps1 -InstallAhk
 ```
 
+Si AutoHotkey v2 est installé hors emplacement standard, définir la variable
+d'environnement utilisateur `LAB_AHK` vers `AutoHotkey64.exe` (ou
+`AutoHotkey32.exe`), puis relancer la commande ci-dessus.
+
 Retrait du raccourci menu Démarrer uniquement :
 
 ```powershell

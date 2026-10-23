@@ -247,6 +247,10 @@ function Uninstall-AgentLabSendTo {
 }
 
 function Find-AutoHotkeyV2 {
+    $override = $env:LAB_AHK
+    if ($override -and (Test-Path -LiteralPath $override)) {
+        return $override
+    }
     $candidates = @(
         (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'),
         (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey32.exe'),

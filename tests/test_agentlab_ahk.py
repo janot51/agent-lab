@@ -735,11 +735,12 @@ def test_main_cite_success_is_silent(tmp_path: Path, monkeypatch):
 def test_log_written_outside_case_dirs(tmp_path: Path, monkeypatch):
     case = make_case(tmp_path / "affaire")
 
-    def fake_cite(hints, items_text, explicit=None, popen=None):
-        cli.append_log(hints[0], "ahk:cite", "ok", 0)
+    def fake_cite(handoff, explicit=None, popen=None):
+        cli.append_log(case, "ahk:cite", "ok", 0)
         return 0, "ok"
 
     monkeypatch.setattr(ahk, "do_cite", fake_cite)
+    monkeypatch.setattr(ahk, "show_box", lambda *_a, **_k: None)
     import agentlab_chat
 
     monkeypatch.setattr(agentlab_chat, "main", lambda _argv: 0)
