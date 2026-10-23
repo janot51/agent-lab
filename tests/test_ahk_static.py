@@ -122,6 +122,12 @@ def test_install_doc_uninstall_ahk_does_not_stop_running_script():
     assert "ne ferme pas" in doc.casefold()
 
 
+def test_docs_markdown_has_no_bel_character():
+    for path in (ROOT / "docs").glob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        assert "\x07" not in text, f"BEL (\\x07) dans {path.name}"
+
+
 def test_ahk_startup_missing_files_uses_msgbox_not_tip_before_exit():
     text = AHK.read_text(encoding="utf-8")
     start = text.index("if (!FileExist(HelperPy)")

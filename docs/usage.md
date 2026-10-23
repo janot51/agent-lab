@@ -53,7 +53,7 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
    **Affaire courante** : dossier d'une fenêtre Explorateur ouverte sur une
    affaire (prioritaire), sinon dernière affaire utilisée d'après le journal
-   `%LOCALAPPDATA%gent-lab\logsgentlab.log`.    Win+Alt+O ouvre **le PDF
+   `%LOCALAPPDATA%\agent-lab\logs\agentlab.log`. Win+Alt+O ouvre **le PDF
    source** d'une citation à la page demandée (SumatraPDF si installé, sinon
    Acrobat), jamais un autre fichier. Il complète le clic dans
    l'aperçu VS Code (Word, chat Kilo, mail, etc.). Après un ajout, la section
