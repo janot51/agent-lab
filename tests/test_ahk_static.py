@@ -98,10 +98,28 @@ def test_ahk_explorer_uses_selected_items_not_folder_items():
 
 def test_ahk_command_line_has_no_user_text():
     text = AHK.read_text(encoding="utf-8")
-    match = re.search(r"RunHelper\([^)]*\)\s*\{([^}]+)\}", text, flags=re.DOTALL)
-    assert match is not None
-    body = match.group(1)
-    assert "A_Clipboard" not in body
+    start = text.index("RunHelper(")
+    end = text.index("CaptureSelectionText(")
+    body = text[start:end]
+    forbidden = (
+        "A_Clipboard",
+        "itemsText",
+        "selected",
+        "ctx.",
+        "CaptureSelectionText",
+    )
+    for token in forbidden:
+        assert token not in body
+    assert "Format(" in body
+    assert "--from-file" in body
+    assert "handoffPath" in body
+    assert len(re.findall(r"\bRun\(", body)) == 1
+
+
+def test_install_doc_uninstall_ahk_does_not_stop_running_script():
+    doc = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
+    assert "-UninstallAhk" in doc
+    assert "ne ferme pas" in doc.casefold()
 
 
 def test_ahk_console_python_for_add_and_chat():

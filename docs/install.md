@@ -143,6 +143,9 @@ Retrait du raccourci menu Démarrer uniquement :
 .\install.ps1 -UninstallAhk
 ```
 
+`-UninstallAhk` retire seulement le raccourci du menu Démarrer : il **ne ferme pas**
+le script AutoHotkey déjà lancé (icône dans la zone de notification).
+
 Le script se lance **à la main** : raccourci « agent-lab (raccourcis clavier) »
 dans le menu Démarrer, ou double-clic sur `tools\agent-lab.ahk` si AutoHotkey v2
 est installé. Rien n'est ajouté au dossier Démarrage Windows.
