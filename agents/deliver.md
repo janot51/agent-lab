@@ -29,6 +29,8 @@ permission:
     "output/**/*.md": allow
     "**/analysis/**": deny
     "analysis/**": deny
+    "**/sources/**": deny
+    "sources/**": deny
   bash:
     "*agent-lab*write_office.py*": allow
     "*agent-lab*check_citations.py*": allow

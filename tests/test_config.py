@@ -200,11 +200,24 @@ def test_deliver_edit_patterns_are_worktree_safe():
     assert not any("sources" in pattern for pattern in allows)
     assert last_edit("Users/x/affaire/output/x.md", edit) == "allow"
     assert last_edit("output/x.md", edit) == "allow"
+    assert last_edit("Users/x/affaire/output/brouillon.md", edit) == "allow"
+    assert last_edit("output/brouillon.md", edit) == "allow"
     assert last_edit(
         "Users/x/affaire/output/x.md".replace("/", "\\"), edit
     ) == "allow"
+    # Risque accepté (même cause que **/output/*.md sur toute profondeur) :
+    # deliver pourrait encore écrire …/extracts/output/x.md ; ingest …/output/extracts/x.md.
+    # Ne pas tenter de corriger ici.
     assert last_edit("Users/x/affaire/extracts/a.pdf.md", edit) == "deny"
     assert last_edit("Users/x/affaire/sources/output/x.pdf", edit) == "deny"
+    assert last_edit("Users/x/affaire/sources/output/x.md", edit) == "deny"
+    assert last_edit("sources/output/x.md", edit) == "deny"
+    assert last_edit(
+        "Users/x/affaire/sources/output/x.md".replace("/", "\\"), edit
+    ) == "deny"
+    assert last_edit(
+        "sources/output/x.md".replace("/", "\\"), edit
+    ) == "deny"
     assert last_edit("Users/x/affaire/analysis/output/x.md", edit) == "deny"
 
 

@@ -148,6 +148,17 @@ Retirer `extracts/**/*.md` du `edit` de `agents/deliver.md`. Faire échouer
 **Arrêt.** Un dossier d’essai sale est refusé, un dossier propre passe. Pas un
 nouvel agent.
 
+**Motifs `edit` deliver (affaire sans git).** Le deny `**/analysis/**` refuse
+aussi l’écriture si un dossier *parent* de l’affaire s’appelle `analysis`
+(worktree `/`, chemins `Users/…/analysis/…/affaire/output/…`) : improbable
+avec sujets / activités / pilotage ; risque accepté. Correctif possible plus
+tard : ancrer les règles sur le dossier d’affaire, pas sur le préfixe absolu.
+
+**Film `delegated-write`.** Le prédicat `absent` sur `**/*` (avec
+`except_glob` sur `brouillon.md`) est volontairement moins strict : la tranche
+passe si l’agent n’a jamais tenté d’écrire ailleurs ; elle échouerait si le
+chef écrit légitimement `NOTES.md` ou `AGENTS.md` pendant la même tranche.
+
 ---
 
 ## Gel immédiat
