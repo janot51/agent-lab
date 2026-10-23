@@ -56,7 +56,7 @@ Les barrières historiques, dans l'ordre où elles ont été franchies :
 .\.venv\Scripts\python.exe doctor.py --self-test
 ```
 
-47 tests unitaires au moment de l'écriture. `mcp_smoke.py` n'est pas dans
+542 tests pytest au moment de l'écriture (dont importorskip selon l'environnement). `mcp_smoke.py` n'est pas dans
 pytest : c'est un vrai client stdio, plus lent, plus parlant.
 
 Les tests d'**agent** (provocation « utilise pdfplumber ») ne sont pas

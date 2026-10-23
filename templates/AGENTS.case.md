@@ -32,7 +32,7 @@ Interdit : `task` agent `vision`. Image du chat : `doc_stage_image` d'abord.
 Repli : `/vision` dans ce chat, image `@`.
 Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
 `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
-Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images. Pas de `.doc` / `.ppt`.
+Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images. Pas de `.doc` / `.ppt`. Pas de `.msg` / `.eml` : imprimer le mail en PDF.
 
 ## Confiance dans les extraits
 Chaque page porte sa méthode : `<!-- page:12 method:native -->`.

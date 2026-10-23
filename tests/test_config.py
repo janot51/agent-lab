@@ -946,6 +946,11 @@ def test_ingest_template_ends_with_the_digest(lab_single: str, monkeypatch):
     assert cfg["command"]["ingest"].get("subtask") is not True
 
 
+def test_usage_documents_msg_and_eml():
+    text = (HOME / "docs" / "usage.md").read_text(encoding="utf-8")
+    assert ".msg" in text and ".eml" in text and "/mail" in text
+
+
 def test_tableau_command(built: dict):
     cmd = built["command"]["tableau"]
     assert cmd["agent"] == "chef"

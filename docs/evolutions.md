@@ -44,6 +44,7 @@ Le métier documentaire **répond en partie**. La journée **non**.
 | Dialecte Kilo v7 : **geler**, pas démanteler, pas dédoubler. | Il porte le deny de lecture des PDF, que MarkItDown et un MCP nu n’ont pas. |
 | Pas d’essai Cline / OpenCode / Filer / Copilot Explorateur sur 90 jours. | Autre contrat. Un soir éventuellement, après le CLI Kilo. |
 | Pas d’éditeur maison, pas de robot sur `sources/`, pas de `vlm=auto` à l’arrivée, pas de skills métier photodiode / CQP. | Ça n’enlève pas la friction d’entrée. |
+| Lot 3 livré : citations sur demande, mesure de latence, reprise, pistes, tableau ; `.msg` / `.eml` reporté | Les mails isolés restent hors de `extract.py` ; le courrier entre par les PST. |
 
 ---
 

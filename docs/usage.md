@@ -460,6 +460,12 @@ choisissent. Aucun des deux n’est une mesure.
 
 ### Mail (PST locaux)
 
+#### Mails isolés (`.msg`, `.eml`)
+
+Non pris en charge par `doc_extract` : le courrier récent passe par `/mail` et
+les PST. Un mail isolé s'imprime en PDF, puis le PDF va dans `sources/` (à
+confirmer par l'utilisateur). Un dossier `mails/` n'est pas lu par le harnais.
+
 > Analyse le mail de Pierre d'aujourd'hui sur la carte EP
 
 Tu dois voir le corps du mail dans le chat, et la réponse à partir de ce
