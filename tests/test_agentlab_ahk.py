@@ -116,10 +116,29 @@ def test_read_handoff_refuses_outside_handoff_dir(tmp_path: Path):
         ahk.read_handoff(outside)
 
 
-def test_read_handoff_truncates_long_text(tmp_path: Path):
-    path = _write_handoff(tmp_path, [], "x" * (ahk.MAX_TEXT + 50))
+def test_read_handoff_keeps_long_add_payload(tmp_path: Path):
+    long_paths = "\n".join(f"/tmp/{'a' * 2000}_{i}.pdf" for i in range(3))
+    assert len(long_paths) > ahk.MAX_TEXT
+    path = _write_handoff(tmp_path, [], long_paths)
     _hints, text = ahk.read_handoff(path, keep=True)
-    assert len(text) == ahk.MAX_TEXT
+    assert text == long_paths
+
+
+def test_do_cite_truncates_long_citation_text(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path / "affaire")
+    cite = "z" * (ahk.MAX_TEXT + 100)
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import open_source as osrc  # noqa: E402
+
+    seen: list[int] = []
+
+    def fake_parse(raw):
+        seen.append(len(raw))
+        return None, None
+
+    monkeypatch.setattr(osrc, "parse_cite", fake_parse)
+    ahk.do_cite([case], cite)
+    assert seen == [ahk.MAX_TEXT]
 
 
 def test_handoff_keeps_special_filenames(tmp_path: Path):
@@ -156,13 +175,39 @@ def test_add_uses_resolved_case_not_file_location(tmp_path: Path, monkeypatch):
 
 def test_add_refuses_more_than_max_files(tmp_path: Path):
     case = make_case(tmp_path / "affaire")
-    lines = "\n".join(str(tmp_path / f"f{i}.txt") for i in range(ahk.MAX_FILES + 1))
-    for i in range(ahk.MAX_FILES + 1):
+    count = ahk.MAX_FILES + 1
+    for i in range(count):
         p = tmp_path / f"f{i}.txt"
         p.write_text("x", encoding="utf-8")
+    lines = "\n".join(str(tmp_path / f"f{i}.txt") for i in range(count))
     code, message = ahk.do_add([case], lines)
     assert code == 6
-    assert "Trop de fichiers" in message
+    assert "Trop de fichiers sélectionnés" in message
+    assert str(count) in message
+
+
+def test_add_keeps_many_long_paths_intact(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path / "affaire-cible")
+    lines = [f"/tmp/{'d' * 1800}_{i}.pdf" for i in range(3)]
+    assert sum(len(line) for line in lines) > ahk.MAX_TEXT
+    captured: list[Path] = []
+
+    def fake_add(files, case=None, runner=None, refresh_inventory=None):
+        captured.extend(files)
+        return 0, str(len(files))
+
+    monkeypatch.setattr(ahk, "_resolve_add_case", lambda *_a: case)
+    monkeypatch.setattr(
+        ahk,
+        "expand_inputs",
+        lambda argv: [Path(arg) for arg in argv],
+    )
+    monkeypatch.setattr(ahk, "add", fake_add)
+    code, message = ahk.do_add([case], "\n".join(lines))
+    assert len(captured) == 3
+    assert len(str(captured[0])) > 1800
+    assert code == 0
+    assert message == "3"
 
 
 def test_add_without_case_returns_3(tmp_path: Path):

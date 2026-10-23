@@ -48,7 +48,7 @@ def read_handoff(path: Path, keep: bool = False) -> tuple[list[Path], str]:
     else:
         head, tail = text, ""
     hints = [Path(line) for line in head.splitlines() if line.strip()]
-    body = tail.lstrip("\n")[:MAX_TEXT]
+    body = tail.lstrip("\n")
     if not keep:
         resolved.unlink(missing_ok=True)
     return hints, body
@@ -101,7 +101,10 @@ def do_add(
     paths = [Path(line) for line in items_text.splitlines() if line.strip()]
     files = expand_inputs([str(p) for p in paths])
     if len(files) > MAX_FILES:
-        return 6, f"Trop de fichiers ({len(files)} > {MAX_FILES})."
+        return (
+            6,
+            f"Trop de fichiers sélectionnés ({len(files)} > {MAX_FILES}).",
+        )
     case = _resolve_add_case(explicit, hints, files)
     if case is None:
         return 3, "Ouvre l'Explorateur sur une affaire, ou utilise Envoyer vers."
@@ -119,7 +122,7 @@ def do_cite(
     _ensure_scripts_path()
     import open_source as osrc  # noqa: E402
 
-    cite = items_text.strip()
+    cite = items_text.strip()[:MAX_TEXT]
     path, page = osrc.parse_cite(cite)
     if path is None or page is None:
         return 2, "citation non reconnue"
