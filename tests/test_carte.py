@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pymupdf
+import pytest
 
 from conftest import HOME, run_script
 
@@ -420,6 +421,154 @@ def test_fts_database_without_projet_json(tmp_path: Path, monkeypatch):
     out = carte(case, "fts", "--rebuild")
     assert (local / "agent-lab" / "fts").is_dir()
     assert list((local / "agent-lab" / "fts").glob("*.sqlite"))
+
+
+def test_fts_indexes_a_real_extract_from_extract_py(tmp_path: Path, monkeypatch):
+    pymupdf = pytest.importorskip("pymupdf")
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    pdf = case / "sources" / "spec.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(
+        (72, 72),
+        "motunique fts77 contient assez de texte natif pour l extrait.",
+        fontname="helv",
+        fontsize=12,
+    )
+    doc.save(pdf)
+    doc.close()
+    ex = run_script("extract.py", ["--in", "sources", "--out", "extracts", "--root", "."], case)
+    assert ex.returncode == 0, ex.stderr
+    meta = json.loads((case / "extracts" / "spec.pdf.meta.json").read_text(encoding="utf-8"))
+    assert meta["source"] == "spec.pdf"
+    lad = tmp_path / "lad"
+    monkeypatch.setenv("LOCALAPPDATA", str(lad))
+    rebuild = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--rebuild"],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert rebuild.returncode == 0, rebuild.stderr
+    assert "0 extraits perimes" in rebuild.stdout or "0 extraits perimes ignores" in rebuild.stdout
+    assert any(
+        line.split()[0].isdigit() and int(line.split()[0]) >= 1
+        for line in rebuild.stdout.splitlines()
+        if "pages indexees" in line
+    )
+
+
+def test_extract_is_stale_accepts_both_forms_of_meta_source(tmp_path: Path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("carte_mod", HOME / "scripts" / "carte.py")
+    carte_mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(carte_mod)
+    case = tmp_path / "c"
+    (case / "sources").mkdir(parents=True)
+    src = case / "sources" / "spec.pdf"
+    src.write_bytes(b"payload")
+    digest = carte_mod.sha256_file(src)
+    meta = {"source": "spec.pdf", "sha256": digest}
+    md = case / "extracts" / "x.md"
+    md.parent.mkdir(parents=True)
+    assert carte_mod.extract_is_stale(case, md, meta) is False
+    meta2 = {"source": "sources/spec.pdf", "sha256": digest}
+    assert carte_mod.extract_is_stale(case, md, meta2) is False
+
+
+def test_extract_is_stale_still_detects_changes_in_both_forms(tmp_path: Path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("carte_mod", HOME / "scripts" / "carte.py")
+    carte_mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(carte_mod)
+    case = tmp_path / "c"
+    (case / "sources").mkdir(parents=True)
+    src = case / "sources" / "spec.pdf"
+    src.write_bytes(b"a")
+    md = case / "extracts" / "x.md"
+    md.parent.mkdir(parents=True)
+    for rel in ("spec.pdf", "sources/spec.pdf"):
+        assert carte_mod.extract_is_stale(case, md, {"source": rel, "sha256": "dead"}) is True
+    assert carte_mod.extract_is_stale(case, md, {"source": "spec.pdf", "sha256": ""}) is False
+    assert carte_mod.extract_is_stale(case, md, {"source": "missing.pdf", "sha256": "x"}) is True
+
+
+def test_fts_query_rebuilds_an_empty_database(tmp_path: Path, monkeypatch):
+    pymupdf = pytest.importorskip("pymupdf")
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    lad = tmp_path / "lad"
+    monkeypatch.setenv("LOCALAPPDATA", str(lad))
+    empty = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--rebuild"],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert empty.returncode == 0
+    pdf = case / "sources" / "spec.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(
+        (72, 72),
+        "videfix42 contient assez de texte natif pour l extrait.",
+        fontname="helv",
+        fontsize=12,
+    )
+    doc.save(pdf)
+    doc.close()
+    run_script("extract.py", ["--in", "sources", "--out", "extracts", "--root", "."], case)
+    hit = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--query", "videfix42"],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert hit.returncode == 0, hit.stderr
+    assert "aucun hit" not in hit.stdout
+
+
+def test_fts_query_skips_rebuild_when_index_nonempty(tmp_path: Path, monkeypatch):
+    pymupdf = pytest.importorskip("pymupdf")
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    lad = tmp_path / "lad"
+    monkeypatch.setenv("LOCALAPPDATA", str(lad))
+    pdf = case / "sources" / "spec.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(
+        (72, 72),
+        "stableindex99 contient assez de texte natif pour l extrait.",
+        fontname="helv",
+        fontsize=12,
+    )
+    doc.save(pdf)
+    doc.close()
+    run_script("extract.py", ["--in", "sources", "--out", "extracts", "--root", "."], case)
+    run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--rebuild"],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    db = list((lad / "agent-lab" / "fts").glob("*.sqlite"))[0]
+    before = db.stat().st_mtime_ns
+    run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--query", "stableindex99"],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert db.stat().st_mtime_ns == before
 
 
 def test_reprise_md_is_not_indexed(tmp_path: Path):

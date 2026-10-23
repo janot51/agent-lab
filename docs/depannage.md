@@ -16,6 +16,7 @@ bloquent pas.
 | `code dossier` ouvre un VS Code sans Kilo / mauvaise version | Deux installs : `C:\Program Files\…` avant `%LOCALAPPDATA%\Programs\…` dans le PATH | Ouvrir avec `& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe" <affaire>`. Voir [ACCEPTANCE.md](ACCEPTANCE.md) |
 | `Copy-Item` : `DirectoryExist` sur `affaire-acceptation` | Relance du bloc de préparation sans `-Force` | `Copy-Item … -Recurse -Force`, ou supprimer `%TEMP%\affaire-acceptation` puis relancer |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
+| `carte_fts` ne trouve rien alors que des extraits existent | Index FTS bâti avant le correctif (extraits jugés périmés) | Supprimer `<projet>\.agent-lab\fts.sqlite` ou `%LOCALAPPDATA%\agent-lab\fts\*.sqlite`, puis relancer `carte_fts`. |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
 | L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 27 tools |
 | Clic sur citation : mauvaise page ou rien | Lecteur absent, ou PDF déplacé | SumatraPDF installé (priorité), ou Acrobat Reader, ou repli lecteur défaut (page 1). `LAB_SUMATRA` / `LAB_ACROBAT` seulement vers `SumatraPDF.exe` ou un exécutable Adobe listé. Tool `doc_open_source` |

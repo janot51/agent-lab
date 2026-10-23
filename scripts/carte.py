@@ -1126,8 +1126,18 @@ def extract_is_stale(case: Path, md_path: Path, meta: dict[str, Any]) -> bool:
     source_rel = meta.get("source")
     if not isinstance(source_rel, str) or not source_rel.strip():
         return False
-    source = case / source_rel.replace("\\", "/")
-    if not source.is_file():
+    norm = source_rel.replace("\\", "/")
+    if norm.startswith("/") or re.match(r"^[A-Za-z]:", norm):
+        return True
+    if any(part == ".." for part in norm.split("/")):
+        return True
+    candidates: list[Path]
+    if norm.startswith("sources/"):
+        candidates = [case / norm]
+    else:
+        candidates = [case / "sources" / norm, case / norm]
+    source = next((path for path in candidates if path.is_file()), None)
+    if source is None:
         return True
     stored = str(meta.get("sha256") or "")
     if not stored:
@@ -1225,6 +1235,10 @@ def fts_query(case: Path, query: str, limit: int = 8) -> str:
     if not db_path.is_file():
         fts_rebuild(case)
     conn = fts_connect(db_path)
+    if conn.execute("SELECT count(*) FROM pages").fetchone()[0] == 0:
+        conn.close()
+        fts_rebuild(case)
+        conn = fts_connect(db_path)
     limit = max(1, min(limit, 25))
     q = (query or "").strip()
     if not q:
