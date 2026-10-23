@@ -1445,14 +1445,14 @@ def carte_fts(query: str, limit: str = "8", case_dir: str = "") -> str:
         "Open the PDF behind a citation at the cited page. cite is "
         "[extracts/….md#page:N], [../extracts/….md#page:N] or [sources/….pdf#page:N]. "
         "Read-only: resolves meta source, mirror path, or canonical_path for "
-        "extracts/projet/. Launches Acrobat /n /A page=N when installed "
-        "(a new window, so a second PDF does not wait on the open Reader), "
-        "else the default viewer at page 1. Refuses paths outside the case or project. "
-        "Ouvrir le PDF source d'une citation a la bonne page."
+        "extracts/projet/. Launches SumatraPDF -reuse-instance -page=N when "
+        "installed, else Acrobat /n /A page=N, else the default viewer at page 1. "
+        "Deliverable PDF GoToR links are unchanged. Refuses paths outside the case "
+        "or project. Ouvrir le PDF source d'une citation a la bonne page."
     )
 )
 def doc_open_source(cite: str, case_dir: str = "") -> str:
-    """Ouvre Acrobat ou le lecteur par défaut sur la citation."""
+    """Ouvre SumatraPDF, Acrobat ou le lecteur par défaut sur la citation."""
     root = resolve_case(case_dir)
     if not (cite or "").strip():
         return fail(2, "cite vide", "passer une citation [extracts/….md#page:N]")

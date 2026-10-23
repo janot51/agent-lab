@@ -31,7 +31,7 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    pas `kilo run` ni le mode automatique du CLI.
 5. Pendant la relecture, dans l’**aperçu Markdown de VS Code** d’un fichier
    `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
-   PDF source s’ouvre à la page (Acrobat si installé). Le texte du brouillon
+   PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Le texte du brouillon
    ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans un livrable
    Word ou PDF déjà généré, le clic sur la citation fait la même chose. Depuis
    le chat : tool `doc_open_source` ou script de repli. Cursor ne charge pas

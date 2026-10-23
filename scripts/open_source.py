@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ouvre une citation vers le PDF source à la page demandée (Acrobat ou lecteur par défaut)."""
+"""Ouvre une citation vers le PDF source à la page demandée (SumatraPDF, Acrobat ou lecteur par défaut)."""
 from __future__ import annotations
 
 import argparse
@@ -49,6 +49,16 @@ ACROBAT_CANDIDATES = (
     / "Acrobat Reader DC"
     / "Reader"
     / "AcroRd32.exe",
+)
+
+SUMATRA_NAME = "sumatrapdf.exe"
+
+SUMATRA_CANDIDATES = (
+    Path(os.environ.get("LOCALAPPDATA", "")) / "SumatraPDF" / "SumatraPDF.exe",
+    Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "SumatraPDF" / "SumatraPDF.exe",
+    Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    / "SumatraPDF"
+    / "SumatraPDF.exe",
 )
 
 
@@ -180,8 +190,29 @@ def acrobat_exe() -> Path | None:
     return None
 
 
+def sumatra_exe() -> Path | None:
+    override = os.environ.get("LAB_SUMATRA", "").strip()
+    if override:
+        path = Path(override)
+        if path.name.lower() == SUMATRA_NAME and path.is_file():
+            return path
+        return None
+    for candidate in SUMATRA_CANDIDATES:
+        if candidate.is_file() and candidate.name.lower() == SUMATRA_NAME:
+            return candidate
+    return None
+
+
 def open_pdf(pdf: Path, page: int, popen=None) -> tuple[list[str] | None, str]:
     """Retourne la commande lancée ou None si refus."""
+    sumatra = sumatra_exe()
+    if sumatra is not None:
+        args = [str(sumatra), "-reuse-instance", "-page", str(page), str(pdf)]
+        if popen is None:
+            subprocess.Popen(args)
+        else:
+            popen(args)
+        return args, f"SumatraPDF page {page}"
     acrobat = acrobat_exe()
     if acrobat is not None:
         # /n : instance séparée. Sans lui, Reader réutilise la fenêtre déjà
@@ -195,8 +226,8 @@ def open_pdf(pdf: Path, page: int, popen=None) -> tuple[list[str] | None, str]:
     startfile = getattr(os, "startfile", None)
     if startfile is not None:
         startfile(str(pdf))
-        return ["startfile", str(pdf)], "lecteur par défaut (page 1, Acrobat absent)"
-    return None, "lecteur par défaut indisponible (Acrobat absent, pas de startfile)"
+        return ["startfile", str(pdf)], "lecteur par défaut (page 1, lecteur dédié absent)"
+    return None, "lecteur par défaut indisponible (Sumatra/Acrobat absents, pas de startfile)"
 
 
 def open_citation(case: Path, cite: str, popen=None) -> tuple[int, str]:

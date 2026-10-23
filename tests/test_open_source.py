@@ -1,4 +1,4 @@
-"""doc_open_source : résolution, refus, arguments Acrobat."""
+"""doc_open_source : résolution, refus, arguments SumatraPDF et Acrobat."""
 from __future__ import annotations
 
 import json
@@ -39,6 +39,64 @@ def test_acrobat_exe_honors_lab_acrobat(tmp_path: Path, monkeypatch):
     assert osrc.acrobat_exe() is None
 
 
+def test_sumatra_exe_honors_lab_sumatra(tmp_path: Path, monkeypatch):
+    valid = tmp_path / "SumatraPDF.exe"
+    valid.write_bytes(b"")
+    monkeypatch.setenv("LAB_SUMATRA", str(valid))
+    assert osrc.sumatra_exe() == valid.resolve()
+    evil = tmp_path / "evil.exe"
+    evil.write_bytes(b"")
+    monkeypatch.setenv("LAB_SUMATRA", str(evil))
+    assert osrc.sumatra_exe() is None
+
+
+def test_sumatra_argument_list_exact(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path)
+    pdf = case / "sources" / "spec.pdf"
+    write_pdf(pdf)
+    (case / "extracts" / "spec.pdf.md").write_text(
+        "<!-- page:2 method:native -->\n",
+        encoding="utf-8",
+    )
+    fake_sumatra = tmp_path / "SumatraPDF.exe"
+    fake_sumatra.write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def popen(args):
+        launched.append(list(args))
+
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: fake_sumatra)
+    code, _ = osrc.open_citation(case, "[extracts/spec.pdf.md#page:2]", popen=popen)
+    assert code == 0
+    assert launched == [
+        [str(fake_sumatra), "-reuse-instance", "-page", "2", str(pdf.resolve())]
+    ]
+
+
+def test_sumatra_preferred_over_acrobat(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path)
+    pdf = case / "sources" / "spec.pdf"
+    write_pdf(pdf)
+    (case / "extracts" / "spec.pdf.md").write_text(
+        "<!-- page:1 method:native -->\n",
+        encoding="utf-8",
+    )
+    fake_sumatra = tmp_path / "SumatraPDF.exe"
+    fake_acrobat = tmp_path / "AcroRd32.exe"
+    fake_sumatra.write_bytes(b"")
+    fake_acrobat.write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def popen(args):
+        launched.append(list(args))
+
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: fake_sumatra)
+    monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
+    code, _ = osrc.open_citation(case, "[extracts/spec.pdf.md#page:1]", popen=popen)
+    assert code == 0
+    assert launched[0][0] == str(fake_sumatra)
+
+
 def test_acrobat_argument_list_exact(tmp_path: Path, monkeypatch):
     case = make_case(tmp_path)
     pdf = case / "sources" / "spec.pdf"
@@ -54,6 +112,7 @@ def test_acrobat_argument_list_exact(tmp_path: Path, monkeypatch):
     def popen(args):
         launched.append(list(args))
 
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: None)
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
     code, _ = osrc.open_citation(case, "[extracts/spec.pdf.md#page:2]", popen=popen)
     assert code == 0

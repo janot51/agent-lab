@@ -43,6 +43,7 @@ def test_open_source_accepts_bracket_cite_from_output_context(tmp_path: Path, mo
 
     fake = tmp_path / "AcroRd32.exe"
     fake.write_bytes(b"")
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: None)
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake)
     code, _ = osrc.open_citation(case, cite, popen=popen)
     assert code == 0
