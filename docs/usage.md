@@ -325,8 +325,14 @@ Tu dois voir `sources/`, `extracts/`, `output/`, `analysis/`, `NOTES.md`,
 > Extraire `sources/` vers `extracts/`. Trois à huit lignes par document. Ne conclus pas.
 
 À la fin de `/ingest`, une liste de pistes apparaît dans le chat. Elle est heuristique ;
-rien n'est lu ni écrit de plus sans ton accord ; elle n'apparaît pas si tu fais extraire
-sans `/ingest`.
+rien n'est lu ni écrit dans l'affaire sans ton accord (l'index FTS est mis à jour dans
+`<projet>/.agent-lab/` ou `%LOCALAPPDATA%\agent-lab\fts\` sans `projet.json` au-dessus ;
+seul `tableau.py` écrit `TABLEAU.md` à la racine du projet). La liste n'apparaît pas si
+tu fais extraire sans `/ingest`.
+
+**Limite FTS :** ne termine jamais un identifiant par un point (ex. `REQ-77.`). Le
+tokenizer conserve le point dans le jeton (`req-77.`) et une recherche `"req-77"` ne le
+retrouve pas.
 
 Tu dois voir un `.md` miroir pour chaque source, par exemple :
 

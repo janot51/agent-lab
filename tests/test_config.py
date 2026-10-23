@@ -951,6 +951,12 @@ def test_usage_documents_msg_and_eml():
     assert ".msg" in text and ".eml" in text and "/mail" in text
 
 
+def test_usage_documents_fts_req77_trailing_dot():
+    text = (HOME / "docs" / "usage.md").read_text(encoding="utf-8")
+    assert "REQ-77." in text
+    assert "req-77." in text
+
+
 def test_tableau_command(built: dict):
     cmd = built["command"]["tableau"]
     assert cmd["agent"] == "chef"
@@ -1017,6 +1023,7 @@ def test_tool_count_is_documented():
         HOME / "docs/usage.md",
         HOME / "docs/maintainer.md",
         HOME / "acceptance.ps1",
+        HOME / "install.ps1",
     )
     for path in paths:
         assert "28 tools" in path.read_text(encoding="utf-8"), path
