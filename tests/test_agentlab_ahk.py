@@ -375,10 +375,44 @@ def test_cite_launches_acrobat_with_exact_arguments(tmp_path: Path, monkeypatch)
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import open_source as osrc  # noqa: E402
 
+    monkeypatch.delenv("LAB_SUMATRA", raising=False)
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: None)
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
     code, _ = ahk.do_cite(_handoff(case, items="[extracts/spec.pdf.md#page:2]"), popen=popen)
     assert code == 0
     assert launched == [[str(fake_acrobat), "/n", "/A", "page=2", str(pdf.resolve())]]
+
+
+def test_cite_launches_sumatra_with_exact_arguments(tmp_path: Path, monkeypatch):
+    import pymupdf
+
+    case = make_case(tmp_path / "affaire")
+    pdf = case / "sources" / "spec.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "x")
+    doc.save(pdf)
+    doc.close()
+    (case / "extracts" / "spec.pdf.md").write_text(
+        "<!-- page:2 method:native -->\n",
+        encoding="utf-8",
+    )
+    fake_sumatra = tmp_path / "SumatraPDF.exe"
+    fake_sumatra.write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def popen(args):
+        launched.append(list(args))
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import open_source as osrc  # noqa: E402
+
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: fake_sumatra)
+    monkeypatch.setattr(osrc, "acrobat_exe", lambda: None)
+    code, _ = ahk.do_cite(_handoff(case, items="[extracts/spec.pdf.md#page:2]"), popen=popen)
+    assert code == 0
+    assert launched == [
+        [str(fake_sumatra), "-reuse-instance", "-page", "2", str(pdf.resolve())]
+    ]
 
 
 @pytest.mark.parametrize(
@@ -419,14 +453,10 @@ def test_cite_accepts_variants(tmp_path: Path, cite: str, monkeypatch):
         )
     fake_acrobat = tmp_path / "AcroRd32.exe"
     fake_acrobat.write_bytes(b"")
-    monkeypatch.setattr(
-        __import__("open_source", fromlist=["x"]),
-        "acrobat_exe",
-        lambda: fake_acrobat,
-    )
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import open_source as osrc  # noqa: E402
 
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: None)
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
 
     def popen(_args):
@@ -504,6 +534,7 @@ def test_cite_tries_next_case_when_first_fails(tmp_path: Path, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import open_source as osrc  # noqa: E402
 
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: None)
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
     calls: list[Path] = []
 
@@ -534,6 +565,7 @@ def test_cite_message_names_case_and_pdf(tmp_path: Path, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import open_source as osrc  # noqa: E402
 
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: None)
     monkeypatch.setattr(osrc, "acrobat_exe", lambda: fake_acrobat)
     code, message = ahk.do_cite(_handoff(case, items="[extracts/a.pdf.md#page:1]"), popen=lambda _a: None)
     assert code == 0

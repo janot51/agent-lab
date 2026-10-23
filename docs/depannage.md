@@ -89,7 +89,7 @@ Si ça échoue aussi : s'arrêter, coller le message. Ne pas compenser.
 | « Aucune affaire trouvée » (ajout ou chat) | Aucune fenêtre Explorateur sur une affaire et journal vide | Ouvrir l'Explorateur sur le dossier d'affaire, ou passer une fois par **Envoyer vers → agent-lab (ajouter)** |
 | Infobulle « Aucun fichier sélectionné » (Win+Alt+A) | Aucun fichier sélectionné dans l'Explorateur actif | Sélectionner un ou plusieurs fichiers, pas seulement un dossier |
 | Boîte « citation non reconnue » (Win+Alt+O) | Texte sélectionné hors format `[../extracts/….pdf.md#page:N]` | Copier une citation du brouillon ; voir `doc_check_citations` |
-| Acrobat absent : mauvaise page ou lecteur par défaut | Pas d'Acrobat listé | Installer Reader/Acrobat ou `LAB_ACROBAT` ; repli `startfile` ouvre en page 1 |
+| Win+Alt+O : mauvaise page ou lecteur par défaut | Ni SumatraPDF ni Acrobat détecté | Installer SumatraPDF (priorité) ou Reader/Acrobat ; `LAB_SUMATRA` / `LAB_ACROBAT` ; repli `startfile` ouvre en page 1 |
 | `kilo.exe` introuvable (Win+Alt+C) | Extension Kilo absente | `KILO_EXE` vers `kilocode.kilo-code-*\bin\kilo.exe` ; même correctif que « Ouvrir le chat » |
 | Win+Alt+O ne copie rien dans le terminal VS Code | `Ctrl+Insert` non pris en charge dans ce terminal | Changer `CopyKeys` en tête de `tools/agent-lab.ahk` (ex. autre combinaison de copie) |
 | Affaire « courante » inattendue | Journal ou dernier choix Envoyer vers | Journal : `%LOCALAPPDATA%\agent-lab\logs\agentlab.log` ; dernier choix sélecteur : `%LOCALAPPDATA%\agent-lab\last-case.json` |

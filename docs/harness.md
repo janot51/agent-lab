@@ -299,5 +299,6 @@ attend ce rapport : `A REPRENDRE` arrête `doc_write_*`.
 Le script AutoHotkey optionnel (`tools/agent-lab.ahk`) n'ajoute **aucun droit**
 au harnais : il ne lit pas de PDF. Les trois gestes appellent Python
 (`tools/agentlab_ahk.py`), qui réutilise `agentlab_cli.add`,
-`open_source.open_citation` et `agentlab_chat` — mêmes verrous que « Envoyer
-vers » et le clic de citation dans VS Code.
+`open_source.open_citation` (SumatraPDF en priorité, sinon Acrobat) et
+`agentlab_chat` — mêmes verrous que « Envoyer vers » et le clic de citation
+dans VS Code.

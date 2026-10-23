@@ -43,7 +43,7 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    | Raccourci | Action |
    |---|---|
    | Win+Alt+A | Ajouter la sélection de l'Explorateur à une affaire (console, Entrée pour fermer — comme « Envoyer vers ») |
-   | Win+Alt+O | Ouvrir la citation sélectionnée ou copiée dans Acrobat à la page |
+   | Win+Alt+O | Ouvrir la citation sélectionnée ou copiée (SumatraPDF en priorité, sinon Acrobat) à la page |
    | Win+Alt+C | Ouvrir `kilo -c` dans l'affaire courante |
 
    Les combinaisons **Win+Alt+lettre** évitent les collisions avec Acrobat et
@@ -53,8 +53,9 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
    **Affaire courante** : dossier d'une fenêtre Explorateur ouverte sur une
    affaire (prioritaire), sinon dernière affaire utilisée d'après le journal
-   `%LOCALAPPDATA%gent-lab\logsgentlab.log`. Win+Alt+O ouvre **le PDF
-   source** d'une citation, jamais un autre fichier. Il complète le clic dans
+   `%LOCALAPPDATA%gent-lab\logsgentlab.log`.    Win+Alt+O ouvre **le PDF
+   source** d'une citation à la page demandée (SumatraPDF si installé, sinon
+   Acrobat), jamais un autre fichier. Il complète le clic dans
    l'aperçu VS Code (Word, chat Kilo, mail, etc.). Après un ajout, la section
    Inventaire de `NOTES.md` est réécrite : l'extension VS Code la signalera
    comme changement depuis la dernière validation.
