@@ -122,6 +122,19 @@ def test_install_doc_uninstall_ahk_does_not_stop_running_script():
     assert "ne ferme pas" in doc.casefold()
 
 
+def test_ahk_startup_missing_files_uses_msgbox_not_tip_before_exit():
+    text = AHK.read_text(encoding="utf-8")
+    start = text.index("if (!FileExist(HelperPy)")
+    end = text.index("Tip(text)", start)
+    block = text[start:end]
+    assert "ExitApp" in block
+    assert "MsgBox(" in block
+    tip_idx = block.rfind("Tip(")
+    exit_idx = block.rfind("ExitApp")
+    assert tip_idx == -1 or tip_idx > exit_idx
+    assert block.rfind("MsgBox(") < exit_idx
+
+
 def test_ahk_console_python_for_add_and_chat():
     text = AHK.read_text(encoding="utf-8")
     assert "python.exe" in text

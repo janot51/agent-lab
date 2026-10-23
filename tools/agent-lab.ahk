@@ -19,7 +19,7 @@ PythonExe := LabHome "\.venv\Scripts\python.exe"
 PythonWExe := LabHome "\.venv\Scripts\pythonw.exe"
 
 if (!FileExist(HelperPy) || !FileExist(PythonExe) || !FileExist(PythonWExe)) {
-    Tip("agent-lab incomplet : vérifiez AGENT_LAB_HOME, .venv et tools\agentlab_ahk.py")
+    MsgBox("agent-lab incomplet : vérifiez AGENT_LAB_HOME, .venv et tools\agentlab_ahk.py")
     ExitApp
 }
 
