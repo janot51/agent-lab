@@ -380,7 +380,7 @@ def test_slash_commands_exist_and_are_routed(built: dict):
         assert commands["qa"]["agent"] == "qa"
     assert "doc_check_citations" in commands["qa"]["template"]
     assert "output/" in commands["qa"]["template"]
-    assert "doc_check_citations" in commands["deliver"]["template"]
+    assert "doc_check_citations" not in commands["deliver"]["template"]
     assert commands["vision"]["agent"] == "vision"
     assert "model" not in commands["vision"]
     assert "$ARGUMENTS" in commands["vision"]["template"]

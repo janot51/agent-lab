@@ -26,13 +26,8 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    devant la citation est celui de la page. Une conversion SI se place après :
    `50 mV [../extracts/….md#page:2] soit 0,05 V`.
    Une valeur calculée dans analysis/ se cite `[../analysis/<script>.py#calcul]` depuis output/, et `[analysis/<script>.py#calcul]` depuis NOTES.md. Le nombre n'a pas à figurer dans l'extrait. Le contrôle rend un avertissement CALCUL. Citer ce nombre vers l'extrait qui ne le contient pas reste ABSENT.
-3. Appelle `doc_check_citations(file=output/<nom>.md)` avant tout binaire.
-   Si le verdict machine est `A REPRENDRE`, montre le rapport et arrête-toi.
-   `SANS_VALEUR` est informatif : à montrer, pas `A REPRENDRE`, n'arrête pas le binaire.
-   `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` ne se négocient pas.
-   `/qa` fait la relecture complète. Le script ne signe pas à la place de
-   l'utilisateur : tu montres encore le Markdown et tu attends sa validation.
-4. Génère, **après** ce contrôle et cette validation :
+3. Le contrôle des citations n'est pas lancé de toi-même ; il se fait sur demande explicite (`/qa`). Montre le Markdown et attends la validation de l'utilisateur.
+4. Génère, **après** cette validation :
    - `doc_write_docx(markdown=<texte validé>, out_path="output/x.docx")`
      (`markdown_path="output/x.md"` si le `.md` existe déjà : il fait foi,
      `markdown=` ne l'écrase pas),
@@ -114,8 +109,6 @@ dis-le à l'utilisateur.
 
 Tool d'écriture indisponible → repli CLI unique :
 `python "$AGENT_LAB_HOME/scripts/write_office.py" docx --in <md> --out output/<x>.docx`
-Contrôle de citations indisponible → repli CLI unique :
-`python "$AGENT_LAB_HOME/scripts/check_citations.py" --file output/<x>.md --root .`
 Si ça échoue aussi :
 
 `OUTIL MANQUANT: écriture <format> — <erreur> — correctif: <commande>`

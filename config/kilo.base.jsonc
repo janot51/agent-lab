@@ -91,7 +91,7 @@
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
       "agent": "deliver",
-      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown dans output/ (jamais extracts/). Chaque nombre imprime est suivi de [extracts/….md#page:N] (depuis output/ : ../extracts/….md#page:N). Copie le jeton entre crochets tel que carte_fts l'affiche ; espaces dans le chemin OK dans le crochet, jamais chemin nu ni %20. Une valeur calculee dans analysis/ se cite [../analysis/<script>.py#calcul]. Appelle doc_check_citations(file=ce .md). SANS_VALEUR est informatif : a montrer, pas A REPRENDRE, n'arrete pas le binaire. Si le verdict machine est A REPRENDRE, montre le rapport et arrete-toi. Sinon montre le Markdown, attends ma validation, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Le script ne signe pas a ma place.\n\n$ARGUMENTS"
+      "template": "Utilise la skill doc-write. Redige d'abord le livrable en Markdown dans output/ (jamais extracts/). Chaque nombre imprime est suivi de [extracts/….md#page:N] (depuis output/ : ../extracts/….md#page:N). Copie le jeton entre crochets tel que carte_fts l'affiche ; espaces dans le chemin OK dans le crochet, jamais chemin nu ni %20. Une valeur calculee dans analysis/ se cite [../analysis/<script>.py#calcul]. Ne lance pas le contrôle des citations. Montre le Markdown, attends ma validation, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Apres le binaire, rappelle `/qa` en une ligne. Le script ne signe pas a ma place.\n\n$ARGUMENTS"
     },
     "lint": {
       "description": "Verifier qu'aucun parser n'a pollue l'affaire",

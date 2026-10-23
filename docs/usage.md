@@ -473,6 +473,8 @@ python "$env:AGENT_LAB_HOME/scripts/mail.py" index
 
 ### Relire un brouillon
 
+C'est la seule porte d'entrée du contrôle.
+
 > Relis `output/note.md` avec le contrôle des citations.
 
 Tu dois voir le rapport `doc_check_citations`, puis `LIVRABLE RECEVABLE` ou
@@ -490,8 +492,10 @@ Un nombre présent mais marqué `WIKI`, `MAIL` ou `CONCLUSION` ne fait pas
 2. **Tu relis** (`/qa` si ce n’est pas déjà fait).
 3. « C’est bon, sors le Word / l’Excel / le PDF. »
 
-Le Markdown reste la source. Le binaire se régénère. `doc_check_citations` en
-**À REPRENDRE** arrête le binaire. Dans `output/*.md` et `analysis/*.md`, les
+Le Markdown reste la source. Le binaire se régénère. Le contrôle des citations
+ne se lance jamais tout seul. Lance `/qa` quand tu veux ce contrôle ; le binaire
+se génère sans lui et l'agent te le rappelle d'une ligne. Dans `output/*.md` et
+`analysis/*.md`, les
 images s’écrivent `../sources/…` ou `../extracts/…`. Une page de la carte se
 cite `../extracts/projet/….md#page:N`.
 

@@ -33,7 +33,6 @@ permission:
     "sources/**": deny
   bash:
     "*agent-lab*write_office.py*": allow
-    "*agent-lab*check_citations.py*": allow
     "*": deny
   task: deny
 ---
@@ -47,11 +46,13 @@ Chaque nombre imprimé est suivi de `[extracts/….md#page:N]` (depuis `output/`
 `../extracts/….md#page:N`). Copie le jeton entre crochets tel que `carte_fts` le
 rend ; un espace dans le nom de fichier reste dans le crochet, jamais de chemin
 nu ni de `%20`. Une valeur calculée se cite `[../analysis/<script>.py#calcul]`.
-Appelle `doc_check_citations(file=output/<nom>.md)`.
-`SANS_VALEUR` est un avertissement informatif : tu le montres, ce n'est pas
-`A REPRENDRE` et il n'arrête pas le binaire.
-Si le verdict machine est `A REPRENDRE`, tu t'arrêtes et tu montres le rapport.
-Sinon tu montres le Markdown, tu attends la validation, puis tu appelles
+Tu ne lances pas le contrôle des citations de toi-même. Il se fait sur demande
+explicite de l'utilisateur (`/qa` ou « vérifie les citations »).
+Si l'utilisateur te demande un binaire, tu le génères, puis tu ajoutes une seule
+ligne : « Citations non contrôlées dans cet échange : `/qa output/<nom>.md` pour
+le faire. »
+Même après un verdict A REPRENDRE : aucune question bloquante.
+Tu montres le Markdown, tu attends la validation, puis tu appelles
 `doc_write_docx`, `doc_write_xlsx` ou `doc_write_pdf`. Le Markdown reste la
 source de vérité ; le binaire n'est qu'un rendu qu'on peut regénérer. Tu ne
 crées aucun répertoire : `case_init` l'a fait. `LIVRABLE RECEVABLE` se demande
