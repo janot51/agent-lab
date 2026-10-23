@@ -1,0 +1,98 @@
+"""Contrôles statiques du script AutoHotkey et de install.ps1."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+AHK = ROOT / "tools" / "agent-lab.ahk"
+INSTALL = ROOT / "install.ps1"
+
+
+def test_ahk_file_exists_and_is_v2():
+    assert AHK.is_file()
+    text = AHK.read_text(encoding="utf-8")
+    assert "#Requires AutoHotkey v2" in text
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "RegWrite",
+        "RegDelete",
+        "HKCU",
+        "HKLM",
+        "CurrentVersion\\Run",
+        "shell:startup",
+        "A_Startup",
+        "UrlDownload",
+        "Download(",
+        "WinHttp",
+        "XMLHTTP",
+        "MSXML",
+        "InternetOpen",
+        "ADODB",
+        "WScript",
+        "cmd.exe",
+        "powershell",
+        "pwsh",
+        "RunAs",
+        "FileDelete",
+        "FileMove",
+        "FileCopy",
+        "DirDelete",
+        "#Include",
+        "SendTo",
+    ],
+)
+def test_ahk_has_no_forbidden_tokens(token: str):
+    text = AHK.read_text(encoding="utf-8")
+    assert token.casefold() not in text.casefold()
+
+
+def test_ahk_has_no_url_literals():
+    text = AHK.read_text(encoding="utf-8")
+    assert not re.search(r"[a-z]+://", text, flags=re.IGNORECASE)
+
+
+def test_ahk_single_run_call():
+    text = AHK.read_text(encoding="utf-8")
+    assert len(re.findall(r"\bRun\(", text)) == 1
+    assert len(re.findall(r"\bRunWait\(", text)) == 0
+
+
+def test_ahk_com_objects_closed_list():
+    text = AHK.read_text(encoding="utf-8")
+    for match in re.finditer(r'ComObject\(\s*"([^"]+)"\s*\)', text):
+        assert match.group(1) == "Shell.Application"
+
+
+def test_ahk_config_block_before_functions():
+    text = AHK.read_text(encoding="utf-8")
+    first_fn = re.search(r"^\w+\([^)]*\)\s*\{", text, flags=re.MULTILINE)
+    assert first_fn is not None
+    head = text[: first_fn.start()]
+    for name in ("HotkeyAdd", "HotkeyCite", "HotkeyChat", "CopyKeys"):
+        assert name in head
+
+
+def test_ahk_command_line_has_no_user_text():
+    text = AHK.read_text(encoding="utf-8")
+    match = re.search(r"RunHelper\([^)]*\)\s*\{([^}]+)\}", text, flags=re.DOTALL)
+    assert match is not None
+    body = match.group(1)
+    assert "A_Clipboard" not in body
+
+
+def test_ahk_console_python_for_add_and_chat():
+    text = AHK.read_text(encoding="utf-8")
+    assert "python.exe" in text
+    assert "pythonw.exe" in text
+    assert re.search(r'visible\s*\?\s*PythonExe\s*:\s*PythonWExe', text)
+    assert 'RunHelper("add"' in text.replace(" ", "") or 'RunHelper("add", handoff, true)' in text
+    assert "RunHelper(\"cite\", handoff, false)" in text
+    assert "RunHelper(\"chat\", handoff, true)" in text
+
+
