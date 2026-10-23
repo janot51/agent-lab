@@ -1566,7 +1566,19 @@ def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
             )
         text = (stdout or "").strip()
         return text if text else "pistes indisponibles"
-    return "case_digest : cette piste n'est pas encore disponible."
+    code, stdout, stderr = run_script(
+        "tableau.py",
+        ["--root", ".", "--write"],
+        root,
+    )
+    if code == 0:
+        text = (stdout or "").strip()
+        return text if text else "TABLEAU.md mis à jour."
+    return fail(
+        code,
+        stderr or stdout,
+        "lancer depuis la racine du projet ou d'une affaire, pas sous sources/",
+    )
 
 
 if __name__ == "__main__":

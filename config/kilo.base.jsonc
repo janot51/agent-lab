@@ -133,6 +133,11 @@
       "agent": "chef",
       "template": "Lis output/REPRISE.md (s'il manque, dis-le et arrete-toi). Lis une fois en entier le fichier cible qu'il nomme. Reprends a la premiere case non cochee ; une section par tour. Ne relis pas les sources deja citees sauf pour la section en cours. Ne lance ni controle des citations ni binaire. $ARGUMENTS"
     },
+    "tableau": {
+      "description": "Tableau de bord du projet",
+      "agent": "chef",
+      "template": "Appelle case_digest(kind=\"tableau\"), recopie le tableau dans le chat tel quel, annonce le chemin de TABLEAU.md. N'ecris rien d'autre. $ARGUMENTS"
+    },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",
       "agent": "vision",

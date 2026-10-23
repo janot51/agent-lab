@@ -290,7 +290,7 @@ passer `figure='2'`, jamais `pages='2'`. `all` / `*` sont refusés. Après succ�
 un chemin, un prompt figé, aucun texte du père. `task` agent `vision` est
 refusé. Le repli, image déjà dans le chat, est `/vision` (`@`).
 
-`case_digest` prépare les pistes de fin d'`/ingest` et `TABLEAU.md`. `doc_check_citations` est la porte de relecture mécanique. Elle n'écrit pas.
+`case_digest` prépare les pistes de fin d'`/ingest` et `TABLEAU.md`. `TABLEAU.md` est écrit par le MCP, jamais par un agent. `doc_check_citations` est la porte de relecture mécanique. Elle n'écrit pas.
 Elle vérifie que le nombre collé à `extracts/….md#page:N` est sur cette page.
 `/qa` s'en sert, puis juge unités, conditions et contradictions. Le contrôle est
 lancé par `/qa` ou sur demande ; il n'est jamais lancé automatiquement.

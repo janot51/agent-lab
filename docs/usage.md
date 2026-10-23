@@ -268,6 +268,12 @@ le logiciel. Tu les déclares. Sur Athena X-IFU, par exemple :
 
 Le code ne connaît pas ces noms. Un autre projet en écrit d’autres.
 
+### Tableau de bord
+
+`/tableau` appelle `case_digest(kind="tableau")` : le script écrit `TABLEAU.md` à
+la racine du projet et l’agent recopie le tableau dans le chat. Aucun fichier
+sous `sources/` n’est modifié.
+
 Cinq règles, les mêmes que le métier (spec et ICD d’un côté, définition et
 justification de l’autre, rapport d’essai à part, contrat à part) :
 

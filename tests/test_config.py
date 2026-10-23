@@ -380,6 +380,7 @@ def test_slash_commands_exist_and_are_routed(built: dict):
         "carte",
         "cherche",
         "reprendre",
+        "tableau",
         "vision",
     } <= set(commands)
     assert commands["lint"]["agent"] == "lint"
@@ -943,6 +944,14 @@ def test_ingest_template_ends_with_the_digest(lab_single: str, monkeypatch):
     ):
         assert "case_digest" not in (HOME / rel).read_text(encoding="utf-8")
     assert cfg["command"]["ingest"].get("subtask") is not True
+
+
+def test_tableau_command(built: dict):
+    cmd = built["command"]["tableau"]
+    assert cmd["agent"] == "chef"
+    tpl = cmd["template"]
+    assert "case_digest" in tpl and "tableau" in tpl
+    assert cmd.get("subtask") is not True
 
 
 def test_case_digest_suggest_runs_suggest_script():
