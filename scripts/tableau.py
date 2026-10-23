@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-agent-lab :: tableau.py
-
-Tableau de bord projet : affaires, miroirs, alertes qualite, points ouverts.
+Réutilise la définition d'affaire de tools/agentlab_cli.py (is_case, SCAN_IGNORE,
+garde is_remote_path) en la copiant : scripts/ n'importe pas tools/. Pas de
+profondeur fixe, arrêt au premier dossier d'affaire.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from carte import find_project, load_marker, role_of  # noqa: E402
+from carte import CarteError, ROLE_ORDER, find_project, role_of, safe_rel  # noqa: E402
 
 CASE_DIRS = ("sources", "extracts", "output", "analysis")
 SCAN_IGNORE = {
@@ -43,6 +43,7 @@ CITATIONS_NOTE = (
 )
 PROJECT_MISSING = "PROJET ABSENT — pas de tableau"
 SKIP_SOURCE_SUFFIX = {".meta.json"}
+OUTPUT_BIN = {".docx", ".xlsx", ".xls", ".pdf", ".pptx"}
 
 
 def is_case(path: Path) -> bool:
@@ -65,13 +66,12 @@ def is_remote_path(path: Path) -> bool:
         return False
     import ctypes
 
-    drive_remote = 4
     root = drive if drive.endswith("\\") else drive + "\\"
     try:
         kind = ctypes.windll.kernel32.GetDriveTypeW(root)
     except (AttributeError, OSError):
         return False
-    return kind == drive_remote
+    return kind == 4
 
 
 def list_cases(project: Path) -> list[Path]:
@@ -94,8 +94,28 @@ def list_cases(project: Path) -> list[Path]:
         if is_case(current):
             found.append(current)
             dirnames[:] = []
-    found.sort(key=lambda item: str(item).casefold())
     return found
+
+
+def load_project_roles(project: Path) -> dict[str, list[str]]:
+    text = (project / "projet.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    roles: dict[str, list[str]] = {}
+    raw_roles = data.get("roles") or {}
+    for name in ROLE_ORDER:
+        value = raw_roles.get(name, [])
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list):
+            raise CarteError(2, f"role invalide : {name}")
+        cleaned: list[str] = []
+        for item in value:
+            rel = safe_rel(str(item))
+            if rel is None:
+                raise CarteError(2, f"chemin de role invalide : {item}")
+            cleaned.append(rel)
+        roles[name] = cleaned
+    return roles
 
 
 def case_rel(project: Path, case: Path) -> str:
@@ -105,7 +125,7 @@ def case_rel(project: Path, case: Path) -> str:
         return case.name
 
 
-def paris_header(stamp: str) -> str:
+def paris_stamp(stamp: str) -> str:
     text = (stamp or "").strip()
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
@@ -113,17 +133,65 @@ def paris_header(stamp: str) -> str:
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     local = when.astimezone(PARIS)
-    return local.strftime("%Y-%m-%d %H:%M") + " (Europe/Paris)"
+    return local.strftime("%Y-%m-%d %H:%M")
 
 
-def count_files(folder: Path) -> int:
-    if not folder.is_dir():
+def latest_mtime(case: Path, folders: tuple[str, ...]) -> float:
+    best = 0.0
+    for name in folders:
+        root = case / name
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*"):
+            if path.is_file():
+                best = max(best, path.stat().st_mtime)
+    return best
+
+
+def fmt_date(mtime: float) -> str:
+    if mtime <= 0:
+        return "—"
+    return datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def count_sources(case: Path) -> tuple[int, float]:
+    root = case / "sources"
+    if not root.is_dir():
+        return 0, 0.0
+    count = 0
+    latest = 0.0
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.name.startswith(".") or path.suffix.lower() in SKIP_SOURCE_SUFFIX:
+            continue
+        count += 1
+        latest = max(latest, path.stat().st_mtime)
+    return count, latest
+
+
+def count_livrables(case: Path) -> int:
+    root = case / "output"
+    if not root.is_dir():
         return 0
     total = 0
-    for path in folder.rglob("*"):
-        if path.is_file():
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.suffix.lower() in {".md"} or path.suffix.lower() in OUTPUT_BIN:
             total += 1
     return total
+
+
+def last_output_mtime(case: Path) -> float:
+    root = case / "output"
+    if not root.is_dir():
+        return 0.0
+    best = 0.0
+    for path in root.rglob("*"):
+        if path.is_file():
+            best = max(best, path.stat().st_mtime)
+    return best
 
 
 def missing_mirrors(case: Path) -> list[str]:
@@ -132,51 +200,44 @@ def missing_mirrors(case: Path) -> list[str]:
         return []
     missing: list[str] = []
     for path in sorted(sources.rglob("*")):
-        if not path.is_file():
+        if not path.is_file() or path.name.startswith("."):
             continue
         rel = path.relative_to(sources).as_posix()
-        if path.name.startswith(".") or path.suffix.lower() in SKIP_SOURCE_SUFFIX:
+        if path.suffix.lower() in SKIP_SOURCE_SUFFIX:
             continue
         md = case / "extracts" / f"{rel}.md"
-        if not md.is_file():
+        meta = case / "extracts" / f"{rel}.meta.json"
+        if not md.is_file() or not meta.is_file():
             missing.append(rel)
     return missing
 
 
-def quality_alerts(case: Path) -> str:
+def quality_lists(case: Path) -> tuple[list[str], list[str], list[str]]:
     path = case / "extracts" / "_quality.json"
     if not path.is_file():
-        return "—"
+        return [], [], []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return "—"
+        return [], [], []
     if not isinstance(payload, dict):
-        return "—"
-    parts: list[str] = []
-    for key in ("needs_ocr", "stale", "vlm_disputed"):
-        values = payload.get(key) or []
-        if isinstance(values, list) and values:
-            parts.append(f"{key}={len(values)}")
-    missing = payload.get("numbers_pages_missing") or []
-    if isinstance(missing, list) and missing:
-        parts.append(f"numbers_pages_missing={len(missing)}")
-    return ", ".join(parts) if parts else "—"
+        return [], [], []
+    stale = [str(x) for x in (payload.get("stale") or []) if str(x).strip()]
+    ocr = [str(x) for x in (payload.get("needs_ocr") or []) if str(x).strip()]
+    disputed = [str(x) for x in (payload.get("vlm_disputed") or []) if str(x).strip()]
+    return stale, ocr, disputed
 
 
-def open_points(case: Path) -> list[str]:
-    notes = case / "NOTES.md"
-    if not notes.is_file():
-        return []
+def count_section_bullets(notes: Path, heading: str) -> int:
     lines = notes.read_text(encoding="utf-8").splitlines()
     collecting = False
-    out: list[str] = []
+    total = 0
+    target = heading.casefold()
     for line in lines:
         if line.startswith("## "):
             if collecting:
                 break
-            if line.strip().casefold() == "## points ouverts":
-                collecting = True
+            collecting = line.strip().casefold() == target
             continue
         if not collecting:
             continue
@@ -184,9 +245,85 @@ def open_points(case: Path) -> list[str]:
         if not stripped or stripped.startswith("<!--"):
             continue
         if stripped.startswith("- "):
-            stripped = stripped[2:].strip()
-        out.append(stripped)
-    return out
+            total += 1
+    return total
+
+
+def build_alerts(case: Path) -> str:
+    parts: list[str] = []
+    stale, ocr, _disputed = quality_lists(case)
+    for name in stale:
+        parts.append(f"périmé: {name}")
+    for name in ocr:
+        parts.append(f"ocr: {name}")
+    for rel in missing_mirrors(case):
+        parts.append(f"non extrait: {rel}")
+    src_latest = 0.0
+    _count, src_latest = count_sources(case)
+    out_latest = last_output_mtime(case)
+    if src_latest > out_latest and out_latest > 0:
+        parts.append("source plus récente que le dernier livrable")
+    elif src_latest > 0 and out_latest == 0:
+        parts.append("source plus récente que le dernier livrable")
+    notes = case / "NOTES.md"
+    if notes.is_file():
+        try:
+            open_pts = count_section_bullets(notes, "## Points ouverts")
+            confirm = count_section_bullets(notes, "## Valeurs à confirmer")
+            if open_pts:
+                parts.append(f"Points ouverts: {open_pts}")
+            if confirm:
+                parts.append(f"Valeurs à confirmer: {confirm}")
+        except UnicodeDecodeError:
+            raise
+    if not parts:
+        q = case / "extracts" / "_quality.json"
+        if not q.is_file():
+            parts.append("inventaire non extrait")
+    return "; ".join(parts) if parts else "—"
+
+
+def row_for_case(project: Path, case: Path, roles: dict[str, list[str]]) -> dict[str, str]:
+    rel = case_rel(project, case)
+    role = role_of(rel, roles) or "—"
+    activity = latest_mtime(case, CASE_DIRS)
+    src_n, src_latest = count_sources(case)
+    livrables = count_livrables(case)
+    sources_cell = f"{src_n}" if src_n else "0"
+    if src_latest > 0:
+        sources_cell += f" ({fmt_date(src_latest)})"
+    return {
+        "affaire": rel,
+        "role": role,
+        "activity": fmt_date(activity),
+        "_sort": activity,
+        "sources": sources_cell,
+        "livrables": str(livrables),
+        "alertes": build_alerts(case),
+    }
+
+
+def render_table(rows: list[dict[str, str]], stamp: str, truncated: int = 0) -> str:
+    header = [
+        "# TABLEAU",
+        "",
+        f"Généré le {paris_stamp(stamp)} (heure de Paris) — calcul automatique, rien n'est interprété",
+        "",
+        CITATIONS_NOTE,
+        "",
+        "| Affaire | Rôle | Dernière activité | Sources | Livrables | Alertes |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    body = [
+        f"| {r['affaire']} | {r['role']} | {r['activity']} | {r['sources']} | {r['livrables']} | {r['alertes']} |"
+        for r in rows
+    ]
+    if truncated:
+        body.append("")
+        body.append(f"… {truncated} affaires de plus")
+    if not rows:
+        body.append("| _aucune_ | — | — | — | — | — |")
+    return "\n".join(header + body).rstrip() + "\n"
 
 
 def has_sources_component(path: Path) -> bool:
@@ -207,56 +344,25 @@ def atomic_write(path: Path, text: str) -> None:
         raise
 
 
-def render_case(project: Path, case: Path, roles: dict[str, list[str]]) -> list[str]:
-    rel = case_rel(project, case)
-    role = role_of(rel, roles) or "hors rôle"
-    mirrors = missing_mirrors(case)
-    points = open_points(case)
-    lines = [
-        f"### {rel}",
-        f"- Rôle : {role}",
-        f"- Activité : {case.name}",
-        f"- Sources : {count_files(case / 'sources')}",
-        f"- Output : {count_files(case / 'output')}",
-        f"- Alertes : {quality_alerts(case)}",
-        f"- Miroirs manquants : {', '.join(mirrors) if mirrors else '—'}",
-        f"- Points ouverts : {', '.join(points) if points else '—'}",
-    ]
-    return lines
-
-
 def build_tableau(project: Path, stamp: str) -> str:
-    marker = load_marker(project)
-    roles = marker["roles"]
+    roles = load_project_roles(project)
     cases = list_cases(project)
     total = len(cases)
-    if total > MAX_CASES:
-        cases = cases[:MAX_CASES]
-    header = [
-        "# TABLEAU",
-        "",
-        f"Généré le {paris_header(stamp)}.",
-        "",
-        CITATIONS_NOTE,
-        "",
-        f"## Affaires ({len(cases)}" + (f" / {total})" if total > MAX_CASES else ")"),
-        "",
-    ]
-    body: list[str] = []
-    if not cases:
-        body.append("_Aucune affaire détectée._")
-    else:
-        for case in cases:
-            body.extend(render_case(project, case, roles))
-            body.append("")
-    return "\n".join(header + body).rstrip() + "\n"
+    extra = max(0, total - MAX_CASES)
+    if extra:
+        cases = sorted(cases, key=lambda p: str(p).casefold())[:MAX_CASES]
+    rows = [row_for_case(project, case, roles) for case in cases]
+    rows.sort(key=lambda r: (-r["_sort"], r["affaire"].casefold()))
+    for row in rows:
+        row.pop("_sort", None)
+    return render_table(rows, stamp, extra)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Tableau de bord projet.")
     ap.add_argument("--root", default=".", help="point de départ (affaire ou projet)")
-    ap.add_argument("--write", action="store_true", help="écrire TABLEAU.md à la racine du projet")
-    ap.add_argument("--now", default="", help="horodatage ISO (ex. 2026-10-23T14:00:00Z)")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--now", default="", help="horodatage ISO")
     args = ap.parse_args(argv)
 
     start = Path(args.root).resolve()
@@ -270,16 +376,22 @@ def main(argv: list[str] | None = None) -> int:
         return 3
 
     stamp = (args.now or "").strip() or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    text = build_tableau(project, stamp)
+    try:
+        text = build_tableau(project, stamp)
+    except CarteError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except UnicodeDecodeError:
+        print("fichier projet ou NOTES illisible (encodage)", file=sys.stderr)
+        return 2
+
     print(text, end="")
 
     if not args.write:
         return 0
-
     if has_sources_component(start) or has_sources_component(project):
         print("refus : 'sources' dans le chemin du projet", file=sys.stderr)
         return 2
-
     target = project / "TABLEAU.md"
     try:
         atomic_write(target, text)

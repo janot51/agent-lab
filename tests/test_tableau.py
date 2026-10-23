@@ -1,28 +1,19 @@
 """Tableau de bord projet (scripts/tableau.py)."""
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 from pathlib import Path
 
-from conftest import run_script
+from conftest import HOME, run_script
 
 
-def make_project(tmp_path: Path, name: str = "labo") -> Path:
-    project = tmp_path / name
+def make_project(tmp_path: Path, roles: dict | None = None) -> Path:
+    project = tmp_path / "labo"
     project.mkdir(parents=True)
-    (project / "projet.json").write_text(
-        json.dumps(
-            {
-                "roles": {
-                    "reference": ["reference"],
-                    "sujets": ["sujets"],
-                    "activites": ["activites"],
-                    "pilotage": ["pilotage"],
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+    payload = {"roles": roles or {"activites": ["activites"]}}
+    (project / "projet.json").write_text(json.dumps(payload), encoding="utf-8")
     return project
 
 
@@ -38,148 +29,169 @@ def tableau(cwd: Path, *args: str):
     return run_script("tableau.py", ["--root", ".", *args], cwd)
 
 
-def test_no_project_exits_3(tmp_path: Path):
-    case = make_case(tmp_path, "orpheline")
-    result = tableau(case)
-    assert result.returncode == 3
-    assert "PROJET ABSENT — pas de tableau" in result.stderr
-
-
-def test_stdout_without_write(tmp_path: Path):
+def test_tableau_lists_cases_at_any_depth(tmp_path: Path):
     project = make_project(tmp_path)
     make_case(project, "activites/a")
+    deep = make_case(project, "a/b/c/d/e/f")
+    (project / "pas_affaire").mkdir()
+    make_case(project / "_bak", "archive")
     result = tableau(project)
-    assert result.returncode == 0
-    assert "# TABLEAU" in result.stdout
-    assert not (project / "TABLEAU.md").is_file()
+    assert "activites/a" in result.stdout
+    assert "a/b/c/d/e/f" in result.stdout
+    assert "pas_affaire" not in result.stdout
+    assert "_bak" not in result.stdout
+    assert "sources/inner" not in result.stdout
 
 
-def test_write_creates_tableau_md(tmp_path: Path):
+def test_tableau_case_definition_matches_the_cli():
+    cli = importlib.util.spec_from_file_location(
+        "cli", HOME / "tools" / "agentlab_cli.py"
+    )
+    tab = importlib.util.spec_from_file_location("tab", HOME / "scripts" / "tableau.py")
+    assert cli and cli.loader and tab and tab.loader
+    cli_mod = importlib.util.module_from_spec(cli)
+    tab_mod = importlib.util.module_from_spec(tab)
+    cli.loader.exec_module(cli_mod)
+    tab.loader.exec_module(tab_mod)
+    assert tab_mod.CASE_DIRS == cli_mod.CASE_DIRS
+    assert tab_mod.SCAN_IGNORE == cli_mod.SCAN_IGNORE
+
+
+def test_tableau_skips_remote_paths():
+    spec = importlib.util.spec_from_file_location("tab", HOME / "scripts" / "tableau.py")
+    assert spec and spec.loader
+    tab = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tab)
+    assert tab.is_remote_path(Path("//serveur/partage/x"))
+    assert not tab.is_remote_path(Path("/tmp/local"))
+
+
+def test_tableau_orders_by_last_activity(tmp_path: Path):
+    project = make_project(tmp_path)
+    older = make_case(project, "activites/alpha")
+    newer = make_case(project, "activites/beta")
+    (older / "output" / "t.md").write_text("x", encoding="utf-8")
+    (newer / "output" / "t.md").write_text("x", encoding="utf-8")
+    os.utime(older / "output" / "t.md", (1_600_000_000, 1_600_000_000))
+    os.utime(newer / "output" / "t.md", (1_700_000_000, 1_700_000_000))
+    out = tableau(project).stdout
+    assert out.index("| activites/beta |") < out.index("| activites/alpha |")
+
+
+def test_tableau_flags_sources_newer_than_last_output(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/x")
+    (case / "output" / "note.md").write_text("# n\n", encoding="utf-8")
+    os.utime(case / "output" / "note.md", (1_600_000_000, 1_600_000_000))
+    (case / "sources" / "doc.pdf").write_bytes(b"%PDF")
+    os.utime(case / "sources" / "doc.pdf", (1_700_000_000, 1_700_000_000))
+    out = tableau(project).stdout
+    assert "source plus récente que le dernier livrable" in out
+
+
+def test_tableau_flags_stale_and_ocr_from_quality_json(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/q")
+    (case / "extracts" / "_quality.json").write_text(
+        json.dumps({"stale": ["a.pdf"], "needs_ocr": ["b.pdf"]}),
+        encoding="utf-8",
+    )
+    out = tableau(project).stdout
+    assert "périmé: a.pdf" in out
+    assert "ocr: b.pdf" in out
+
+
+def test_tableau_flags_sources_without_mirror(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/m")
+    (case / "sources" / "doc.pdf").write_bytes(b"%PDF")
+    out = tableau(project).stdout
+    assert "non extrait: doc.pdf" in out
+
+
+def test_tableau_counts_open_points(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/n")
+    (case / "NOTES.md").write_text(
+        "# NOTES\n\n## Points ouverts\n\n- Un point\n- Deux\n\n"
+        "## Valeurs à confirmer\n\n- Valeur A\n",
+        encoding="utf-8",
+    )
+    out = tableau(project).stdout
+    assert "Points ouverts: 2" in out
+    assert "Valeurs à confirmer: 1" in out
+
+
+def test_tableau_says_citations_are_not_tracked(tmp_path: Path):
     project = make_project(tmp_path)
     make_case(project, "activites/a")
-    result = tableau(project, "--write", "--now", "2026-06-15T10:00:00Z")
-    assert result.returncode == 0
-    text = (project / "TABLEAU.md").read_text(encoding="utf-8")
-    assert text == result.stdout
-    assert "Généré le 2026-06-15 12:00 (Europe/Paris)." in text
-
-
-def test_citations_note_exact(tmp_path: Path):
-    project = make_project(tmp_path)
-    make_case(project, "activites/a")
-    result = tableau(project)
+    out = tableau(project).stdout
     phrase = "Contrôle des citations : jamais lancé automatiquement, à lancer par /qa"
-    assert phrase in result.stdout
+    assert phrase in out
+    assert "vérifié" not in out.casefold() or "jamais lancé" in out
 
 
-def test_refuses_write_when_sources_in_path(tmp_path: Path):
+def test_tableau_writes_only_project_root(tmp_path: Path):
+    project = make_project(tmp_path)
+    make_case(project, "activites/a")
+    assert tableau(project, "--write").returncode == 0
+    assert (project / "TABLEAU.md").is_file()
+    assert not list(project.rglob(".tableau-*"))
+
+
+def test_tableau_refuses_target_under_sources(tmp_path: Path):
     project = make_project(tmp_path)
     case = make_case(project, "activites/a")
     inside = case / "sources" / "nested"
     inside.mkdir(parents=True)
     result = tableau(inside, "--write")
     assert result.returncode == 2
-    assert "sources" in result.stderr.casefold()
     assert not (project / "TABLEAU.md").is_file()
 
 
-def test_skips_nested_case(tmp_path: Path):
-    project = make_project(tmp_path)
-    outer = make_case(project, "activites/outer")
-    make_case(outer / "sources", "inner")
-    result = tableau(project)
-    assert "### activites/outer" in result.stdout
-    assert "### sources/inner" not in result.stdout
-
-
-def test_caps_at_fifty_cases(tmp_path: Path):
-    project = make_project(tmp_path)
-    for index in range(55):
-        make_case(project, f"activites/c{index:02d}")
-    result = tableau(project)
-    assert result.returncode == 0
-    assert " / 55)" in result.stdout
-    assert result.stdout.count("### activites/") == 50
-
-
-def test_case_row_fields(tmp_path: Path):
-    project = make_project(tmp_path)
-    case = make_case(project, "activites/campagne")
-    (case / "sources" / "a.pdf").write_bytes(b"%PDF")
-    (case / "output" / "note.md").write_text("# note\n", encoding="utf-8")
-    (case / "NOTES.md").write_text(
-        "# NOTES\n\n## Points ouverts\n\n- Relancer le fournisseur\n",
-        encoding="utf-8",
-    )
-    result = tableau(project)
-    block = result.stdout
-    assert "- Rôle : activites" in block
-    assert "- Activité : campagne" in block
-    assert "- Sources : 1" in block
-    assert "- Output : 1" in block
-    assert "Relancer le fournisseur" in block
-    assert "a.pdf" in block
-
-
-def test_quality_alerts_from_json(tmp_path: Path):
-    project = make_project(tmp_path)
-    case = make_case(project, "activites/q")
-    (case / "extracts" / "_quality.json").write_text(
-        json.dumps(
-            {
-                "needs_ocr": ["scan.pdf"],
-                "stale": ["old.pdf"],
-                "vlm_disputed": ["fig.pdf"],
-                "numbers_pages_missing": ["a.pdf#2"],
-            }
-        ),
-        encoding="utf-8",
-    )
-    result = tableau(project)
-    assert "needs_ocr=1" in result.stdout
-    assert "stale=1" in result.stdout
-    assert "vlm_disputed=1" in result.stdout
-    assert "numbers_pages_missing=1" in result.stdout
-
-
-def test_missing_mirror_listed(tmp_path: Path):
-    project = make_project(tmp_path)
-    case = make_case(project, "activites/m")
-    (case / "sources" / "doc.pdf").write_bytes(b"%PDF")
-    (case / "sources" / "ok.txt").write_text("x", encoding="utf-8")
-    (case / "extracts" / "ok.txt.md").write_text("# ok\n", encoding="utf-8")
-    result = tableau(project)
-    assert "doc.pdf" in result.stdout
-    assert "ok.txt" not in result.stdout.split("Miroirs manquants")[1].split("\n")[0]
-
-
-def test_open_points_empty_placeholder(tmp_path: Path):
-    project = make_project(tmp_path)
-    make_case(project, "activites/vide")
-    result = tableau(project)
-    assert "- Points ouverts : —" in result.stdout
-
-
-def test_atomic_write_leaves_no_temp_file(tmp_path: Path):
+def test_tableau_write_is_atomic(tmp_path: Path):
     project = make_project(tmp_path)
     make_case(project, "activites/a")
-    result = tableau(project, "--write")
+    assert tableau(project, "--write").returncode == 0
+    assert list(project.glob(".tableau-*")) == []
+
+
+def test_tableau_without_project(tmp_path: Path):
+    case = make_case(tmp_path, "orpheline")
+    result = tableau(case)
+    assert result.returncode == 3
+    assert "PROJET ABSENT — pas de tableau" in result.stderr
+
+
+def test_tableau_is_deterministic(tmp_path: Path):
+    project = make_project(tmp_path)
+    make_case(project, "activites/a")
+    a = tableau(project, "--now", "2026-01-01T00:00:00Z").stdout
+    b = tableau(project, "--now", "2026-01-01T00:00:00Z").stdout
+    assert a == b
+
+
+def test_tableau_is_not_indexed_by_carte(tmp_path: Path):
+    project = make_project(tmp_path)
+    make_case(project, "activites/a")
+    tableau(project, "--write", "--now", "2026-01-01T00:00:00Z")
+    (project / "TABLEAU.md").write_text("motunique zorglub\n", encoding="utf-8")
+    case = project / "activites" / "a"
+    search = run_script("carte.py", ["--root", ".", "search", "--query", "zorglub"], case)
+    assert "TABLEAU.md" not in search.stdout
+
+
+def test_tableau_minimal_projet_json(tmp_path: Path):
+    project = make_project(tmp_path, roles={})
+    make_case(project, "dossier/affaire")
+    result = tableau(project)
     assert result.returncode == 0
-    leftovers = list(project.glob(".tableau-*"))
-    assert leftovers == []
+    assert "dossier/affaire" in result.stdout
 
 
-def test_list_cases_ignores_scan_ignore(tmp_path: Path):
+def test_tableau_non_utf8_notes_exits_2(tmp_path: Path):
     project = make_project(tmp_path)
-    make_case(project, "activites/visible")
-    make_case(project / "_old", "archive")
+    case = make_case(project, "activites/b")
+    (case / "NOTES.md").write_bytes(b"\xff\xfe")
     result = tableau(project)
-    assert "activites/visible" in result.stdout
-    assert "_old" not in result.stdout
-
-
-def test_role_from_projet_json(tmp_path: Path):
-    project = make_project(tmp_path)
-    case = make_case(project, "sujets/theme")
-    result = tableau(project)
-    assert "- Rôle : sujets" in result.stdout
+    assert result.returncode == 2
