@@ -215,7 +215,7 @@ def test_config_source_in_detail(tmp_path: Path) -> None:
 
 def test_list_loads_five_scenarios() -> None:
     scenarios = load_scenarios()
-    assert len(scenarios) == 5
+    assert len(scenarios) == 6
     for sc in scenarios:
         first = sc["prompt"].split("\n", 1)[0]
         assert first == f"FILM:{sc['id']}"

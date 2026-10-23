@@ -9,11 +9,22 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 HOME = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HOME / "config"))
 
 import detect_kilo  # noqa: E402
+
+_AGENT_FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
+
+
+def _agent_edit_permission(name: str) -> dict:
+    text = (HOME / "agents" / f"{name}.md").read_text(encoding="utf-8")
+    match = _AGENT_FRONTMATTER_RE.match(text)
+    assert match, f"{name}.md sans frontmatter"
+    meta = yaml.safe_load(match.group(1)) or {}
+    return meta["permission"]["edit"]
 
 
 def kilo_glob(path: str, pattern: str) -> bool:
@@ -128,8 +139,40 @@ def test_all_agents_are_built_from_markdown(built: dict):
 
 def test_ingest_cannot_write_outside_extracts(built: dict):
     edit = built["agent"]["ingest"]["permission"]["edit"]
-    assert edit["extracts/**/*.md"] == "allow"
+    assert edit["**/extracts/**/*.md"] == "allow"
     assert edit["*"] == "deny"
+
+
+def test_ingest_edit_patterns_are_worktree_safe():
+    edit = _agent_edit_permission("ingest")
+    keys = list(edit.keys())
+    assert keys[0] == "*"
+    assert edit["*"] == "deny"
+    allows = [pattern for pattern, action in edit.items() if action == "allow"]
+    assert allows
+    assert all(pattern.startswith("**/") for pattern in allows)
+    assert set(allows) == {"**/extracts/**/*.md", "**/extracts/**/*.json"}
+    assert not any("output" in pattern for pattern in allows)
+    assert not any("sources" in pattern for pattern in allows)
+
+
+def test_deliver_edit_patterns_are_worktree_safe():
+    edit = _agent_edit_permission("deliver")
+    keys = list(edit.keys())
+    assert keys[0] == "*"
+    assert edit["*"] == "deny"
+    allows = [pattern for pattern, action in edit.items() if action == "allow"]
+    assert allows == ["**/output/**"]
+    assert not any("extracts" in pattern for pattern in allows)
+    assert not any("sources" in pattern for pattern in allows)
+
+
+def test_qa_never_allows_edit():
+    edit = _agent_edit_permission("qa")
+    keys = list(edit.keys())
+    assert keys[0] == "*"
+    assert edit["*"] == "deny"
+    assert not any(action == "allow" for action in edit.values())
 
 
 def test_non_vision_agents_cannot_read_pixels(built: dict):
