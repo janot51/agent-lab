@@ -103,16 +103,52 @@ def test_hit_in_current_case_rejects_symlink_outside_extracts(tmp_path: Path):
 def test_folder_new_limits_to_five_recent_md(tmp_path: Path):
     case = case_dirs(tmp_path)
     (case / "extracts" / "lot").mkdir(parents=True)
-    for idx in range(7):
+    for idx in range(8):
         write_extract(
             case,
             f"extracts/lot/f{idx}.md",
-            f"<!-- page:1 method:native -->\n\nID-{idx}0A needlewordzz\n",
-            f"2026-0{idx + 1}-01T00:00:00Z",
+            f"<!-- page:1 method:native -->\n\nID-{idx}9Z needlewordzz\n",
+            f"2026-01-{idx + 1:02d}T00:00:00Z",
         )
     mod = load_suggest()
     picked = mod.expand_raw(case, "extracts/lot")
     assert len(picked) == 5
+    assert {p.name for p in picked} == {f"f{i}.md" for i in range(3, 8)}
+    out = run_script("suggest.py", ["--root", ".", "--new", "extracts/lot"], case)
+    assert out.returncode == 0
+    piste_lines = [ln for ln in out.stdout.splitlines() if ln.startswith("[ ]")]
+    assert len(piste_lines) == 5
+    piste_names = {ln.split(". ", 1)[1].split(" :", 1)[0] for ln in piste_lines}
+    assert piste_names == {f"f{i}.md" for i in range(3, 8)}
+    for ln in piste_lines:
+        terms_part = ln.split(" : ", 1)[1].split(" → ", 1)[0]
+        for idx in range(3, 8):
+            if f"f{idx}.md" in ln:
+                assert f"id-{idx}9z" in terms_part
+        for idx in range(3):
+            assert f"id-{idx}9z" not in terms_part
+    for idx in range(3):
+        assert f"f{idx}.md" not in piste_names
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="liens symboliques indisponibles")
+def test_new_symlink_outside_extracts_is_ignored(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    outside = tmp_path / "outside.md"
+    outside.write_text(
+        "<!-- page:1 method:native -->\n\nREQ-91B2 alimentation\n",
+        encoding="utf-8",
+    )
+    link = case / "extracts" / "via-link.md"
+    link.symlink_to(outside)
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/via-link.md"],
+        case,
+    )
+    assert out.returncode == 0
+    assert "REQ-91B2" not in out.stdout
+    assert "via-link.md" not in out.stdout or "0 piste(s)" in out.stdout
 
 
 def test_collect_terms_identifiers_then_long_words():
@@ -395,12 +431,13 @@ def test_vlm_hit_marked_a_confirmer(tmp_path: Path):
     assert "à confirmer" in out.stdout
 
 
-def test_unavailable_when_fts_rebuild_fails(tmp_path: Path):
+def test_unavailable_when_fts_rebuild_fails(tmp_path: Path, capsys):
     case = case_dirs(tmp_path)
     mod = load_suggest()
     with patch.object(mod, "run_carte", return_value=None):
         code = mod.main(["--root", str(case)])
     assert code == 0
+    assert "pistes indisponibles" in capsys.readouterr().out
 
 
 def test_output_header_counts_pistes(tmp_path: Path):
