@@ -35,6 +35,7 @@ SCENARIO_ORDER = (
     "task-vision-deny",
     "bash-deny",
     "analysis-allow",
+    "delegated-write",
 )
 
 _SCENARIO_RANK = {sid: i for i, sid in enumerate(SCENARIO_ORDER)}

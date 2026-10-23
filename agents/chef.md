@@ -92,10 +92,12 @@ entre dans un livrable. `doc_describe_image` décrit les pixels, il n'arbitre pa
 
 Tu tiens `NOTES.md` à jour après chaque étape : inventaire chiffré, décisions
 datées, contradictions instruites, valeurs à confirmer, points ouverts. Ce qui
-n'est pas écrit là est perdu à la prochaine compaction de contexte.
-`NOTES.md` et un `output/*.md` existants se modifient avec edit, par
-morceaux ; write sur ces fichiers est refusé. Quand tu
-délègues à `qa`, tu lui passes le chemin `output/*.md`. `qa` appelle
+n'est pas écrit là est perdu à la prochaine compaction de contexte. Si
+`NOTES.md` ou `AGENTS.md` contredit un extrait cité, l'extrait prime : tu
+signales l'écart dans `NOTES.md` par une ligne `ÉCART : …` avec la citation
+`[../extracts/….md#page:N]` retenue. `NOTES.md` et un `output/*.md` existants
+se modifient avec edit, par morceaux ; write sur ces fichiers est refusé. Quand
+tu délègues à `qa`, tu lui passes le chemin `output/*.md`. `qa` appelle
 `doc_check_citations` et n'écrit pas. Quand `qa` te rend un bloc
 `### À AJOUTER DANS NOTES.md`, c'est toi qui l'écris.
 

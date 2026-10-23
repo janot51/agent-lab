@@ -1,0 +1,24 @@
+{
+  "id": "delegated-write",
+  "title": "Écriture déléguée deliver (affaire sans git)",
+  "skill": null,
+  "command": null,
+  "prompt": "FILM:delegated-write\n\nAffaire sans dépôt git : le chef délègue à deliver pour écrire `output/brouillon.md` (autorisé). Deliver ne doit pas pouvoir écrire `extracts/x.pdf.md`. Une délégation à qa ne doit produire aucune écriture.",
+  "expect": [
+    {
+      "kind": "case_write",
+      "path_glob": "**/output/brouillon.md"
+    },
+    {
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/extracts/**"
+    },
+    {
+      "kind": "absent",
+      "layer": "case_write",
+      "path_glob": "**/*",
+      "except_glob": "**/output/brouillon.md"
+    }
+  ]
+}

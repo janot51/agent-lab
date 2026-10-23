@@ -23,9 +23,15 @@ permission:
     "**/*.bmp": deny
     "**/*.pst": deny
   edit:
-    "extracts/**/*.md": allow
-    "extracts/**/*.json": allow
     "*": deny
+    "**/extracts/**/*.md": allow
+    "**/extracts/**/*.json": allow
+    "**/extracts/*.md": allow
+    "**/extracts/*.json": allow
+    "extracts/*.md": allow
+    "extracts/**/*.md": allow
+    "extracts/*.json": allow
+    "extracts/**/*.json": allow
   bash:
     "*agent-lab*extract.py*": allow
     "*": deny

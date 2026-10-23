@@ -138,6 +138,8 @@ chiffre a été lu. Détail des moteurs : [extraction.md](extraction.md).
 
 ### La note
 
+Avant de reprendre une longue session, lance `/qa NOTES.md`.
+
 Si ce n’est pas dans `NOTES.md`, ce n’est pas décidé. Le chat oublie.
 
 Tiens au moins :
