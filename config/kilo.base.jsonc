@@ -128,6 +128,11 @@
       "agent": "chef",
       "template": "Appelle carte_fts(query=$ARGUMENTS). Pas de base vectorielle. Restitue TOUS les hits dans le message de chat, avec fichier, page, method et citation [extracts/….md#page:N] (jeton entre crochets, espaces dans le chemin OK). Un hit method:vlm est marque a confirmer. Guillemets pour un identifiant exact. Ne filtre pas.\n\n$ARGUMENTS"
     },
+    "reprendre": {
+      "description": "Reprendre un brouillon interrompu",
+      "agent": "chef",
+      "template": "Lis output/REPRISE.md (s'il manque, dis-le et arrete-toi). Lis une fois en entier le fichier cible qu'il nomme. Reprends a la premiere case non cochee ; une section par tour. Ne relis pas les sources deja citees sauf pour la section en cours. Ne lance ni controle des citations ni binaire. $ARGUMENTS"
+    },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",
       "agent": "vision",

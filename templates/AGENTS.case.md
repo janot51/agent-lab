@@ -9,6 +9,7 @@ des livrables. L'outillage est global et vit hors d'ici.
   `<nom>.png.meta.json` : `original` ou `excerpt` d'un binaire de `sources/`)
 - `extracts/` Markdown produit par `doc_extract` uniquement, seule base de citation
 - `output/` brouillons Markdown de livrable et binaires DOCX / XLSX / PDF
+- `output/REPRISE.md` journal de reprise d'un brouillon long, ni pièce ni livrable
 - `analysis/` scripts de calcul numérique uniquement
 - `NOTES.md` question, décisions, contradictions, points à confirmer
 

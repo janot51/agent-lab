@@ -240,7 +240,7 @@ def kind_of(path: Path, project_rel: Path) -> str | None:
     if _snapshot_inside(project_rel):
         return None
     name = path.name
-    if name in {"_index.json", "_quality.json", "AGENTS.md"} or name.startswith("."):
+    if name in {"_index.json", "_quality.json", "AGENTS.md", "REPRISE.md"} or name.startswith("."):
         return None
     parts = set(project_rel.parts)
     suffix = path.suffix.lower()

@@ -367,7 +367,7 @@ def test_agent_models_resolve_to_the_declared_provider(built: dict):
 
 def test_slash_commands_exist_and_are_routed(built: dict):
     commands = built["command"]
-    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "cherche", "vision"} <= set(commands)
+    assert {"intake", "ingest", "qa", "deliver", "lint", "stage-image", "render-pages", "wiki", "mail", "carte", "cherche", "reprendre", "vision"} <= set(commands)
     assert commands["lint"]["agent"] == "lint"
     assert "case_lint" in commands["lint"]["template"]
     if detect_kilo.lab_single_agent_enabled():
@@ -867,6 +867,45 @@ def test_vision_agent_describes_without_writing(built: dict):
     assert "où regarder" in agent["prompt"]
     assert "vocabulaire du brief" in agent["prompt"]
     assert built["permission"]["task"]["vision"] == "deny"
+
+
+def test_reprise_file_is_writable_by_chef_and_deliver(built: dict):
+    chef_edit = built["agent"]["chef"]["permission"]["edit"]
+    deliver_edit = _agent_edit_permission("deliver")
+    ingest_edit = _agent_edit_permission("ingest")
+    qa_edit = _agent_edit_permission("qa")
+    paths = ("output/REPRISE.md", "Users/x/affaire/output/REPRISE.md")
+    for path in paths:
+        assert last_edit(path, chef_edit) == "allow"
+        assert last_edit(path.replace("/", "\\"), chef_edit) == "allow"
+        assert last_edit(path, deliver_edit) == "allow"
+        assert last_edit(path.replace("/", "\\"), deliver_edit) == "allow"
+        assert last_edit(path, ingest_edit) == "deny"
+        assert last_edit(path, qa_edit) == "deny"
+
+
+def test_prompts_carry_the_reprise_rules():
+    for rel in (
+        "agents/chef.md",
+        "agents/deliver.md",
+        "skills/doc-write/SKILL.md",
+    ):
+        text = (HOME / rel).read_text(encoding="utf-8")
+        assert "output/REPRISE.md" in text, rel
+    assert "une section par tour" in (HOME / "skills/doc-write/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_reprendre_command(built: dict):
+    cmd = built["command"]["reprendre"]
+    assert cmd["agent"] == "chef"
+    tpl = cmd["template"]
+    assert "output/REPRISE.md" in tpl
+    assert "$ARGUMENTS" in tpl
+    assert "check_citations" not in tpl
+    assert "doc_write_" not in tpl
+    assert cmd.get("subtask") is not True
 
 
 def test_apply_still_rejects_broken_patch(tmp_path, built):

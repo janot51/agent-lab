@@ -124,6 +124,15 @@ Un chiffre de mail est « à confirmer ».
 Carte du projet : skill `carte`. `carte_search` d'abord. Pas de `carte_stage`
 sans un oui. Sans `projet.json` au-dessus du dossier, tu restes dans l'affaire.
 
+Brouillon long : au-delà de trois sections, rédige une section par tour. À la
+première section, crée `output/REPRISE.md` (si absent) avec le livrable cible,
+des cases à cocher par section, « Sources à relire : » (chemins seulement) et
+« Prochaine étape : ». Après chaque section, coche la case et mets à jour
+« Prochaine étape ». `output/REPRISE.md` ne contient aucun nombre issu d'un
+document ni citation `…#page:N` ; ne le passe jamais à `/qa` ni à `doc_write_*`.
+Avant « terminé », vérifie que toutes les cases sont cochées. Ajoute dans
+`NOTES.md` une ligne « Reprise : voir `output/REPRISE.md` ».
+
 Tu n'exécutes aucune commande et tu ne lis aucun binaire.
 
 Avant de clore une affaire, tu appelles `case_lint`.

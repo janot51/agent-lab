@@ -83,6 +83,15 @@ tu obtiendrais deux titres empilés.
 Les nombres écrits en texte, `"0,185"` par exemple, redeviennent des nombres
 réels côté classeur. Tu n'as donc pas à les convertir toi-même.
 
+## Reprise
+
+Un livrable de plus de trois sections se rédige une section par tour. Crée
+`output/REPRISE.md` : livrable cible, cases par section, sources à relire
+(chemins seulement), prochaine étape. Pas de chiffre de document ni de citation
+`#page:N` dans ce fichier ; jamais `/qa` ni binaire dessus. Chaque section se
+pose par `edit` sur la dernière ligne non vide du fichier, section de 400 mots
+au plus. Coche chaque section terminée avant de passer à la suivante.
+
 ## Traçabilité des valeurs
 
 Toute valeur issue d'une page `method:vlm`, `method:ocr` ou listée en

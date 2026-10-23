@@ -422,6 +422,16 @@ def test_fts_database_without_projet_json(tmp_path: Path, monkeypatch):
     assert list((local / "agent-lab" / "fts").glob("*.sqlite"))
 
 
+def test_reprise_md_is_not_indexed(tmp_path: Path):
+    _project, case = build(tmp_path)
+    (case / "output" / "REPRISE.md").write_text("zorglub reprise\n", encoding="utf-8")
+    (case / "output" / "note.md").write_text("quokka livrable\n", encoding="utf-8")
+    z = carte(case, "search", "--query", "zorglub")
+    assert "REPRISE.md" not in z.stdout
+    q = carte(case, "search", "--query", "quokka")
+    assert "output/note.md" in q.stdout
+
+
 def test_code_does_not_name_a_real_project():
     for relative in ("scripts/carte.py", "skills/carte/SKILL.md"):
         text = (HOME / relative).read_text(encoding="utf-8")

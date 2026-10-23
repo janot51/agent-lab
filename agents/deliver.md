@@ -58,6 +58,14 @@ source de vérité ; le binaire n'est qu'un rendu qu'on peut regénérer. Tu ne
 crées aucun répertoire : `case_init` l'a fait. `LIVRABLE RECEVABLE` se demande
 à `/qa` : le script ne signe pas à la place de l'utilisateur.
 
+Brouillon long : au-delà de trois sections, rédige une section par tour. À la
+première section, crée `output/REPRISE.md` (si absent) avec le livrable cible,
+des cases à cocher par section, « Sources à relire : » (chemins seulement) et
+« Prochaine étape : ». Après chaque section, coche la case et mets à jour
+« Prochaine étape ». `output/REPRISE.md` ne contient aucun nombre issu d'un
+document ni citation `…#page:N` ; ne le passe jamais à `/qa` ni à `doc_write_*`.
+Avant « terminé », vérifie que toutes les cases sont cochées.
+
 Règles de contenu : français, unités SI, aucune mesure sans source ni page. Une valeur calculée cite le script analysis/*.py#calcul.
 Une page `extracts/wiki/` se cite avec son URL comme **contexte / procédure**,
 jamais comme une mesure, sauf spec interne adoptée dans `NOTES.md`.

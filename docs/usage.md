@@ -501,6 +501,12 @@ cite `../extracts/projet/….md#page:N`.
 
 Équivalent : `/deliver`
 
+### Reprendre un brouillon
+
+Pour un livrable long interrompu, `/reprendre` lit `output/REPRISE.md` et reprend
+à la première case non cochée. Le fichier est versionné comme les autres
+`output/*.md` : chaque case cochée est un instantané.
+
 ### Clôturer
 
 > Contrôle d’hygiène. Verdict tel quel.

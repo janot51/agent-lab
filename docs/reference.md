@@ -51,6 +51,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/ingest` | `ingest` | Extraire `sources/` → `extracts/` |
 | `/qa` | `qa` | Contrôle factuel. `$ARGUMENTS` = chemin `output/*.md` ou `NOTES.md` (texte collé : la grille seule, sans contrôle mécanique) |
 | `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
+| `/reprendre` | `chef` | Reprise d'un brouillon via `output/REPRISE.md`, `$ARGUMENTS` = consigne |
 | `/lint` | `lint` | `case_lint` seul (Flash), verdict non adouci |
 | `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
 | `/render-pages` | `chef` | Page PDF **ou** figure → PNG dans `extracts/`, `../extracts/…` dans `output/`. `$ARGUMENTS` = fichier + page **ou** légende. « figure 2 » n'est pas la page 2. La description vient ensuite (`task` agent `vision`, ou `/vision`) |
