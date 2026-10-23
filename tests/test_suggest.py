@@ -309,6 +309,48 @@ def test_suggest_code_does_not_name_a_real_project():
     assert "Athena" not in text
 
 
+def test_at_most_three_citations_per_piste(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/new.md",
+        "<!-- page:1 method:native -->\n\nREQ-99A1 alimentation\n",
+        "2026-03-01T00:00:00Z",
+        source_name="new.txt",
+    )
+    for idx in range(5):
+        write_extract(
+            case,
+            f"extracts/hit{idx}.md",
+            f"<!-- page:1 method:native -->\n\nREQ-99A1 alimentation {idx}\n",
+            f"2026-01-{idx+1:02d}T00:00:00Z",
+            source_name=f"hit{idx}.txt",
+        )
+    out = run_script(
+        "suggest.py",
+        ["--root", ".", "--new", "extracts/new.md"],
+        case,
+    )
+    line = [ln for ln in out.stdout.splitlines() if ln.startswith("[ ]")][0]
+    assert line.count("[extracts/") <= 3
+
+
+def test_vlm_hit_marked_a_confirmer(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    write_extract(
+        case,
+        "extracts/a.md",
+        "<!-- page:1 method:native -->\n\nREQ-44C2 alimentation\n",
+        "2026-02-01T00:00:00Z",
+    )
+    (case / "extracts" / "vlm.md").write_text(
+        "<!-- page:1 method:vlm -->\n\nREQ-44C2 alimentation vlm\n",
+        encoding="utf-8",
+    )
+    out = run_script("suggest.py", ["--root", ".", "--new", "extracts/a.md"], case)
+    assert "à confirmer" in out.stdout
+
+
 def test_suggest_deterministic_output(tmp_path: Path):
     case = case_dirs(tmp_path)
     write_extract(
