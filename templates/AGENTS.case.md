@@ -32,7 +32,6 @@ Repli : `/vision` dans ce chat, image `@`.
 Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
 `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
 Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images. Pas de `.doc` / `.ppt`.
-Carte du projet : `carte_search`, puis `carte_get` et `carte_stage` seulement après un choix. Au-delà de 8 pages, `pages` nomme une sélection. `pages=all` seulement après un oui « ancre tout ». Le canonique hors de cette affaire est en lecture seule. `carte_report` ajoute une phrase, après un second oui, en bas du `NOTES.md` d'un sujet.
 
 ## Confiance dans les extraits
 Chaque page porte sa méthode : `<!-- page:12 method:native -->`.

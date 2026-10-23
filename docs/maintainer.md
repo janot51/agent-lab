@@ -26,7 +26,12 @@ docs/archive/               transcripts de conception, pas la spec
 ```
 
 Un seul venv, à la racine. Jamais de parser dans une affaire, jamais de skill
-copiée dans une affaire.
+copiée dans une affaire. Une procédure nouvelle va dans le corps du skill.
+La carte de l'agent la nomme en une phrase. Le détail d'un argument faux
+reste dans la réponse du tool. On ne le recolle pas dans `agents/*.md`,
+`templates/AGENTS.case.md` ni dans le champ `instructions` du MCP. La règle
+et ses sources sont dans [harness.md](harness.md), section « Prompt toujours
+présent ».
 
 ## Boucle de preuve
 

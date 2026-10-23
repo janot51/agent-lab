@@ -95,8 +95,8 @@
     },
     "lint": {
       "description": "Verifier qu'aucun parser n'a pollue l'affaire",
-      "agent": "chef",
-      "template": "Appelle case_lint et rends le verdict tel quel, sans l'adoucir. S'il y a une violation, propose la suppression des fichiers fautifs."
+      "agent": "lint",
+      "template": "Appelle case_lint sans case_dir (ou case_dir=$ARGUMENTS si c'est un chemin d'affaire). Rends le verdict tel quel, sans l'adoucir. S'il y a une violation, propose la suppression des fichiers fautifs.\n\n$ARGUMENTS"
     },
     "stage-image": {
       "description": "Enregistrer l'image du chat Kilo dans sources/images/",

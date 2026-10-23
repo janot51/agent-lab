@@ -154,8 +154,8 @@ repaie pas.
 `--vlm-verify` : deux rendus, 200 dpi et 288 dpi, température 0, comparaison
 des multi-ensembles de nombres. Divergence → `vlm_disputed:` dans l'ancre.
 
-Le processus qui tourne `extract.py` (en pratique le serveur MCP) doit voir
-`LAB_GATEWAY_URL`, `LAB_LLM_API_KEY`, `LAB_MODEL_VISION`. Le `.env` ne suffit
-pas à lui seul pour ce chemin : voir [install.md](install.md).
+`extract.py` lit `LAB_GATEWAY_URL`, `LAB_LLM_API_KEY`, `LAB_MODEL_VISION`
+dans l'environnement du processus MCP, puis dans `$AGENT_LAB_HOME/.env` si
+absent. Pas besoin de `setx` ni de cuire ces clés dans `kilo.jsonc`.
 
 Aucune page n'est envoyée tant que `vlm` reste `off`.

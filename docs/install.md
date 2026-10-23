@@ -83,7 +83,7 @@ se règle dans le template de chat. Demande à l'administrateur **deux Model IDs
 |---|---|---|
 | `config/detect_kilo.py` (`--build` / `--apply`) | **Oui**, après les variables d'environnement | Placeholders `A-RENSEIGNER-*` |
 | `doctor.py` | Non pour le gateway ; `.env` via `wiki.py diagnose` pour Confluence | `setx` / profil shell |
-| `extract.py` (tier VLM) | Non, processus seulement | variables utilisateur, ou bloc `environment` du MCP |
+| `extract.py` (tier VLM) | **Oui** pour `LAB_*` (env processus d'abord) | variables utilisateur si tu veux surcharger sans toucher `.env` |
 | `wiki.py` | **Oui** (env processus d'abord, puis `$AGENT_LAB_HOME/.env`) | le token n'est **jamais** cuit dans `kilo.jsonc` |
 | Kilo, après `--apply` | Non | les Model IDs sont **cuits** dans `kilo.jsonc` |
 
@@ -94,8 +94,8 @@ par `wiki.py`.
 
 Le tier VLM d'extraction (scans) est indépendant du provider Kilo. Pour
 l'activer, `LAB_GATEWAY_URL`, `LAB_LLM_API_KEY` et `LAB_MODEL_VISION` doivent
-être visibles du **processus MCP** (variables utilisateur aujourd'hui). Le
-laisser éteint est le défaut, et c'est correct.
+être visibles du processus MCP **ou** renseignées dans `$AGENT_LAB_HOME/.env`
+(lues par `extract.py` à chaque appel). Le laisser éteint est le défaut, et c'est correct.
 
 Wiki Confluence (optionnel) : `CONFLUENCE_USER` et `CONFLUENCE_TOKEN` dans
 `.env` (compte personnel). Pas besoin de `--apply` pour le token : `wiki.py`

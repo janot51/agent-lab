@@ -25,8 +25,17 @@ Deux ports, un seul processus :
 | `http://127.0.0.1:8766` | La page du film, pour tes yeux. L'enquêteur ne s'y connecte pas. |
 
 Le film sur disque est `sessions/<uuid>/events.jsonl`, sous le répertoire
-de données de Pellicule (souvent le dossier d'où tu as lancé `pellicule`).
-À côté : `meta.json`.
+de données de Pellicule (souvent le dossier d'où tu as lancé `pellicule`,
+là où vivent `pellicule.toml` et le dossier `sessions/`). À côté :
+`meta.json`. Ce n'est pas dans agent-lab, pas dans l'affaire Kilo, pas
+dans `%USERPROFILE%\.config\kilo`. Dans la suite du doc,
+`D:\chemin\sessions\<uuid>` est un exemple Windows : remplace `D:\chemin`
+par cette racine Pellicule. Le fichier jugé est alors
+`D:\chemin\sessions\<uuid>\events.jsonl`. L'`<uuid>` est celui créé par
+**cette** prise Pellicule (un dossier par processus jusqu'au Ctrl+C), pas
+l'identifiant de session affiché dans les logs Kilo. Pour le retrouver :
+dans le clone Pellicule, ouvre `sessions/` et prends le sous-dossier le
+plus récent, ou note l'uuid affiché au démarrage de `pellicule`.
 
 ## Qui tourne, quand, et comment le film arrive
 
@@ -106,11 +115,18 @@ sur agent-lab :
 
 > Enquête le film D:\chemin\sessions\<uuid>
 
+(`D:\chemin` = racine des données Pellicule ; voir la section Pellicule
+ci-dessus. `--session` accepte le dossier `sessions\<uuid>` ou le fichier
+`events.jsonl` directement.)
+
 Le skill lance, depuis la racine du dépôt :
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\film_compare.py --session D:\chemin\sessions\<uuid> --out films\<uuid>\BILAN.md
 ```
+
+Le bilan `films\<uuid>\BILAN.md` est écrit **dans** agent-lab (gitignoré) ;
+la pellicule source reste sous Pellicule.
 
 Le script lit `events.jsonl` ligne à ligne. Il cherche la chaîne `FILM:<id>`
 dans le texte retenu par Pellicule (les 2 premiers Ko de chaque message,
