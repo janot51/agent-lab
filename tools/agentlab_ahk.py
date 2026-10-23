@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agentlab_add import (  # noqa: E402
+    _pause,
     expand_inputs,
     notify_windows,
     pick_case,
@@ -25,6 +26,7 @@ from agentlab_cli import (  # noqa: E402
     find_project,
     picker_cases,
     progress,
+    recent_cases,
     state_dir,
 )
 
@@ -193,21 +195,82 @@ def _chat_error_in_console() -> bool:
     return os.name == "nt"
 
 
+def _chat_wait_for_enter() -> None:
+    """Pause console sans répéter stderr (codes 3/4/5 déjà écrits par agentlab_chat)."""
+    if not _chat_error_in_console():
+        return
+    print(flush=True)
+    print("agent-lab — chat", flush=True)
+    _pause("\nEntrée pour fermer. ")
+
+
+def _resolve_chat_case(
+    explicit: Path | None,
+    active_dir: Path | None,
+    other_dirs: list[Path],
+) -> tuple[Path | None, str | None]:
+    """Comme l'ajout C4 : --case, fenêtre active, journal ; pas other_dirs en silencieux."""
+    if explicit is not None:
+        found = find_case(explicit)
+        if found is not None:
+            return found, None
+    if active_dir is not None:
+        found = find_case(active_dir)
+        if found is not None:
+            return found, None
+    recent = recent_cases(5)
+    if len(recent) == 1:
+        return recent[0], None
+    if len(recent) > 1:
+        ordered = picker_cases(active_dir, other_dirs, explicit, [])
+        if not ordered:
+            return recent[0], None
+        preselect = recent[0]
+        label_root = find_project(preselect) or preselect.parent
+        chosen = pick_case(ordered, label_root, preselect)
+        if chosen is None:
+            return None, "cancel"
+        return chosen, None
+    ordered = picker_cases(active_dir, other_dirs, explicit, [])
+    if not ordered:
+        return None, "missing"
+    preselect = ordered[0]
+    label_root = find_project(preselect) or preselect.parent
+    chosen = pick_case(ordered, label_root, preselect)
+    if chosen is None:
+        return None, "cancel"
+    return chosen, None
+
+
 def do_chat(handoff: Handoff, explicit: Path | None = None) -> int:
-    cases = candidate_cases(explicit, handoff.hint_paths(), [])
-    if not cases:
+    case, reason = _resolve_chat_case(
+        explicit,
+        handoff.active_dir,
+        handoff.other_dirs,
+    )
+    if case is None:
+        if reason == "cancel":
+            show_report("Chat annulé.", "agent-lab — chat")
+            return 3
         show_report(
             "Ouvre l'Explorateur sur une affaire, ou utilise Envoyer vers.",
             "agent-lab — chat",
         )
         return 3
-    case = cases[0]
     from agentlab_chat import main as chat_main  # noqa: E402
 
     append_log(case, "ahk:chat", "lance", 0)
     code = chat_main([str(case)])
-    if code != 0 and _chat_error_in_console():
-        show_report(f"Le chat n'a pas pu démarrer (code {code}).", "agent-lab — chat")
+    if code == 0:
+        return 0
+    if code in (3, 4, 5):
+        _chat_wait_for_enter()
+        return code
+    if _chat_error_in_console():
+        show_report(
+            f"Kilo s'est terminé avec le code {code}.",
+            "agent-lab — chat",
+        )
     return code
 
 

@@ -596,22 +596,88 @@ def test_chat_without_case_returns_3(tmp_path: Path):
     assert ahk.do_chat(_handoff()) == 3
 
 
-def test_chat_failure_keeps_console_open(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("exit_code", [3, 4, 5])
+def test_chat_agentlab_chat_errors_only_pause(
+    tmp_path: Path, monkeypatch, exit_code: int,
+):
     case = make_case(tmp_path / "affaire")
     import agentlab_chat
 
-    monkeypatch.setattr(agentlab_chat, "main", lambda _argv: 5)
+    monkeypatch.setattr(agentlab_chat, "main", lambda _argv: exit_code)
     monkeypatch.setattr(ahk, "_chat_error_in_console", lambda: True)
-    calls: list[tuple[str, str]] = []
+    pauses: list[str] = []
+    reports: list[tuple[str, str]] = []
 
-    def fake_show(message, title="agent-lab"):
-        calls.append((message, title))
-
-    monkeypatch.setattr(ahk, "show_report", fake_show)
+    monkeypatch.setattr(ahk, "_pause", lambda prompt: pauses.append(prompt) or "")
+    monkeypatch.setattr(
+        ahk,
+        "show_report",
+        lambda message, title="agent-lab": reports.append((message, title)),
+    )
     code = ahk.do_chat(_handoff(case))
-    assert code == 5
-    assert len(calls) == 1
-    assert calls[0][1] == "agent-lab — chat"
+    assert code == exit_code
+    assert pauses
+    assert not reports
+
+
+def test_chat_kilo_exit_code_shows_message_not_startup(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path / "affaire")
+    import agentlab_chat
+
+    monkeypatch.setattr(agentlab_chat, "main", lambda _argv: 42)
+    monkeypatch.setattr(ahk, "_chat_error_in_console", lambda: True)
+    reports: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ahk,
+        "show_report",
+        lambda message, title="agent-lab": reports.append((message, title)),
+    )
+    code = ahk.do_chat(_handoff(case))
+    assert code == 42
+    assert reports == [("Kilo s'est terminé avec le code 42.", "agent-lab — chat")]
+    assert "n'a pas pu démarrer" not in reports[0][0]
+
+
+def test_chat_success_is_silent(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path / "affaire")
+    import agentlab_chat
+
+    monkeypatch.setattr(agentlab_chat, "main", lambda _argv: 0)
+    monkeypatch.setattr(ahk, "_chat_error_in_console", lambda: True)
+
+    def boom(*_a, **_k):
+        raise AssertionError("unexpected UI")
+
+    monkeypatch.setattr(ahk, "show_report", boom)
+    monkeypatch.setattr(ahk, "_pause", boom)
+    assert ahk.do_chat(_handoff(case)) == 0
+
+
+def test_chat_uses_journal_not_other_explorer_window(tmp_path: Path, monkeypatch):
+    project = tmp_path / "PROJ"
+    (project / ".agent-lab").mkdir(parents=True)
+    case_x = make_case(project / "affaireX")
+    case_y = make_case(project / "affaireY")
+    cli.append_log(case_y, "a.pdf", "ok", 0)
+    seen: list[list[str]] = []
+
+    def fake_main(argv):
+        seen.append(list(argv))
+        return 0
+
+    import agentlab_chat
+
+    monkeypatch.setattr(agentlab_chat, "main", fake_main)
+
+    def fail_picker(*_args):
+        raise AssertionError("picker should not run when journal gives one case")
+
+    monkeypatch.setattr(ahk, "pick_case", fail_picker)
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    code = ahk.do_chat(_handoff(active=downloads, other=[case_x]))
+    assert code == 0
+    assert seen == [[str(case_y.resolve())]]
 
 
 def test_show_box_off_windows_writes_stderr(tmp_path: Path, monkeypatch, capsys):
