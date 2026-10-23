@@ -21,10 +21,19 @@
 .PARAMETER Offline
   Installe depuis les wheels de vendor/ sans contacter PyPI.
 
+.PARAMETER InstallAhk
+  Installe un raccourci menu Demarrer vers tools\agent-lab.ahk (AutoHotkey v2).
+  Accord de la DSI requis ; aucun demarrage automatique ni entree registre.
+
+.PARAMETER UninstallAhk
+  Retire le raccourci menu Demarrer des raccourcis clavier agent-lab.
+
 .EXAMPLE
   .\install.ps1 -SelfTest
 .EXAMPLE
   .\install.ps1 -ApplyConfig
+.EXAMPLE
+  .\install.ps1 -InstallAhk
 #>
 [CmdletBinding()]
 param(
@@ -32,7 +41,9 @@ param(
     [switch]$ApplyConfig,
     [switch]$Offline,
     [switch]$InstallSendTo,
-    [switch]$UninstallSendTo
+    [switch]$UninstallSendTo,
+    [switch]$InstallAhk,
+    [switch]$UninstallAhk
 )
 
 $ErrorActionPreference = 'Stop'
@@ -235,6 +246,55 @@ function Uninstall-AgentLabSendTo {
     Ok "raccourcis Envoyer vers retires"
 }
 
+function Find-AutoHotkeyV2 {
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'),
+        (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey32.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey64.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey32.exe')
+    )
+    foreach ($path in $candidates) {
+        if (Test-Path -LiteralPath $path) { return $path }
+    }
+    return $null
+}
+
+function Install-AgentLabAhk {
+    Write-Host "      NOTE  Accord de la DSI requis avant d'utiliser AutoHotkey. Voir docs/install.md." -ForegroundColor Yellow
+    $scriptPath = Join-Path $Home_ 'tools\agent-lab.ahk'
+    if (-not (Test-Path -LiteralPath $scriptPath)) {
+        Warn "script AutoHotkey absent : $scriptPath"
+        return
+    }
+    $hash = (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash
+    Ok "empreinte SHA-256 du script : $hash"
+    $ahk = Find-AutoHotkeyV2
+    $programs = [Environment]::GetFolderPath('Programs')
+    $lnk = Join-Path $programs 'agent-lab (raccourcis clavier).lnk'
+    if ($ahk) {
+        $wsh = New-Object -ComObject WScript.Shell
+        $shortcut = $wsh.CreateShortcut($lnk)
+        $shortcut.TargetPath = $ahk
+        $shortcut.Arguments = "`"$scriptPath`""
+        $shortcut.WorkingDirectory = $Home_
+        $shortcut.Save()
+        Ok "raccourci clavier : $lnk"
+    } else {
+        Warn "AutoHotkey v2 introuvable : double-cliquer $scriptPath apres installation d'AutoHotkey"
+    }
+}
+
+function Uninstall-AgentLabAhk {
+    $programs = [Environment]::GetFolderPath('Programs')
+    $lnk = Join-Path $programs 'agent-lab (raccourcis clavier).lnk'
+    if (Test-Path -LiteralPath $lnk) {
+        Remove-Item -LiteralPath $lnk -Force
+        Ok "raccourci clavier retire : $lnk"
+    } else {
+        Ok "aucun raccourci clavier agent-lab"
+    }
+}
+
 if ($InstallSendTo) {
     Step 'S' 'Menu Envoyer vers (agent-lab)'
     Install-AgentLabSendTo
@@ -242,6 +302,15 @@ if ($InstallSendTo) {
 if ($UninstallSendTo) {
     Step 'S' 'Retrait Envoyer vers'
     Uninstall-AgentLabSendTo
+}
+
+if ($InstallAhk) {
+    Step 'A' 'Raccourcis clavier AutoHotkey (opt-in)'
+    Install-AgentLabAhk
+}
+if ($UninstallAhk) {
+    Step 'A' 'Retrait raccourcis clavier AutoHotkey'
+    Uninstall-AgentLabAhk
 }
 
 # --------------------------------------------------------------------------- #

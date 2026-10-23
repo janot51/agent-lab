@@ -96,3 +96,44 @@ def test_ahk_console_python_for_add_and_chat():
     assert "RunHelper(\"chat\", handoff, true)" in text
 
 
+def test_install_ps1_declares_ahk_switches():
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "[switch]$InstallAhk" in text
+    assert "[switch]$UninstallAhk" in text
+
+
+def test_install_ps1_ahk_is_opt_in():
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "if ($InstallAhk)" in text
+    assert "$InstallAhk =" not in text
+
+
+def test_install_ps1_has_no_registry_or_startup_writes():
+    text = INSTALL.read_text(encoding="utf-8")
+    start = text.find("function Install-AgentLabAhk")
+    end = text.find("function Uninstall-AgentLabAhk")
+    assert start != -1 and end != -1
+    uninstall_end = text.find("# --------------------------------------------------------------------------- #", end)
+    block = text[start:uninstall_end]
+    forbidden = [
+        "CurrentVersion\\Run",
+        "Set-ItemProperty",
+        "New-ItemProperty",
+        "reg add",
+        "shell:startup",
+        "GetFolderPath('Startup')",
+        'GetFolderPath("Startup")',
+        "HKCU",
+        "HKLM",
+        "Invoke-Expression",
+        "Start-Process",
+    ]
+    for token in forbidden:
+        assert token not in block
+
+
+def test_install_ps1_ahk_warns_about_dsi():
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "DSI" in text
+
+
