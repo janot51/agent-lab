@@ -71,6 +71,48 @@ def test_collect_terms_filters_noise():
     assert terms == ["req-77"]
 
 
+def test_collect_terms_ignores_yaml_frontmatter():
+    mod = load_suggest()
+    body = (
+        "---\n"
+        "extracted_at: 2026-10-23T15:00:00Z\n"
+        "source: s1.txt\n"
+        "---\n"
+        "<!-- page:1 method:native -->\n\n"
+        "REQ-88A1 alimentation stable\n"
+    )
+    terms = mod.collect_terms(body)
+    assert "req-88a1" in terms
+    assert "s1.txt" not in terms
+    assert not any("2026-10-23" in t for t in terms)
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="liens symboliques indisponibles")
+def test_hit_in_current_case_rejects_symlink_outside_extracts(tmp_path: Path):
+    mod = load_suggest()
+    case = case_dirs(tmp_path)
+    outside = tmp_path / "outside.md"
+    outside.write_text("<!-- page:1 method:native -->\n\nx\n", encoding="utf-8")
+    link = case / "extracts" / "escape.md"
+    link.symlink_to(outside)
+    assert not mod.hit_in_current_case(case, "extracts/escape.md#page:1")
+
+
+def test_folder_new_limits_to_five_recent_md(tmp_path: Path):
+    case = case_dirs(tmp_path)
+    (case / "extracts" / "lot").mkdir(parents=True)
+    for idx in range(7):
+        write_extract(
+            case,
+            f"extracts/lot/f{idx}.md",
+            f"<!-- page:1 method:native -->\n\nID-{idx}0A needlewordzz\n",
+            f"2026-0{idx + 1}-01T00:00:00Z",
+        )
+    mod = load_suggest()
+    picked = mod.expand_raw(case, "extracts/lot")
+    assert len(picked) == 5
+
+
 def test_collect_terms_identifiers_then_long_words():
     mod = load_suggest()
     body = "REQ-42A9 foo <!-- page:1 method:native -->\n\nabcdefghijklmnop token"

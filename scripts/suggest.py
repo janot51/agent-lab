@@ -54,7 +54,17 @@ def build_query(terms: list[str]) -> str:
     return " OR ".join(f'"{t.replace(chr(34), "")}"' for t in terms)
 
 
+def strip_yaml_frontmatter(text: str) -> str:
+    if not text.startswith("---\n"):
+        return text
+    end = text.find("\n---", 4)
+    if end == -1:
+        return text
+    return text[end + 4 :].lstrip("\n")
+
+
 def collect_terms(body: str) -> list[str]:
+    body = strip_yaml_frontmatter(body)
     terms: list[str] = []
     seen: set[str] = set()
     for match in IDENT_RE.finditer(body):
@@ -98,6 +108,17 @@ def path_rejected(rel: str) -> bool:
     return False
 
 
+def _resolved_under_extracts(case: Path, path: Path) -> bool:
+    if not path.is_file():
+        return False
+    extracts = (case / "extracts").resolve()
+    try:
+        path.resolve().relative_to(extracts)
+    except ValueError:
+        return False
+    return True
+
+
 def hit_in_current_case(case: Path, cite_inner: str) -> bool:
     inner = cite_inner.replace("\\", "/").strip()
     if path_rejected(inner):
@@ -105,19 +126,24 @@ def hit_in_current_case(case: Path, cite_inner: str) -> bool:
     file_part = inner.split("#", 1)[0]
     if not file_part.startswith("extracts/"):
         return False
-    target = (case / file_part).resolve()
-    extracts = (case / "extracts").resolve()
-    try:
-        target.relative_to(extracts)
-    except ValueError:
-        return False
-    return target.is_file()
+    return _resolved_under_extracts(case, case / file_part)
+
+
+def top_md_in_dir(case: Path, folder: Path) -> list[Path]:
+    mds = [p for p in folder.rglob("*.md") if p.is_file()]
+    scored: list[tuple[str, float, Path]] = []
+    for md in mds:
+        if not _resolved_under_extracts(case, md):
+            continue
+        scored.append((meta_at(md), md.stat().st_mtime, md))
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [md for _, _, md in scored[:5]]
 
 
 def expand_raw(case: Path, rel: str) -> list[Path]:
     path = case / rel
     if path.is_dir():
-        return sorted(p for p in path.rglob("*.md") if p.is_file())
+        return top_md_in_dir(case, path)
     if path.is_file() and rel.endswith(".md"):
         return [path]
     if rel.startswith("sources/"):
@@ -141,7 +167,9 @@ def resolve_inputs(case: Path, raw_paths: list[str]) -> list[Path]:
             ):
                 raise ValueError(f"chemin hors extracts/ ou sources/ : {raw}")
             found = expand_raw(case, rel)
-            out.extend(found)
+            for md in found:
+                if _resolved_under_extracts(case, md):
+                    out.append(md)
         return out
     extracts = case / "extracts"
     if not extracts.is_dir():
@@ -184,7 +212,7 @@ def gather_piste(case: Path, md: Path, self_rels: set[str]) -> Piste | None:
         body = md.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    terms = collect_terms(body)
+    terms = collect_terms(strip_yaml_frontmatter(body))
     if not terms:
         return None
     piste = Piste(md, terms)
