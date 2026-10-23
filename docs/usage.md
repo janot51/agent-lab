@@ -36,6 +36,28 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    Word ou PDF déjà généré, le clic sur la citation fait la même chose. Depuis
    le chat : tool `doc_open_source` ou script de repli. Cursor ne charge pas
    cette extension : utilise VS Code / Kilo Code.
+6. *(Facultatif, accord DSI — voir [install.md](install.md))* Raccourcis
+   AutoHotkey v2 si `.\install.ps1 -InstallAhk` a été lancé et le script
+   `tools/agent-lab.ahk` est démarré :
+
+   | Raccourci | Action |
+   |---|---|
+   | Win+Alt+A | Ajouter la sélection de l'Explorateur à une affaire (console, Entrée pour fermer — comme « Envoyer vers ») |
+   | Win+Alt+O | Ouvrir la citation sélectionnée ou copiée dans Acrobat à la page |
+   | Win+Alt+C | Ouvrir `kilo -c` dans l'affaire courante |
+
+   Les combinaisons **Win+Alt+lettre** évitent les collisions avec Acrobat et
+   VS Code ; sur un clavier AZERTY, `Ctrl+Alt` = `AltGr`. Teste Win+Alt+A/O/C
+   sur ton poste (Teams, pilotes, etc.) : en cas de conflit, modifie
+   `HotkeyAdd`, `HotkeyCite`, `HotkeyChat` en tête de `tools/agent-lab.ahk`.
+
+   **Affaire courante** : dossier d'une fenêtre Explorateur ouverte sur une
+   affaire (prioritaire), sinon dernière affaire utilisée d'après le journal
+   `%LOCALAPPDATA%gent-lab\logsgentlab.log`. Win+Alt+O ouvre **le PDF
+   source** d'une citation, jamais un autre fichier. Il complète le clic dans
+   l'aperçu VS Code (Word, chat Kilo, mail, etc.). Après un ajout, la section
+   Inventaire de `NOTES.md` est réécrite : l'extension VS Code la signalera
+   comme changement depuis la dernière validation.
 
 Recherche d’identifiant dans les extraits déjà là : `/cherche REQ-…` ou
 `carte_fts` (FTS5, pas d’embeddings).

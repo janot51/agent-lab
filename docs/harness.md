@@ -295,3 +295,9 @@ refusé. Le repli, image déjà dans le chat, est `/vision` (`@`).
 Elle vérifie que le nombre collé à `extracts/….md#page:N` est sur cette page.
 `/qa` s'en sert, puis juge unités, conditions et contradictions. Le binaire
 attend ce rapport : `A REPRENDRE` arrête `doc_write_*`.
+
+Le script AutoHotkey optionnel (`tools/agent-lab.ahk`) n'ajoute **aucun droit**
+au harnais : il ne lit pas de PDF. Les trois gestes appellent Python
+(`tools/agentlab_ahk.py`), qui réutilise `agentlab_cli.add`,
+`open_source.open_citation` et `agentlab_chat` — mêmes verrous que « Envoyer
+vers » et le clic de citation dans VS Code.

@@ -116,6 +116,37 @@ ouvrir Kilo dans le dossier (`tools\agentlab_chat.py`). Depuis une référence,
 hors affaire, ajouter propose la liste des affaires du projet `.agent-lab`.
 Retrait : `-UninstallSendTo`.
 
+## Raccourcis clavier AutoHotkey (Windows, optionnel, accord DSI)
+
+**Avant d'installer**, obtenir l'accord de la DSI pour AutoHotkey v2 et pour le
+script `tools/agent-lab.ahk`.
+
+Fiche DSI (lecture rapide) :
+
+- script en **texte brut** (`tools/agent-lab.ahk`, relisible) ;
+- **aucun** accès réseau dans le script ;
+- **aucune** écriture dans le registre, **aucun** démarrage automatique, **aucun**
+  droit administrateur, **aucune** entrée de menu contextuel ;
+- chaque action est exécutée par Python (`tools/agentlab_ahk.py`), avec les mêmes
+  verrous que le chat et « Envoyer vers » ;
+- l'installeur affiche l'empreinte **SHA-256** du script pour contrôle.
+
+Installation (opt-in) :
+
+```powershell
+.\install.ps1 -InstallAhk
+```
+
+Retrait du raccourci menu Démarrer uniquement :
+
+```powershell
+.\install.ps1 -UninstallAhk
+```
+
+Le script se lance **à la main** : raccourci « agent-lab (raccourcis clavier) »
+dans le menu Démarrer, ou double-clic sur `tools\agent-lab.ahk` si AutoHotkey v2
+est installé. Rien n'est ajouté au dossier Démarrage Windows.
+
 ## Brancher Kilo
 
 ```powershell
