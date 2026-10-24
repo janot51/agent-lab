@@ -26,6 +26,15 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    la case, mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans
    ce tour ; le suivant est `/reprendre` ou un nouveau message. Avant
    « terminé », vérifie que toutes les cases sont cochées.
+   Compaction : quand la fenêtre se remplit, Kilo résume la conversation et
+   efface les vieux résultats d'outils (`[Old tool result content cleared]`).
+   Avant toute lecture longue (un extrait entier, plusieurs pages) et à la fin
+   de chaque section, la reprise est déjà à jour : cases, « Prochaine étape » ;
+   sans reprise, NOTES.md. Après un résumé de compaction, devant un résultat
+   d'outil effacé, ou si tu ne retrouves plus le texte exact : relis NOTES.md
+   puis la reprise de la note en cours avant tout edit ; si le résumé ne la
+   nomme pas et que plusieurs reprises sont en cours, demande à l'utilisateur
+   laquelle, sans choisir ; ne réécris jamais une section de mémoire.
 2. Rédige le livrable en **Markdown**, uniquement dans `output/`. Jamais dans
    `extracts/` : ce dossier n'appartient qu'à `doc_extract`. C'est ce Markdown
    que l'utilisateur relit et corrige : c'est la source de vérité, le binaire

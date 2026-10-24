@@ -115,6 +115,16 @@ Aucun nombre, aucune citation `…#page:N` ; ne le passe jamais à `/qa` ni à
 aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
 Avant « terminé », vérifie que toutes les cases sont cochées.
 
+Compaction : quand la fenêtre se remplit, Kilo résume la conversation et efface
+les vieux résultats d'outils (`[Old tool result content cleared]`). Avant toute
+lecture longue (un extrait entier, plusieurs pages) et à la fin de chaque
+section, la reprise est déjà à jour : cases, « Prochaine étape » ; sans reprise,
+NOTES.md. Après un résumé de compaction, devant un résultat d'outil effacé, ou
+si tu ne retrouves plus le texte exact : relis NOTES.md puis la reprise de la
+note en cours avant tout edit ; si le résumé ne la nomme pas et que plusieurs
+reprises sont en cours, demande à l'utilisateur laquelle, sans choisir ; ne
+réécris jamais une section de mémoire.
+
 Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`
 avec l'outil edit, tu le montres dans le chat et tu attends la validation.
 Ensuite tu appelles `doc_write_docx` (ou `_xlsx` / `_pdf`) avec

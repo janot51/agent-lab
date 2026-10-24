@@ -1228,6 +1228,26 @@ REPRISE_RULE_MARKERS = (
 )
 
 
+COMPACTION_RULE_MARKERS = (
+    "Old tool result content cleared",
+    "Avant toute lecture longue",
+    "Après un résumé de compaction",
+    "sans choisir",
+)
+
+
+def test_prompts_carry_the_compaction_rule():
+    for rel in (
+        "agents/chef.md",
+        "agents/eliza.md",
+        "agents/deliver.md",
+        "skills/doc-write/SKILL.md",
+    ):
+        text = " ".join((HOME / rel).read_text(encoding="utf-8").split())
+        for marker in COMPACTION_RULE_MARKERS:
+            assert marker in text, f"{rel} manque {marker}"
+
+
 def test_prompts_carry_the_reprise_rules():
     for rel in (
         "agents/eliza.md",
