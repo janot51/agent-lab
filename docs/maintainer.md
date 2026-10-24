@@ -104,8 +104,8 @@ cette tolérance à `--build`, qui doit rester strict sur `kilo.base.jsonc`.
 `--apply` répare une commande perso sans `template` (autre que celles du
 patch) : stub `$ARGUMENTS`, le `model` reste. `/vision` est dans
 `kilo.base.jsonc` avec `agent: vision` : le merge l'écrase. Le modèle Gemma
-Albert se règle par `MODEL_VISION`, pas par l'ancienne clé `model` de la
-commande.
+Albert est écrit dans `agents/vision.md` ; `MODEL_VISION` ne règle plus que
+`doc_describe_image`.
 
 ## Ajouter un format
 

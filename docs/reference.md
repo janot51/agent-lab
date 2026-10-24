@@ -84,13 +84,15 @@ pas chargée. Ne pas l'adoucir.
 | Variable | Rôle | Lue par |
 |---|---|---|
 | `AGENT_LAB_HOME` | Racine de la toolbox | installeur (setx), MCP `environment`, scripts de repli |
-| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo` et `extract.py` VLM (env puis `.env`) |
-| `LAB_LLM_API_KEY` | Clé | idem |
+| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo`, `extract.py` VLM (env puis `.env`), `doc_describe_image` (ID nu) |
+| `LAB_LLM_API_KEY` | Clé Sidonie | idem |
+| `LAB_ALBERT_URL` | Base OpenAI-compatible Albert, ex. `https://host/v1` | `detect_kilo` → `provider.albert.options.baseURL` |
+| `ALBERT_API_KEY` | Clé Albert (variable Windows, jamais dans le dépôt) | Kilo via `{env:ALBERT_API_KEY}`, `doc_describe_image` pour un ID `albert/…` |
 | `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées (tier VLM) | `extract.py` (env puis `.env`) |
-| `MODEL_FLASH` | ID Flash (ingest, deliver) | `detect_kilo` → cuit dans `kilo.jsonc` |
-| `MODEL_QWEN` | ID Qwen sans thinking | idem |
-| `MODEL_QWEN_THINK` | ID Qwen avec thinking | idem |
-| `MODEL_VISION` | ID multimodal de l'agent `vision` et de `doc_describe_image` | `detect_kilo` → `agent.vision.model`. ID nu : préfixe `sidonie/`, appel HTTP vers `LAB_GATEWAY_URL`. ID `albert/gemma-4-31b-it` : pas de second préfixe, et l'appel HTTP part vers le provider `albert` de `kilo.jsonc` |
+| `MODEL_FLASH` | ID Flash catalogue `sidonie` | `detect_kilo` → catalogue `sidonie` |
+| `MODEL_QWEN` | ID Qwen sans thinking catalogue `sidonie` | idem |
+| `MODEL_QWEN_THINK` | ID Qwen avec thinking catalogue `sidonie` | idem |
+| `MODEL_VISION` | ID pour `doc_describe_image` | `describe_image.py`. Le modèle de l'agent `vision` est dans `agents/vision.md` |
 | `CONFLUENCE_USER` / `CONFLUENCE_TOKEN` | Compte personnel, lecture seule | `wiki.py` (env puis `.env`) |
 | `CONFLUENCE_BASE_URL` | Défaut `https://confluence.cnes.fr` | `wiki.py` |
 | `CONFLUENCE_SPACES` | Allowlist, défaut `ATHENA-XIFU` | `wiki.py` refuse tout autre espace |
