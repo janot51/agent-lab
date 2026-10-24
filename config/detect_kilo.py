@@ -667,7 +667,8 @@ def apply_context_limits(merged: dict[str, Any]) -> list[str]:
             )
             continue
         if "limit" in entry:
-            lim = entry.get("limit") or {}
+            lim = entry.get("limit")
+            lim = lim if isinstance(lim, dict) else {}
             cx = lim.get("context", "?")
             ox = lim.get("output", "?")
             notes.append(

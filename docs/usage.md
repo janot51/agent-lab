@@ -167,14 +167,6 @@ Avant de reprendre une longue session, lance `/qa NOTES.md`.
 
 Si ce n’est pas dans `NOTES.md`, ce n’est pas décidé. Le chat oublie.
 
-### Compaction
-
-Quand la fenêtre de contexte est pleine, Kilo résume la séance et efface les
-vieux résultats d'outils. L'agent doit alors relire `NOTES.md` et le fichier de
-reprise avant de continuer. Avant une longue lecture, tu peux lancer `/compact`
-pour anticiper. Fenêtres des modèles personnalisés et réglages :
-[install.md](install.md).
-
 Tiens au moins :
 
 - **Question** — une ou deux phrases. Si elle est vide, l’affaire n’a pas de but.
@@ -186,6 +178,14 @@ Tiens au moins :
 
 Dans un sujet, la note porte l’énoncé durable. Dans une activité, elle porte
 le récit daté : plan, configuration du jour, ce qui a été mesuré.
+
+### Compaction
+
+Quand la fenêtre de contexte est pleine, Kilo résume la séance et efface les
+vieux résultats d'outils. L'agent doit alors relire `NOTES.md` et le fichier de
+reprise avant de continuer. Avant une longue lecture, tu peux lancer `/compact`
+pour anticiper. Fenêtres des modèles personnalisés et réglages :
+[install.md](install.md).
 
 ### Captures et pages
 

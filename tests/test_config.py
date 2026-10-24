@@ -984,11 +984,26 @@ def test_apply_keeps_deny_first(tmp_path, monkeypatch):
     code, written = _c0_apply(tmp_path, _c0_existing())
     assert code == 0
     for name in ("eliza", "chef", "deliver", "qa", "ingest"):
-        edit = written["agent"][name]["permission"]["edit"]
+        perm = written["agent"][name]["permission"]
+        edit = perm["edit"]
         assert isinstance(edit, dict)
-        keys = list(edit.keys())
-        assert keys[0] == "*"
+        assert list(edit.keys())[0] == "*"
         assert edit["*"] == "deny"
+        for block_name in ("bash", "task"):
+            block = perm.get(block_name)
+            if isinstance(block, dict):
+                assert block.get("*") == "deny"
+
+
+def test_context_limit_non_dict_limit_blocks_apply(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    existing = _c0_existing()
+    existing["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["limit"] = []
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    config, _ = detect_kilo.build_config()
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 1
 
 
 def test_merged_with_limits_validates(tmp_path, monkeypatch):
