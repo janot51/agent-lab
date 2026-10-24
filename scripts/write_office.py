@@ -1634,16 +1634,27 @@ def _citation_spans(text: str) -> list[tuple[int, int, re.Match[str], str]]:
     return spans
 
 
-def _html_with_cites(text: str, cite_href) -> str:
+def _html_with_cites(
+    text: str,
+    cite_href,
+    cite_plan: dict | None = None,
+    cite_state: dict[str, int] | None = None,
+) -> str:
     spans = _citation_spans(text)
     if not spans:
         return _styled_html(text)
+    by_raw_rank, first_by_raw = _cite_lookup(cite_plan)
+    state = cite_state if cite_state is not None else {}
     out: list[str] = []
     cursor = 0
     for start, end, match, kind in spans:
         if start > cursor:
             out.append(_styled_html(text[cursor:start]))
         visible = text[start:end]
+        raw = visible
+        rank = state.get(raw, 0)
+        state[raw] = rank + 1
+        numbered = by_raw_rank.get((raw, rank)) or first_by_raw.get(raw)
         escaped = _html.escape(visible)
         if kind == "calcul":
             out.append(escaped)
@@ -1654,6 +1665,9 @@ def _html_with_cites(text: str, cite_href) -> str:
             href = None
             if cite_href is not None:
                 href = cite_href(rel, int(match.group("page")))
+            if numbered:
+                label = f"[{numbered['num']} p.{numbered['page']}]"
+                escaped = _html.escape(label)
             if href:
                 out.append(f'<a href="{_html.escape(href, quote=True)}">{escaped}</a>')
             else:
@@ -1668,11 +1682,13 @@ def inline_html(
     text: str,
     math_hrefs: dict[int, StoryImg] | None = None,
     cite_href=None,
+    cite_plan: dict | None = None,
+    cite_state: dict[str, int] | None = None,
 ) -> str:
     hrefs = math_hrefs or {}
     parts = MATH_INLINE_RE.split(text)
     if len(parts) == 1:
-        return _html_with_cites(text, cite_href)
+        return _html_with_cites(text, cite_href, cite_plan, cite_state)
     out: list[str] = []
     for index, part in enumerate(parts):
         if index % 2 == 1:
@@ -1682,8 +1698,38 @@ def inline_html(
             else:
                 out.append("[formule]")
         elif part:
-            out.append(_html_with_cites(part, cite_href))
+            out.append(_html_with_cites(part, cite_href, cite_plan, cite_state))
     return "".join(out)
+
+
+def _sources_html_table(cite_plan: dict | None) -> str:
+    sources = (cite_plan or {}).get("sources") or []
+    if not sources:
+        return ""
+    rows = []
+    for row in sources:
+        title = row.get("title") or ""
+        edition = row.get("edition") or "—"
+        if title and title != "—":
+            meta = f"{title} · {edition}" if edition != "—" else title
+        else:
+            meta = edition
+        rows.append(
+            "<tr>"
+            f"<td>{_html.escape(str(row['num']))}</td>"
+            f"<td>{_html.escape(str(row['label']))}</td>"
+            f"<td>{_html.escape(meta)}</td>"
+            f"<td>{_html.escape(str(row.get('pages') or ''))}</td>"
+            f"<td>{_html.escape(str(row.get('path') or ''))}</td>"
+            "</tr>"
+        )
+    head = (
+        "<h2>Sources</h2><table><thead><tr>"
+        "<th>N°</th><th>Document</th><th>Titre / édition / date</th>"
+        "<th>Pages citées</th><th>Chemin</th>"
+        "</tr></thead><tbody>"
+    )
+    return head + "".join(rows) + "</tbody></table>"
 
 
 def blocks_to_html(
@@ -1692,22 +1738,29 @@ def blocks_to_html(
     image_hrefs: dict[int, StoryImg] | None = None,
     math_hrefs: dict[int, StoryImg] | None = None,
     cite_href=None,
+    cite_plan: dict | None = None,
 ) -> str:
     parts: list[str] = []
     hrefs = image_hrefs or {}
     maths = math_hrefs or {}
+    cite_state: dict[str, int] = {}
     if title:
         parts.append(f"<h1>{_html.escape(title)}</h1>")
     for index, block in enumerate(blocks):
         if block.kind == "heading":
             tag = f"h{min(block.level, 6)}"
-            parts.append(f"<{tag}>{inline_html(block.text, maths, cite_href)}</{tag}>")
+            parts.append(
+                f"<{tag}>{inline_html(block.text, maths, cite_href, cite_plan, cite_state)}</{tag}>"
+            )
         elif block.kind == "para":
-            parts.append(f"<p>{inline_html(block.text, maths, cite_href)}</p>")
+            parts.append(
+                f"<p>{inline_html(block.text, maths, cite_href, cite_plan, cite_state)}</p>"
+            )
         elif block.kind in ("list", "olist"):
             tag = "ul" if block.kind == "list" else "ol"
             items = "".join(
-                f"<li>{inline_html(i, maths, cite_href)}</li>" for i in block.items or []
+                f"<li>{inline_html(i, maths, cite_href, cite_plan, cite_state)}</li>"
+                for i in block.items or []
             )
             parts.append(f"<{tag}>{items}</{tag}>")
         elif block.kind == "table" and block.rows:
@@ -1717,7 +1770,7 @@ def blocks_to_html(
             def cells(row: list[str], tag: str) -> str:
                 padded = list(row) + [""] * (width - len(row))
                 return "".join(
-                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths, cite_href)}</{tag}>"
+                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths, cite_href, cite_plan, cite_state)}</{tag}>"
                     for c in padded
                 )
 
@@ -1728,7 +1781,7 @@ def blocks_to_html(
             parts.append(f"<pre>{_html.escape(block.text)}</pre>")
         elif block.kind == "quote":
             parts.append(
-                f"<blockquote>{inline_html(block.text, maths, cite_href)}</blockquote>"
+                f"<blockquote>{inline_html(block.text, maths, cite_href, cite_plan, cite_state)}</blockquote>"
             )
         elif block.kind == "anchor":
             parts.append(f"<p class='anchor'>{_html.escape(block.text)}</p>")
@@ -1746,6 +1799,7 @@ def blocks_to_html(
                 )
         elif block.kind == "rule":
             parts.append("<hr/>")
+    parts.append(_sources_html_table(cite_plan))
     return "<html><body>" + "".join(parts) + "</body></html>"
 
 
@@ -1759,6 +1813,7 @@ def write_pdf(
     math_store: list[bytes] | None = None,
     links: bool = True,
     markdown_source: str = "",
+    cite_plan: dict | None = None,
 ) -> None:
     try:
         import pymupdf
@@ -1833,6 +1888,7 @@ def write_pdf(
         hrefs,
         math_hrefs,
         cite_href=cite_href if link_cites else None,
+        cite_plan=cite_plan,
     )
     story_kw: dict[str, Any] = {"html": html, "user_css": css or DEFAULT_CSS}
     if embedded:
@@ -2150,6 +2206,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     math_store,
                     links=link_sources,
                     markdown_source=raw,
+                    cite_plan=cite_plan,
                 )
         else:
             sheets = load_table_input(source, opts.sheet)

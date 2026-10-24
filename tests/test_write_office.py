@@ -580,7 +580,11 @@ def test_pdf_citation_links_survive_wrap_underscore_and_parens(tmp_path: Path):
         encoding="utf-8",
     )
     out = tmp_path / "output" / "note.pdf"
-    result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
+    result = write(
+        "pdf",
+        ["--in", str(md), "--out", str(out), "--cite-style", "chemin"],
+        tmp_path,
+    )
     assert result.returncode == 0, result.stderr
     document = pymupdf.open(str(out))
     try:
@@ -917,3 +921,111 @@ def test_docx_no_links_keeps_old_label(tmp_path: Path):
     assert _hyperlink_count(document) == 0
     text = "\n".join(p.text for p in document.paragraphs)
     assert "[1 p.12]" not in text
+
+
+def test_pdf_citation_links_numero_style(tmp_path: Path):
+    import pymupdf
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    long_name = "W" * 90 + ".pdf"
+    names = {
+        "ECSS_A.pdf": 4,
+        "ECSS_B.pdf": 5,
+        "ECSS-E-ST-10C-Rev.1(15February2017).pdf": 7,
+        long_name: 9,
+    }
+    for filename in names:
+        _touch_pdf(tmp_path / "sources" / filename)
+    prefix = "Phrase d'introduction assez longue pour couper la citation. " * 4
+    md = tmp_path / "output" / "note.md"
+    md.write_text(
+        "# Note\n\n"
+        "Paire [../extracts/ECSS_A.pdf.md#page:4][../extracts/ECSS_B.pdf.md#page:5].\n\n"
+        "Parentheses [../extracts/ECSS-E-ST-10C-Rev.1(15February2017).pdf.md#page:7].\n\n"
+        f"{prefix}[../extracts/{long_name}.md#page:9].\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "output" / "note.pdf"
+    result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = pymupdf.open(str(out))
+    try:
+        text = "\n".join(page.get_text() for page in document)
+        links = [link for page in document for link in page.get_links()]
+    finally:
+        document.close()
+    assert "[1 p.4]" in text and "[2 p.5]" in text
+    assert "ecss a" in text.lower()
+    gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
+    found = {(link["file"].replace("\\", "/"), link["page"]) for link in gotor}
+    assert ("../sources/ECSS_A.pdf", 3) in found
+    assert ("../sources/ECSS_B.pdf", 4) in found
+
+
+def test_pdf_sources_table_adds_no_link(tmp_path: Path):
+    import pymupdf
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.pdf"
+    assert write("pdf", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = pymupdf.open(str(out))
+    try:
+        gotor = [
+            link
+            for page in document
+            for link in page.get_links()
+            if link.get("kind") == pymupdf.LINK_GOTOR
+        ]
+        text = "\n".join(page.get_text() for page in document)
+    finally:
+        document.close()
+    assert "Sources" in text
+    assert len(gotor) == 3
+
+
+def test_pdf_cite_style_chemin_keeps_old_text(tmp_path: Path):
+    import pymupdf
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.pdf"
+    assert (
+        write(
+            "pdf",
+            ["--in", str(md), "--out", str(out), "--cite-style", "chemin"],
+            case,
+        ).returncode
+        == 0
+    )
+    document = pymupdf.open(str(out))
+    try:
+        text = "\n".join(page.get_text() for page in document)
+    finally:
+        document.close()
+    assert "[1 p.12]" not in text
+    assert "ECSS-M-ST-10-01C15November2008.pdf.md#page:12" in text.replace(" ", "")
+
+
+def test_write_office_reprise_keeps_path_rendering(tmp_path: Path):
+    import pymupdf
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    for rel in ("output/reprise/suivi.md", "output/REPRISE.md"):
+        md = case / rel
+        docx_out = case / (rel.replace(".md", ".docx"))
+        pdf_out = case / (rel.replace(".md", ".pdf"))
+        assert write("docx", ["--in", str(md), "--out", str(docx_out)], case).returncode == 0
+        assert write("pdf", ["--in", str(md), "--out", str(pdf_out)], case).returncode == 0
+        document = Document(str(docx_out))
+        assert "[1 p." not in "\n".join(p.text for p in document.paragraphs)
+        assert "Sources" not in "\n".join(p.text for p in document.paragraphs)
+        pdf = pymupdf.open(str(pdf_out))
+        try:
+            text = "\n".join(page.get_text() for page in pdf)
+        finally:
+            pdf.close()
+        assert "[1 p." not in text
+        assert "Sources" not in text
