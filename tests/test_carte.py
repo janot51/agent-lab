@@ -571,6 +571,17 @@ def test_fts_query_skips_rebuild_when_index_nonempty(tmp_path: Path, monkeypatch
     assert db.stat().st_mtime_ns == before
 
 
+def test_reprise_dir_is_not_indexed(tmp_path: Path):
+    _project, case = build(tmp_path)
+    (case / "output" / "reprise").mkdir(parents=True)
+    (case / "output" / "reprise" / "note.md").write_text("zorglub reprise\n", encoding="utf-8")
+    (case / "output" / "note.md").write_text("quokka livrable\n", encoding="utf-8")
+    z = carte(case, "search", "--query", "zorglub")
+    assert "output/reprise/" not in z.stdout
+    q = carte(case, "search", "--query", "quokka")
+    assert "output/note.md" in q.stdout
+
+
 def test_reprise_md_is_not_indexed(tmp_path: Path):
     _project, case = build(tmp_path)
     (case / "output" / "REPRISE.md").write_text("zorglub reprise\n", encoding="utf-8")

@@ -179,6 +179,16 @@ def count_sources(case: Path) -> tuple[int, float]:
     return count, latest
 
 
+def is_reprise(case: Path, path: Path) -> bool:
+    try:
+        rel = path.relative_to(case / "output").as_posix()
+    except ValueError:
+        return False
+    if rel == "REPRISE.md":
+        return True
+    return rel.startswith("reprise/")
+
+
 def count_livrables(case: Path) -> int:
     root = case / "output"
     if not root.is_dir():
@@ -186,6 +196,8 @@ def count_livrables(case: Path) -> int:
     total = 0
     for path in root.rglob("*"):
         if not path.is_file():
+            continue
+        if is_reprise(case, path):
             continue
         if path.suffix.lower() in {".md"} or path.suffix.lower() in OUTPUT_BIN:
             total += 1
@@ -198,9 +210,46 @@ def last_output_mtime(case: Path) -> float:
         return 0.0
     best = 0.0
     for path in root.rglob("*"):
-        if path.is_file():
-            best = max(best, path.stat().st_mtime)
+        if not path.is_file() or is_reprise(case, path):
+            continue
+        best = max(best, path.stat().st_mtime)
     return best
+
+
+def _reprise_progress(text: str) -> tuple[str, int, int] | None:
+    statut = ""
+    sections: list[bool] = []
+    for line in text.splitlines():
+        low = line.strip().casefold()
+        if low.startswith("statut :"):
+            statut = line.split(":", 1)[1].strip().casefold()
+        if line.strip().lower().startswith("- [x]") or line.strip().lower().startswith("- [ ]"):
+            sections.append(line.strip().lower().startswith("- [x]"))
+    if statut != "en cours":
+        return None
+    n = len(sections)
+    k = sum(1 for c in sections if c)
+    return ("", k, n)
+
+
+def drafts_in_progress(case: Path) -> list[tuple[str, int, int]]:
+    rep_dir = case / "output" / "reprise"
+    if not rep_dir.is_dir():
+        return []
+    out: list[tuple[str, int, int]] = []
+    for path in sorted(rep_dir.glob("*.md")):
+        try:
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        prog = _reprise_progress(text)
+        if prog is None:
+            continue
+        _, k, n = prog
+        out.append((path.stem, k, n))
+    return out
 
 
 def missing_mirrors(case: Path) -> list[str]:
@@ -293,6 +342,14 @@ def build_alerts(case: Path) -> str:
                 parts.append(f"Valeurs à confirmer: {confirm}")
         except UnicodeDecodeError:
             raise
+    drafts = drafts_in_progress(case)
+    if drafts:
+        shown = drafts[:3]
+        bits = [f"{name} {k}/{n}" for name, k, n in shown]
+        extra = len(drafts) - len(shown)
+        if extra > 0:
+            bits.append(f"+{extra}")
+        parts.append("rédaction en cours : " + ", ".join(bits))
     return "; ".join(parts) if parts else "—"
 
 

@@ -271,6 +271,105 @@ def test_tableau_minimal_projet_json(tmp_path: Path):
     assert "dossier/affaire" in result.stdout
 
 
+def _write_reprise(case: Path, nom: str, k: int, n: int, statut: str = "en cours") -> Path:
+    rep = case / "output" / "reprise"
+    rep.mkdir(parents=True, exist_ok=True)
+    lines = [
+        f"Reprise — {nom}",
+        f"Livrable : output/{nom}.md",
+        f"Statut : {statut}",
+        "Sections :",
+    ]
+    for i in range(n):
+        mark = "x" if i < k else " "
+        lines.append(f"- [{mark}] S{i + 1}")
+    lines.append("Prochaine étape : suite")
+    path = rep / f"{nom}.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_tableau_reprise_is_not_a_livrable(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    (case / "output" / "note.md").write_text("# note\n", encoding="utf-8")
+    _write_reprise(case, "note", 1, 4)
+    (case / "output" / "REPRISE.md").write_text("legacy\n", encoding="utf-8")
+    out = tableau(project).stdout
+    assert "| activites/a |" in out
+    assert "| 1 |" in out.split("Livrables")[0] or " | 1 |" in out
+
+
+def test_tableau_reprise_does_not_hide_source_alert(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    note = case / "output" / "note.md"
+    note.write_text("# n\n", encoding="utf-8")
+    src = case / "sources" / "doc.pdf"
+    src.write_bytes(b"%PDF")
+    rep = _write_reprise(case, "note", 1, 5)
+    t_note = 1000.0
+    t_src = 2000.0
+    t_rep = 3000.0
+    os.utime(note, (t_note, t_note))
+    os.utime(src, (t_src, t_src))
+    os.utime(rep, (t_rep, t_rep))
+    out = tableau(project).stdout
+    assert "source plus récente que le dernier livrable" in out
+
+
+def test_tableau_flags_drafts_in_progress(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    _write_reprise(case, "a", 2, 5)
+    _write_reprise(case, "b", 1, 3)
+    _write_reprise(case, "done", 3, 3, statut="terminé")
+    out = tableau(project).stdout
+    assert "rédaction en cours : a 2/5, b 1/3" in out
+    assert "done" not in out.split("rédaction")[1]
+
+
+def test_tableau_drafts_cap(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    for i in range(5):
+        _write_reprise(case, f"n{i}", 1, 4)
+    out = tableau(project).stdout
+    assert "rédaction en cours :" in out
+    assert "+2" in out
+
+
+def test_tableau_activity_counts_reprise(tmp_path: Path):
+    from datetime import datetime, timezone
+
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    note = case / "output" / "note.md"
+    note.write_text("# n\n", encoding="utf-8")
+    rep = _write_reprise(case, "note", 0, 4)
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp()
+    recent = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc).timestamp()
+    os.utime(note, (old, old))
+    os.utime(case / "NOTES.md", (old, old))
+    os.utime(rep, (recent, recent))
+    out = tableau(project).stdout
+    row = [ln for ln in out.splitlines() if ln.startswith("| activites/a |")][0]
+    assert "2026-06-15" in row
+
+
+def test_tableau_unreadable_reprise_ignored(tmp_path: Path):
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    (case / "output" / "note.md").write_text("# n\n", encoding="utf-8")
+    bad = case / "output" / "reprise" / "bad.md"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(b"\xff\xfe")
+    locked = case / "output" / "reprise" / "x.md"
+    locked.mkdir()
+    result = tableau(project)
+    assert result.returncode == 0
+
+
 def test_tableau_non_utf8_notes_exits_2(tmp_path: Path):
     project = make_project(tmp_path)
     case = make_case(project, "activites/b")

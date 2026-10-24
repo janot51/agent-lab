@@ -242,6 +242,10 @@ def kind_of(path: Path, project_rel: Path) -> str | None:
     name = path.name
     if name in {"_index.json", "_quality.json", "AGENTS.md", "REPRISE.md"} or name.startswith("."):
         return None
+    pr = [p.casefold() for p in project_rel.parts]
+    for i in range(len(pr) - 1):
+        if pr[i] == "output" and pr[i + 1] == "reprise":
+            return None
     parts = set(project_rel.parts)
     suffix = path.suffix.lower()
     if "_preview" in project_rel.parts:
