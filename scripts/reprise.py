@@ -65,7 +65,19 @@ def normalize_label_line(line: str) -> str:
     s = line.strip()
     s = re.sub(r"^[-*+]\s+", "", s)
     s = re.sub(r"^#{1,6}\s+", "", s)
-    return re.sub(r"\*\*|__", "", s).strip()
+    s = s.strip()
+    for a, b in (("**", "**"), ("__", "__")):
+        if s.startswith(a) and s.endswith(b) and len(s) > len(a) + len(b):
+            s = s[len(a) : -len(b)].strip()
+            break
+    m = re.match(r"^(.*?)(\s*:\s*)(.*)$", s)
+    if m:
+        label = re.sub(r"\*\*|__", "", m.group(1))
+        value = re.sub(r"^(\*\*|__)+", "", m.group(3))
+        s = label + m.group(2) + value
+    else:
+        s = re.sub(r"\*\*|__", "", s)
+    return s.strip()
 
 def clean_field_value(val: str) -> str:
     v = val.strip()

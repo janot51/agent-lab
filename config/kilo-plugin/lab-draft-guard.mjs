@@ -105,7 +105,21 @@ export function normalizeLabelLine(line) {
   let s = String(line ?? "").trim()
   s = s.replace(/^[-*+]\s+/, "")
   s = s.replace(/^#{1,6}\s+/, "")
-  s = s.replace(/\*\*/g, "").replace(/__/g, "")
+  s = s.trim()
+  for (const [a, b] of [["**", "**"], ["__", "__"]]) {
+    if (s.startsWith(a) && s.endsWith(b) && s.length > a.length + b.length) {
+      s = s.slice(a.length, -b.length).trim()
+      break
+    }
+  }
+  const m = s.match(/^(.*?)(\s*:\s*)(.*)$/)
+  if (m) {
+    const label = m[1].replace(/\*\*|__/g, "")
+    const value = m[3].replace(/^(\*\*|__)+/, "")
+    s = label + m[2] + value
+  } else {
+    s = s.replace(/\*\*|__/g, "")
+  }
   return s.trim()
 }
 

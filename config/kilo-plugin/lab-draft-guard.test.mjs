@@ -12,7 +12,17 @@ import {
   legacyRepriseNames,
   repriseRelFor,
   repriseStatutEnCours,
+  normalizeLabelLine,
 } from "./lab-draft-guard.mjs"
+
+describe("normalizeLabelLine", () => {
+  it("garde __ dans la valeur Livrable", () => {
+    assert.equal(
+      normalizeLabelLine("Livrable : output/my__file.md"),
+      "Livrable : output/my__file.md",
+    )
+  })
+})
 
 describe("countH2", () => {
   it("compte les titres ## uniquement", () => {
