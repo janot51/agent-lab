@@ -1623,3 +1623,186 @@ def test_albert_window_comes_from_lab_model_context(tmp_path, monkeypatch):
     assert code == 0
     ds = written["provider"]["albert"]["models"]["deepseek-v4-flash"]
     assert ds["limit"] == {"context": 131072, "output": 16384}
+
+
+def test_merge_unions_enabled_providers():
+    patch = {"enabled_providers": ["sidonie", "albert"]}
+    assert detect_kilo.deep_merge({"enabled_providers": ["sidonie"]}, patch)[
+        "enabled_providers"
+    ] == ["sidonie", "albert"]
+    assert detect_kilo.deep_merge({"enabled_providers": ["albert", "openai"]}, patch)[
+        "enabled_providers"
+    ] == ["albert", "openai", "sidonie"]
+    assert detect_kilo.deep_merge({}, patch)["enabled_providers"] == [
+        "sidonie",
+        "albert",
+    ]
+
+
+def test_merge_keeps_user_disabled_providers():
+    """Garde-fou : disabled_providers utilisateur survive au merge."""
+    existing = {"disabled_providers": ["sidonie"]}
+    merged = detect_kilo.deep_merge(
+        existing,
+        {"provider": {}, "enabled_providers": ["sidonie", "albert"]},
+    )
+    assert merged["disabled_providers"] == ["sidonie"]
+
+
+def test_merge_keeps_user_albert_options_and_limits(built: dict):
+    user_albert = {
+        "options": {
+            "baseURL": "https://albert.example/v1",
+            "apiKey": "{env:ALBERT_API_KEY}",
+        },
+        "models": {
+            "deepseek-v4-flash": {
+                "limit": {"context": 131072, "output": 16384},
+                "name": "DS",
+            }
+        },
+    }
+    merged = detect_kilo.deep_merge(
+        {"provider": {"albert": user_albert}},
+        {"provider": built["provider"]},
+    )
+    albert = merged["provider"]["albert"]
+    assert albert["options"] == user_albert["options"]
+    assert albert["models"]["deepseek-v4-flash"] == user_albert["models"][
+        "deepseek-v4-flash"
+    ]
+    gemma = albert["models"]["gemma-4-31b-it"]
+    assert gemma["modalities"]["input"] == ["text", "image"]
+
+
+def test_merge_adds_modalities_to_user_gemma(built: dict):
+    patch_gemma = built["provider"]["albert"]["models"]["gemma-4-31b-it"]
+    user_only_name = {"name": "G"}
+    merged = detect_kilo.merge_provider_catalog(
+        {"albert": {"models": {"gemma-4-31b-it": user_only_name}}},
+        {"albert": {"models": {"gemma-4-31b-it": patch_gemma}}},
+    )
+    entry = merged["albert"]["models"]["gemma-4-31b-it"]
+    assert entry["name"] == "G"
+    assert entry["modalities"] == patch_gemma["modalities"]
+    user_text_only = {"modalities": {"input": ["text"]}}
+    merged2 = detect_kilo.merge_provider_catalog(
+        {"albert": {"models": {"gemma-4-31b-it": user_text_only}}},
+        {"albert": {"models": {"gemma-4-31b-it": patch_gemma}}},
+    )
+    assert merged2["albert"]["models"]["gemma-4-31b-it"] == user_text_only
+
+
+def test_apply_writes_both_providers_enabled(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    existing = _c0_existing()
+    existing["enabled_providers"] = ["sidonie"]
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert written["enabled_providers"] == ["sidonie", "albert"]
+    assert (
+        written["provider"]["albert"]["options"]["baseURL"]
+        == "https://albert.example/v1"
+    )
+
+
+def test_provider_report_flags_inactive_provider():
+    merged = {
+        "enabled_providers": ["sidonie"],
+        "provider": {
+            "sidonie": {
+                "npm": "@ai-sdk/openai-compatible",
+                "options": {"baseURL": "http://sidonie.example/v1"},
+                "models": {"x": {"name": "X"}},
+            },
+            "albert": {
+                "npm": "@ai-sdk/openai-compatible",
+                "options": {"baseURL": "https://albert.example/v1"},
+                "models": {"deepseek-v4-flash": {"name": "DS"}},
+            },
+        },
+        "model": "albert/deepseek-v4-flash",
+        "small_model": "albert/deepseek-v4-flash",
+        "agent": {"chef": {"model": "albert/deepseek-v4-flash"}},
+    }
+    lines = detect_kilo.provider_report(merged)
+    assert any("ATTENTION" in line and "albert" in line and "enabled_providers" in line for line in lines)
+
+
+def test_provider_report_flags_disabled_and_unknown():
+    base = {
+        "enabled_providers": ["sidonie", "albert"],
+        "provider": {
+            "albert": {
+                "options": {"baseURL": "https://albert.example/v1"},
+                "models": {"deepseek-v4-flash": {"name": "DS"}},
+            },
+        },
+        "model": "albert/deepseek-v4-flash",
+        "small_model": "albert/deepseek-v4-flash",
+    }
+    disabled = {**base, "disabled_providers": ["albert"], "agent": {"chef": {"model": "albert/deepseek-v4-flash"}}}
+    lines_d = detect_kilo.provider_report(disabled)
+    assert any("disabled_providers" in line for line in lines_d)
+    ghost = {**base, "agent": {"chef": {"model": "fantome/x"}}}
+    lines_g = detect_kilo.provider_report(ghost)
+    assert any("non declare" in line for line in lines_g)
+    unknown = {
+        **base,
+        "agent": {"chef": {"model": "albert/inconnu"}},
+    }
+    lines_u = detect_kilo.provider_report(unknown)
+    assert any("absent du catalogue" in line for line in lines_u)
+
+
+def test_provider_report_flags_vision_without_image():
+    merged = {
+        "enabled_providers": ["albert"],
+        "provider": {
+            "albert": {
+                "options": {"baseURL": "https://albert.example/v1"},
+                "models": {
+                    "gemma-4-31b-it": {
+                        "name": "G",
+                        "modalities": {"input": ["text"], "output": ["text"]},
+                    }
+                },
+            }
+        },
+        "model": "albert/deepseek-v4-flash",
+        "small_model": "albert/deepseek-v4-flash",
+        "agent": {"vision": {"model": "albert/gemma-4-31b-it"}},
+    }
+    lines = detect_kilo.provider_report(merged)
+    assert any("ATTENTION" in line and "image" in line for line in lines)
+
+
+def test_provider_report_flags_albert_without_options(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.delenv("LAB_ALBERT_URL", raising=False)
+    existing = {
+        "provider": {
+            "albert": {
+                "name": "albert",
+                "models": {"deepseek-v4-flash": {}},
+            }
+        }
+    }
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["albert"]["options"]["baseURL"]
+        == "https://A-RENSEIGNER-albert/v1"
+    )
+    out = capsys.readouterr().out
+    assert "ATTENTION" in out
+    assert "albert" in out
+    assert "baseURL" in out
+    assert "A-RENSEIGNER" in out
+
+
+def test_provider_report_ok_when_consistent(monkeypatch):
+    monkeypatch.setenv("LAB_ALBERT_URL", "https://albert.example/v1")
+    merged, _ = detect_kilo.build_config()
+    lines = detect_kilo.provider_report(merged)
+    assert not any("ATTENTION" in line for line in lines)
