@@ -1314,7 +1314,7 @@ def test_reprise_format_in_doc_write():
 
 def test_deliver_and_reprendre_command_templates(built: dict):
     deliver_tpl = built["command"]["deliver"]["template"]
-    assert "output/REPRISE.md" in deliver_tpl
+    assert "output/reprise/" in deliver_tpl
     assert "ARRETE-TOI" in deliver_tpl
     reprendre_tpl = built["command"]["reprendre"]["template"]
     assert "ARRETE-TOI" in reprendre_tpl
@@ -1325,7 +1325,7 @@ def test_deliver_template_single_agent_includes_reprise(monkeypatch):
     monkeypatch.setenv("LAB_SINGLE_AGENT", "1")
     cfg, _ = detect_kilo.build_config()
     tpl = cfg["command"]["deliver"]["template"]
-    assert "output/REPRISE.md" in tpl
+    assert "output/reprise/" in tpl
     assert "ARRETE-TOI" in tpl
 
 
@@ -1333,11 +1333,37 @@ def test_reprendre_command(built: dict):
     cmd = built["command"]["reprendre"]
     assert cmd["agent"] == "eliza"
     tpl = cmd["template"]
-    assert "output/REPRISE.md" in tpl
+    assert "case_digest" in tpl
+    assert 'kind="reprise"' in tpl or "kind=\\"reprise\\"" in tpl
+    assert "CHOIX : question" in tpl
+    assert "CHOIX : unique" in tpl
+    assert "NOTES.md" in tpl
+    assert "output/reprise/" in tpl
     assert "$ARGUMENTS" in tpl
     assert "check_citations" not in tpl
     assert "doc_write_" not in tpl
+    assert "output/REPRISE.md" not in tpl
     assert cmd.get("subtask") is not True
+
+
+def test_reprendre_never_chooses(built: dict):
+    tpl = built["command"]["reprendre"]["template"]
+    assert "ne choisis jamais" in tpl
+    low = tpl.lower()
+    seg = low.split("choix : question", 1)[1].split("choix : aucune", 1)[0]
+    assert "ne choisis jamais" in seg and "arrete-toi" in seg
+
+
+def test_reprendre_reading_order(built: dict):
+    tpl = built["command"]["reprendre"]["template"]
+    assert tpl.index("NOTES.md") < tpl.index("output/reprise/")
+    assert tpl.index("output/reprise/") < tpl.index("livrable")
+
+
+def test_qa_refuses_reprise(built: dict):
+    tpl = built["command"]["qa"]["template"]
+    assert "output/reprise/" in tpl
+    assert "pas un livrable" in tpl
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))
