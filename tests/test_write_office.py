@@ -754,3 +754,166 @@ def test_align_fallback_does_not_fail(tmp_path: Path):
     result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
     assert result.returncode == 0
     assert out.is_file()
+
+
+def _hyperlink_count(document) -> int:
+    rels = document.part.rels
+    return sum(1 for r_id in rels if rels[r_id].reltype.endswith("/hyperlink"))
+
+
+def _setup_cite_case(tmp_path: Path) -> Path:
+    import shutil
+
+    root = HOME / "tests" / "fixtures" / "cite_render"
+    case = tmp_path / "affaire"
+    shutil.copytree(root, case)
+    pdf = case / "sources" / "ECSS-M-ST-10-01C15November2008.pdf"
+    pdf.parent.mkdir(parents=True, exist_ok=True)
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "ref", fontsize=12)
+    doc.save(pdf)
+    doc.close()
+    spec = case / "sources" / "spec_courte.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "spec", fontsize=12)
+    doc.save(spec)
+    doc.close()
+    return case
+
+
+def test_docx_citation_numbered_label_and_screentip(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    text = "\n".join(p.text for p in document.paragraphs)
+    assert "[1 p.12]" in text
+    hyperlinks = document.part.element.body.findall(
+        ".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink"
+    )
+    assert any(node.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tooltip") for node in hyperlinks)
+
+
+def test_docx_screentip_max_255(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    long_body = "Mot " + ("long " * 80) + "0,612 fin."
+    extract = case / "extracts" / "ECSS-M-ST-10-01C15November2008.pdf.md"
+    extract.write_text(
+        "<!-- page:12 method:native -->\n\n" + long_body + "\n",
+        encoding="utf-8",
+    )
+    md = case / "output" / "one.md"
+    md.write_text("Valeur 0,612 [../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12].\n", encoding="utf-8")
+    out = case / "output" / "one.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    hyperlinks = document.part.element.body.findall(
+        ".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink"
+    )
+    tips = [
+        node.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tooltip")
+        for node in hyperlinks
+    ]
+    tips = [t for t in tips if t]
+    assert tips and all(len(t) <= 255 for t in tips)
+
+
+def test_docx_sources_table_path_is_plain_text(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    cite_links = _hyperlink_count(document)
+    assert 2 <= cite_links <= 3
+    sources_table = next(
+        table
+        for table in document.tables
+        if table.cell(0, 0).text.strip() == "N°"
+    )
+    path_cell = sources_table.cell(1, 4).text
+    assert "extracts/" in path_cell
+    rels = document.part.rels
+    targets = [
+        rels[r_id].target_ref.replace("\\", "/")
+        for r_id in rels
+        if rels[r_id].reltype.endswith("/hyperlink")
+    ]
+    assert not any(target.endswith(".md") for target in targets)
+
+
+def test_docx_sources_title_from_pdf_metadata(tmp_path: Path):
+    from docx import Document
+    import pymupdf
+
+    case = _setup_cite_case(tmp_path)
+    pdf = case / "sources" / "ECSS-M-ST-10-01C15November2008.pdf"
+    doc = pymupdf.open(str(pdf))
+    doc.set_metadata({"title": "Titre PDF fixture"})
+    doc.saveIncr()
+    doc.close()
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    table = document.tables[-1]
+    assert "Titre PDF fixture" in table.cell(1, 2).text
+
+
+def test_docx_adjacent_citations_keep_brackets(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "pair.md"
+    md.write_text(
+        "Paire [../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]"
+        "[../extracts/spec_courte.pdf.md#page:1].\n",
+        encoding="utf-8",
+    )
+    out = case / "output" / "pair.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    text = document.paragraphs[0].text
+    assert "[1 p.12]" in text and "[2 p.1]" in text
+
+
+def test_docx_cite_style_chemin_keeps_old_label(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.docx"
+    assert (
+        write(
+            "docx",
+            ["--in", str(md), "--out", str(out), "--cite-style", "chemin"],
+            case,
+        ).returncode
+        == 0
+    )
+    document = Document(str(out))
+    text = "\n".join(p.text for p in document.paragraphs)
+    assert "[1 p.12]" not in text
+    assert "../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12" in text
+
+
+def test_docx_no_links_keeps_old_label(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = case / "output" / "chiffres.md"
+    out = case / "output" / "chiffres.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out), "--no-links"], case).returncode == 0
+    document = Document(str(out))
+    assert _hyperlink_count(document) == 0
+    text = "\n".join(p.text for p in document.paragraphs)
+    assert "[1 p.12]" not in text

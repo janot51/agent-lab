@@ -392,12 +392,9 @@ def _pdf_title(root: Path, key: str) -> str:
     from open_source import resolve_pdf  # noqa: WPS433
 
     rel = key.replace("\\", "/")
-    if rel.startswith("extracts/"):
-        cite_path = "../" + rel
-    else:
-        cite_path = rel
-    page = 1
-    target, _err = resolve_pdf(root, cite_path, page)
+    if not rel.startswith("extracts/"):
+        return "—"
+    target, _err = resolve_pdf(root, rel, 1)
     if target is None or not target.is_file():
         return "—"
     try:
@@ -496,17 +493,18 @@ def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str
         key = num_to_key[num]
         pages = sorted(pages_by_key.get(key, set()))
         pages_s = ", ".join(str(p) for p in pages)
-        title = _pdf_title(root, key) if with_title else "—"
+        title = _pdf_title(root, path_by_num[num]) if with_title else "—"
         edition = edition_of(key)
-        sources.append(
-            {
-                "num": num,
-                "label": label_by_key.get(key, short_label(key)),
-                "edition": edition,
-                "pages": pages_s,
-                "path": path_by_num[num],
-            }
-        )
+        row: dict[str, Any] = {
+            "num": num,
+            "label": label_by_key.get(key, short_label(key)),
+            "edition": edition,
+            "pages": pages_s,
+            "path": path_by_num[num],
+        }
+        if with_title:
+            row["title"] = title
+        sources.append(row)
 
     return {"skip": False, "cites": cite_entries, "sources": sources}
 
