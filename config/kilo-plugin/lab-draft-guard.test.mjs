@@ -166,4 +166,22 @@ Suite.
     assert.ok(out[0].includes("output/reprise/a.md"))
     assert.ok(out[0].includes("output/reprise/b.md"))
   })
+
+  it("compaction cite output/reprise/note_srr.md quand Statut en cours", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-note-srr-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(
+      path.join(rep, "note_srr.md"),
+      [
+        "Livrable : output/note_srr.md",
+        "Statut : en cours",
+        "- [x] A",
+        "- [ ] B",
+      ].join("\n") + "\n",
+    )
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(out[0].includes("output/reprise/note_srr.md"))
+  })
 })

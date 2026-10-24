@@ -117,8 +117,28 @@ function foldStatut(s) {
 }
 
 function cleanFieldValue(val) {
-  let v = String(val ?? "").trim().replace(/[*_`]+/g, "")
-  return v.trim()
+  let v = String(val ?? "").trim()
+  const pairs = [
+    ["**", "**"],
+    ["__", "__"],
+    ["*", "*"],
+    ["_", "_"],
+    ["`", "`"],
+    ["«", "»"],
+    ['"', '"'],
+  ]
+  for (;;) {
+    let stripped = false
+    for (const [left, right] of pairs) {
+      if (v.length >= left.length + right.length && v.startsWith(left) && v.endsWith(right)) {
+        v = v.slice(left.length, -right.length).trim()
+        stripped = true
+        break
+      }
+    }
+    if (!stripped) break
+  }
+  return v
 }
 
 function statutEnCoursValue(statut) {

@@ -68,11 +68,18 @@ def normalize_label_line(line: str) -> str:
     return re.sub(r"\*\*|__", "", s).strip()
 
 def clean_field_value(val: str) -> str:
-    v = re.sub(r"[*_`]+", "", val.strip())
-    for a, b in (("«", "»"), ('"', '"')):
-        if v.startswith(a) and v.endswith(b):
-            v = v[len(a) : -len(b)].strip()
-    return v.strip()
+    v = val.strip()
+    pairs = (("**", "**"), ("__", "__"), ("*", "*"), ("_", "_"), ("`", "`"), ("«", "»"), ('"', '"'))
+    while True:
+        stripped = False
+        for left, right in pairs:
+            if len(v) >= len(left) + len(right) and v.startswith(left) and v.endswith(right):
+                v = v[len(left) : -len(right)].strip()
+                stripped = True
+                break
+        if not stripped:
+            break
+    return v
 
 def statut_en_cours_value(statut: str) -> bool:
     return fold(clean_field_value(statut)) == "en cours"
