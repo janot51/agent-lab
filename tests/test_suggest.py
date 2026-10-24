@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -89,15 +90,44 @@ def test_collect_terms_ignores_yaml_frontmatter():
     assert not any("2026-10-23" in t for t in terms)
 
 
-@pytest.mark.skipif(not hasattr(os, "symlink"), reason="liens symboliques indisponibles")
+def link_outside_extract(case: Path, filename: str, body: str) -> str:
+    """Chemin extracts/... dont resolve() sort du dossier.
+
+    Lien fichier quand le processus peut le créer. Sous Windows sans ce
+    privilège, jonction de répertoire : Path.resolve la suit aussi.
+    """
+    outside = case.parent / "outside"
+    outside.mkdir(exist_ok=True)
+    target = outside / filename
+    target.write_text(body, encoding="utf-8")
+    link = case / "extracts" / filename
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if os.name != "nt":
+            pytest.skip(f"lien symbolique refusé : {exc}")
+        junction = case / "extracts" / "hors"
+        made = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(junction), str(outside)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if made.returncode != 0 or not junction.exists():
+            detail = (made.stderr or made.stdout or str(exc)).strip()
+            pytest.skip(f"lien symbolique refusé et jonction impossible : {detail}")
+        return f"extracts/hors/{filename}"
+    return f"extracts/{filename}"
+
+
 def test_hit_in_current_case_rejects_symlink_outside_extracts(tmp_path: Path):
     mod = load_suggest()
     case = case_dirs(tmp_path)
-    outside = tmp_path / "outside.md"
-    outside.write_text("<!-- page:1 method:native -->\n\nx\n", encoding="utf-8")
-    link = case / "extracts" / "escape.md"
-    link.symlink_to(outside)
-    assert not mod.hit_in_current_case(case, "extracts/escape.md#page:1")
+    rel = link_outside_extract(
+        case, "escape.md", "<!-- page:1 method:native -->\n\nx\n"
+    )
+    assert not mod.hit_in_current_case(case, f"{rel}#page:1")
 
 
 def test_folder_new_limits_to_five_recent_md(tmp_path: Path):
@@ -131,24 +161,21 @@ def test_folder_new_limits_to_five_recent_md(tmp_path: Path):
         assert f"f{idx}.md" not in piste_names
 
 
-@pytest.mark.skipif(not hasattr(os, "symlink"), reason="liens symboliques indisponibles")
 def test_new_symlink_outside_extracts_is_ignored(tmp_path: Path):
     case = case_dirs(tmp_path)
-    outside = tmp_path / "outside.md"
-    outside.write_text(
+    rel = link_outside_extract(
+        case,
+        "via-link.md",
         "<!-- page:1 method:native -->\n\nREQ-91B2 alimentation\n",
-        encoding="utf-8",
     )
-    link = case / "extracts" / "via-link.md"
-    link.symlink_to(outside)
     out = run_script(
         "suggest.py",
-        ["--root", ".", "--new", "extracts/via-link.md"],
+        ["--root", ".", "--new", rel],
         case,
     )
     assert out.returncode == 0
     assert "REQ-91B2" not in out.stdout
-    assert "via-link.md" not in out.stdout or "0 piste(s)" in out.stdout
+    assert Path(rel).name not in out.stdout or "0 piste(s)" in out.stdout
 
 
 def test_collect_terms_identifiers_then_long_words():
