@@ -33,7 +33,7 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
    PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Une citation
    `.docx.md`, `.xlsx.md` ou `.pptx.md` ouvre le fichier source, sans aller à la page
-   (aperçu VS Code ; un PDF livrable ne lie que les PDF). Le texte du brouillon
+   (aperçu et Word généré ; un PDF livrable ne lie que les PDF). Le texte du brouillon
    ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans le **Word** ou le
    **PDF** livré, la citation s’affiche `[n p.N]` (même numéro pour `sources/…` et
    `extracts/…`), le clic ouvre la même page, le survol Word montre un extrait de la

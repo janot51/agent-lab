@@ -181,9 +181,10 @@ $py $AGENT_LAB_HOME/config/detect_kilo.py --apply
 
 `cite_render.py` : `0` ok, `2` usage, `3` absent.
 
-Écart de numérotation : une citation dans du code inline, un bloc indenté ou un
-commentaire HTML est prise en compte par `cite_render.py` mais n’apparaît pas
-comme lien cliquable dans le Word généré.
+Écart de numérotation (aperçu Markdown VS Code, lot 5b) : une citation dans du
+code inline, un bloc indenté ou un commentaire HTML est comptée par
+`cite_render.py` mais n’est pas cliquable dans l’aperçu VS Code. Dans le **DOCX**
+exporté, elle est rendue en `[n p.N]` cliquable avec infobulle.
 
 `case_lint.py` : `0` propre, `1` violation, `2` usage, `3` pas une affaire.
 
