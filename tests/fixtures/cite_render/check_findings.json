@@ -1,0 +1,224 @@
+{
+  "output/REPRISE.md": [
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 3,
+      "value": "",
+      "message": "citation sans nombre colle"
+    }
+  ],
+  "output/chiffres.md": [
+    {
+      "level": "ok",
+      "code": "OK",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 3,
+      "value": "0,612",
+      "message": "nombre present (method:native)"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:13",
+      "line": 5,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/spec_courte.pdf.md#page:1",
+      "line": 7,
+      "value": "1,5",
+      "message": "nombre absent de la page (method:native)"
+    }
+  ],
+  "output/code_inline.md": [
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 3,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 7,
+      "value": "0,5",
+      "message": "nombre absent de la page (method:native)"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/spec_courte.pdf.md#page:1",
+      "line": 5,
+      "value": "",
+      "message": "citation sans nombre colle"
+    }
+  ],
+  "output/mixte.md": [
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "analysis/calc.py#calcul",
+      "line": 13,
+      "value": "",
+      "message": "citation calcul sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/0506-DRE_SRR_organisation_note_v1.1 (1).docx.md#page:1",
+      "line": 23,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 17,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 25,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:14",
+      "line": 19,
+      "value": "0,1",
+      "message": "nombre absent de la page (method:vlm)"
+    },
+    {
+      "level": "violation",
+      "code": "PAGE",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:99",
+      "line": 7,
+      "value": "",
+      "message": "ancre page absente de l'extrait"
+    },
+    {
+      "level": "violation",
+      "code": "PAGE",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:99",
+      "line": 15,
+      "value": "",
+      "message": "ancre page absente de l'extrait"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/injection.pdf.md#page:1",
+      "line": 21,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/mail/fil.eml.md#mail",
+      "line": 13,
+      "value": "",
+      "message": "citation mail sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/note.txt.md#page:1",
+      "line": 15,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/spec_courte.pdf.md#page:1",
+      "line": 17,
+      "value": "",
+      "message": "citation sans nombre colle"
+    }
+  ],
+  "output/prose.md": [
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 3,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/spec_courte.pdf.md#page:1",
+      "line": 5,
+      "value": "",
+      "message": "citation sans nombre colle"
+    }
+  ],
+  "output/reprise/suivi.md": [
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 3,
+      "value": "",
+      "message": "citation sans nombre colle"
+    },
+    {
+      "level": "warning",
+      "code": "SANS_VALEUR",
+      "path": "extracts/spec_courte.pdf.md#page:1",
+      "line": 3,
+      "value": "",
+      "message": "citation sans nombre colle"
+    }
+  ],
+  "output/tableau.md": [
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12",
+      "line": 5,
+      "value": "0,1",
+      "message": "nombre absent de la page (method:native)"
+    },
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:13",
+      "line": 6,
+      "value": "0,3",
+      "message": "nombre absent de la page (method:native)"
+    },
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/spec_courte.pdf.md#page:1",
+      "line": 5,
+      "value": "0,2",
+      "message": "nombre absent de la page (method:native)"
+    },
+    {
+      "level": "violation",
+      "code": "ABSENT",
+      "path": "extracts/spec_courte.pdf.md#page:2",
+      "line": 6,
+      "value": "0,4",
+      "message": "nombre absent de la page (method:native)"
+    }
+  ]
+}
