@@ -105,7 +105,28 @@ export function normalizeLabelLine(line) {
   let s = String(line ?? "").trim()
   s = s.replace(/^[-*+]\s+/, "")
   s = s.replace(/^#{1,6}\s+/, "")
-  s = s.replace(/\*\*/g, "").replace(/__/g, "")
+  s = s.trim()
+  for (const [a, b] of [["**", "**"], ["__", "__"]]) {
+    if (s.startsWith(a) && s.endsWith(b) && s.length > a.length + b.length) {
+      s = s.slice(a.length, -b.length).trim()
+      break
+    }
+  }
+  const m = s.match(/^(.*?)(\s*:\s*)(.*)$/)
+  if (m) {
+    const rawLabel = m[1]
+    const label = rawLabel.replace(/\*\*|__/g, "")
+    let value = m[3]
+    const oddStar =
+      ((rawLabel.split("**").length - 1) % 2) === 1 ||
+      ((rawLabel.split("__").length - 1) % 2) === 1
+    if (oddStar) {
+      value = value.replace(/^(\*\*|__)+/, "")
+    }
+    s = label + m[2] + value
+  } else {
+    s = s.replace(/\*\*|__/g, "")
+  }
   return s.trim()
 }
 
@@ -116,9 +137,29 @@ function foldStatut(s) {
     .toLowerCase()
 }
 
-function cleanFieldValue(val) {
-  let v = String(val ?? "").trim().replace(/[*_`]+/g, "")
-  return v.trim()
+export function cleanFieldValue(val) {
+  let v = String(val ?? "").trim()
+  const pairs = [
+    ["**", "**"],
+    ["__", "__"],
+    ["*", "*"],
+    ["_", "_"],
+    ["`", "`"],
+    ["«", "»"],
+    ['"', '"'],
+  ]
+  for (;;) {
+    let stripped = false
+    for (const [left, right] of pairs) {
+      if (v.length >= left.length + right.length && v.startsWith(left) && v.endsWith(right)) {
+        v = v.slice(left.length, -right.length).trim()
+        stripped = true
+        break
+      }
+    }
+    if (!stripped) break
+  }
+  return v
 }
 
 function statutEnCoursValue(statut) {
@@ -135,15 +176,30 @@ function followingContent(lines, i) {
   return null
 }
 
+function followingStatutValue(lines, i) {
+  for (let j = i + 1; j < lines.length; j++) {
+    let t = lines[j].trim()
+    if (!t) continue
+    if (/^#{1,6}\s/.test(t)) return null
+    t = t.replace(/^[-*+]\s+/, "")
+    const norm = normalizeLabelLine(t)
+    const m = norm.match(/^Statut\s*:\s*(.+)$/i)
+    if (m) return cleanFieldValue(m[1])
+    return cleanFieldValue(t)
+  }
+  return null
+}
+
 export function repriseStatutEnCours(text) {
   const lines = String(text ?? "").split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     const norm = normalizeLabelLine(lines[i])
     const m = norm.match(/^Statut\s*:\s*(.+)$/i)
     if (m) return statutEnCoursValue(m[1])
-    if (norm.toLowerCase() === "statut") {
-      const v = followingContent(lines, i)
-      return v !== null && statutEnCoursValue(v)
+    if (foldStatut(norm) === "statut") {
+      const v = followingStatutValue(lines, i)
+      if (v === null) continue
+      return statutEnCoursValue(v)
     }
   }
   return false

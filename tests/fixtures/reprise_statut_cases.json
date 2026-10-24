@@ -1,0 +1,72 @@
+[
+  {
+    "id": "termine_puis_ligne_libre_relecture",
+    "body": "Statut : terminé\n\nTexte libre.\n\n- Statut : en cours de relecture\n",
+    "en_cours": false
+  },
+  {
+    "id": "bold_colon_en_cours",
+    "body": "- **Statut :** en cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "bold_label_en_cours",
+    "body": "**Statut** : en cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "en_cours_suffixe_section",
+    "body": "Statut : en cours (section 3)\n",
+    "en_cours": false
+  },
+  {
+    "id": "guillemets_fr_en_cours",
+    "body": "Statut : « en cours »\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_vide_puis_en_cours",
+    "body": "## Statut\n\n\nStatut : en cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "backticks_en_cours",
+    "body": "Statut : `en cours`\n",
+    "en_cours": true
+  },
+  {
+    "id": "casse_en_cours",
+    "body": "Statut : En Cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_vide_puis_en_cours_nu",
+    "body": "## Statut\n\nEn cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_vide_puis_termine_nu",
+    "body": "## Statut\n\nterminé\n",
+    "en_cours": false
+  },
+  {
+    "id": "statut_liste_bold_wrap_en_cours",
+    "body": "- Statut : **en cours**\n",
+    "en_cours": true
+  },
+  {
+    "id": "statut_dunder_wrap_en_cours",
+    "body": "Statut : __en cours__\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_puce_en_cours",
+    "body": "## Statut\n\n- En cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_puce_termine",
+    "body": "## Statut\n\n- terminé\n",
+    "en_cours": false
+  }
+]

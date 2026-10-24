@@ -12,7 +12,25 @@ import {
   legacyRepriseNames,
   repriseRelFor,
   repriseStatutEnCours,
+  normalizeLabelLine,
+  cleanFieldValue,
 } from "./lab-draft-guard.mjs"
+
+describe("normalizeLabelLine", () => {
+  it("garde __ dans la valeur Livrable", () => {
+    assert.equal(
+      normalizeLabelLine("Livrable : output/my__file.md"),
+      "Livrable : output/my__file.md",
+    )
+  })
+
+  it("Livrable avec chemin entièrement en gras", () => {
+    const norm = normalizeLabelLine("Livrable : **output/a_b.md**")
+    const m = norm.match(/^Livrable\s*:\s*(.+)$/i)
+    assert.ok(m)
+    assert.equal(cleanFieldValue(m[1]), "output/a_b.md")
+  })
+})
 
 describe("countH2", () => {
   it("compte les titres ## uniquement", () => {
@@ -165,5 +183,23 @@ Suite.
     assert.equal(out.length, 1)
     assert.ok(out[0].includes("output/reprise/a.md"))
     assert.ok(out[0].includes("output/reprise/b.md"))
+  })
+
+  it("compaction cite output/reprise/note_srr.md quand Statut en cours", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-note-srr-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(
+      path.join(rep, "note_srr.md"),
+      [
+        "Livrable : output/note_srr.md",
+        "Statut : en cours",
+        "- [x] A",
+        "- [ ] B",
+      ].join("\n") + "\n",
+    )
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(out[0].includes("output/reprise/note_srr.md"))
   })
 })

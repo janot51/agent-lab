@@ -65,14 +65,36 @@ def normalize_label_line(line: str) -> str:
     s = line.strip()
     s = re.sub(r"^[-*+]\s+", "", s)
     s = re.sub(r"^#{1,6}\s+", "", s)
-    return re.sub(r"\*\*|__", "", s).strip()
+    s = s.strip()
+    for a, b in (("**", "**"), ("__", "__")):
+        if s.startswith(a) and s.endswith(b) and len(s) > len(a) + len(b):
+            s = s[len(a) : -len(b)].strip()
+            break
+    m = re.match(r"^(.*?)(\s*:\s*)(.*)$", s)
+    if m:
+        raw_label = m.group(1)
+        label = re.sub(r"\*\*|__", "", raw_label)
+        value = m.group(3)
+        if raw_label.count("**") % 2 == 1 or raw_label.count("__") % 2 == 1:
+            value = re.sub(r"^(\*\*|__)+", "", value)
+        s = label + m.group(2) + value
+    else:
+        s = re.sub(r"\*\*|__", "", s)
+    return s.strip()
 
 def clean_field_value(val: str) -> str:
-    v = re.sub(r"[*_`]+", "", val.strip())
-    for a, b in (("«", "»"), ('"', '"')):
-        if v.startswith(a) and v.endswith(b):
-            v = v[len(a) : -len(b)].strip()
-    return v.strip()
+    v = val.strip()
+    pairs = (("**", "**"), ("__", "__"), ("*", "*"), ("_", "_"), ("`", "`"), ("«", "»"), ('"', '"'))
+    while True:
+        stripped = False
+        for left, right in pairs:
+            if len(v) >= len(left) + len(right) and v.startswith(left) and v.endswith(right):
+                v = v[len(left) : -len(right)].strip()
+                stripped = True
+                break
+        if not stripped:
+            break
+    return v
 
 def statut_en_cours_value(statut: str) -> bool:
     return fold(clean_field_value(statut)) == "en cours"
@@ -84,6 +106,20 @@ def following_content(lines: list[str], i: int) -> str | None:
             continue
         if HEADING_RE.match(s):
             return None
+        return clean_field_value(s)
+    return None
+
+def following_statut_value(lines: list[str], i: int) -> str | None:
+    for j in range(i + 1, len(lines)):
+        s = lines[j].strip()
+        if not s:
+            continue
+        if HEADING_RE.match(s):
+            return None
+        s = re.sub(r"^[-*+]\s+", "", s)
+        norm = normalize_label_line(s)
+        if m := STATUT_RE.match(norm):
+            return clean_field_value(m.group(1))
         return clean_field_value(s)
     return None
 
@@ -108,7 +144,7 @@ def parse_fields_from_text(text: str) -> FieldParse:
             out.statut = clean_field_value(m.group(1))
             got_st = True
         elif not got_st and low == "statut":
-            if v := following_content(lines, i):
+            if v := following_statut_value(lines, i):
                 out.statut = v
                 got_st = True
         elif not got_pro and (m := PROCHAINE_RE.match(norm)):
