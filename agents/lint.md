@@ -3,7 +3,7 @@ description: >-
   Contrôle d'hygiène d'affaire. Un seul appel case_lint, verdict brut, sans
   réflexion ni lecture de fichiers.
 mode: all
-model: sidonie/{{MODEL_FLASH}}
+model: albert/deepseek-v4-flash
 options:
   displayName: Lint
 permission:

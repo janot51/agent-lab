@@ -4,7 +4,7 @@ description: >-
   les citations et les contradictions avant qu'un livrable ne sorte. À utiliser
   pour relire, vérifier ou croiser des sources extraites.
 mode: all
-model: sidonie/{{MODEL_QWEN_THINK}}
+model: albert/deepseek-v4-flash
 permission:
   read:
     "sources/**/*.pdf": deny

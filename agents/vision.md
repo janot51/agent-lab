@@ -4,7 +4,7 @@ description: >-
   PNG sous sources/images/ ou extracts/*.png). À utiliser pour décrire une
   figure, une capture, un schéma, un graphique. Ne décide pas l'affaire.
 mode: all
-model: sidonie/{{MODEL_VISION}}
+model: albert/gemma-4-31b-it
 permission:
   read:
     "sources/**/*.pdf": deny

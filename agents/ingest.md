@@ -4,7 +4,7 @@ description: >-
   extracts/ et rend un dépouillement dense. À utiliser pour extraire ou
   dépouiller des PDF, DOCX, XLSX, XLS, PPTX, CSV.
 mode: all
-model: sidonie/{{MODEL_FLASH}}
+model: albert/deepseek-v4-flash
 permission:
   read:
     "sources/**/*.pdf": deny

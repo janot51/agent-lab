@@ -6,7 +6,7 @@ description: >-
 options:
   displayName: Chef
 mode: primary
-model: sidonie/{{MODEL_QWEN_THINK}}
+model: albert/deepseek-v4-flash
 permission:
   read:
     "sources/**/*.pdf": deny
