@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Lecture seule : output/reprise/<nom>.md, format §2.1 (pas de ligne ``#``).
-
-    Reprise — <nom>
-    Livrable : output/<chemin>.md
-    Statut : en cours
-    Créée : AAAA-MM-JJ
-    Sections : - [x] <1er ##> (date) / - [ ] <2e ##> / - [ ] <3e ##>
-    Renvois NOTES.md : Décisions du AAAA-MM-JJ ; Valeurs à confirmer : <grandeur>
-    Décisions de rédaction : AAAA-MM-JJ : <plan, ordre, ton, périmètre>
-    Sources à relire : `extracts/<f>.pdf.md` p. 12, 14
-    Prochaine étape : <section, avec quoi>
-"""
+"""Lecture seule : output/reprise/<nom>.md (format §2.1 ou Markdown riche agent)."""
 from __future__ import annotations
 
 import argparse, re, sys, unicodedata
@@ -25,6 +14,7 @@ STATUT_RE = re.compile(r"^Statut\s*:\s*(.+)$", re.IGNORECASE)
 PROCHAINE_RE = re.compile(r"^Prochaine étape\s*:\s*(.+)$", re.IGNORECASE)
 CASE_RE = re.compile(r"^-\s*\[(x| )\]\s*(.+?)(?:\s*\(\d{4}-\d{2}-\d{2}\))?\s*$", re.IGNORECASE)
 OUTPUT_MD_RE = re.compile(r"output/([^\s`/]+(?:/[^\s`]+)*)\.md", re.IGNORECASE)
+HEADING_RE = re.compile(r"^#{1,6}\s")
 
 @dataclass
 class Reprise:
@@ -46,9 +36,40 @@ def fold(s: str) -> str:
     n = unicodedata.normalize("NFD", s.casefold())
     return "".join(c for c in n if unicodedata.category(c) != "Mn")
 
+def norm_title(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\*\*", "", s).strip())
+
+def normalize_label_line(line: str) -> str:
+    s = line.strip()
+    s = re.sub(r"^[-*+]\s+", "", s)
+    s = re.sub(r"^#{1,6}\s+", "", s)
+    while len(s) > 4 and s.startswith("**") and s.endswith("**"):
+        s = s[2:-2].strip()
+    while len(s) > 4 and s.startswith("__") and s.endswith("__"):
+        s = s[2:-2].strip()
+    return s.strip()
+
+def clean_value(val: str) -> str:
+    v = val.strip()
+    if len(v) >= 2 and v[0] == v[-1] == "`":
+        v = v[1:-1].strip()
+    for a, b in (("«", "»"), ('"', '"')):
+        if v.startswith(a) and v.endswith(b):
+            v = v[len(a) : -len(b)].strip()
+    return v
+
+def following_content(lines: list[str], i: int) -> str | None:
+    for j in range(i + 1, len(lines)):
+        s = lines[j].strip()
+        if not s:
+            continue
+        if HEADING_RE.match(s):
+            return None
+        return clean_value(s)
+    return None
+
 def paris_mtime(path: Path) -> str:
-    dt = datetime.fromtimestamp(path.stat().st_mtime, tz=PARIS)
-    return dt.strftime("%Y-%m-%d %H:%M")
+    return datetime.fromtimestamp(path.stat().st_mtime, tz=PARIS).strftime("%Y-%m-%d %H:%M")
 
 def livrable_nom(rel: str) -> str:
     return Path(rel.replace("\\", "/")).stem
@@ -62,32 +83,40 @@ def parse_reprise(path: Path, root: Path) -> Reprise:
     statut = "?"
     sections: list[tuple[bool, str]] = []
     prochaine = "?"
-    for line in text.splitlines():
-        if m := LIVRABLE_RE.match(line.strip()):
-            livrable = m.group(1).strip()
+    lines = text.splitlines()
+    for i, raw in enumerate(lines):
+        if m := CASE_RE.match(raw):
+            sections.append((m.group(1).lower() == "x", m.group(2).strip()))
+            continue
+        norm = normalize_label_line(raw)
+        low = fold(norm)
+        if m := LIVRABLE_RE.match(norm):
+            livrable = clean_value(m.group(1))
             if legacy:
                 nom = livrable_nom(livrable)
-        elif m := STATUT_RE.match(line.strip()):
-            statut = m.group(1).strip()
-        elif m := PROCHAINE_RE.match(line.strip()):
-            prochaine = m.group(1).strip()
-        elif m := CASE_RE.match(line):
-            sections.append((m.group(1).lower() == "x", m.group(2).strip()))
+        elif low == "livrable":
+            if v := following_content(lines, i):
+                livrable = v
+                if legacy:
+                    nom = livrable_nom(livrable)
+        elif m := STATUT_RE.match(norm):
+            statut = clean_value(m.group(1))
+        elif low == "statut":
+            if v := following_content(lines, i):
+                statut = v
+        elif m := PROCHAINE_RE.match(norm):
+            prochaine = clean_value(m.group(1))
+        elif low == "prochaine etape":
+            if v := following_content(lines, i):
+                prochaine = v
     if legacy and nom == "?":
         for hit in OUTPUT_MD_RE.findall(text):
             livrable = f"output/{hit}.md"
             nom = livrable_nom(livrable)
             break
     return Reprise(
-        nom=nom,
-        path=path,
-        livrable=livrable,
-        statut=statut,
-        sections=sections,
-        prochaine=prochaine,
-        legacy=legacy,
-        mtime=path.stat().st_mtime,
-        raw=text,
+        nom=nom, path=path, livrable=livrable, statut=statut, sections=sections,
+        prochaine=prochaine, legacy=legacy, mtime=path.stat().st_mtime, raw=text,
     )
 
 def collect(root: Path) -> list[Reprise]:
@@ -103,8 +132,7 @@ def collect(root: Path) -> list[Reprise]:
     legacy_path = out / "REPRISE.md"
     if legacy_path.is_file():
         leg = parse_reprise(legacy_path, root)
-        mig = leg.nom != "?" and (out / "reprise" / f"{leg.nom}.md").is_file()
-        if not mig:
+        if not (leg.nom != "?" and (out / "reprise" / f"{leg.nom}.md").is_file()):
             items.append(leg)
     by_nom: dict[str, list[Reprise]] = {}
     for r in items:
@@ -200,11 +228,12 @@ def check_gaps(root: Path, r: Reprise) -> list[str]:
     if not liv.is_file():
         gaps.append(f"ÉCART : livrable absent ({r.livrable})")
         return gaps
-    h2 = {ln[3:].strip() for ln in liv.read_text(encoding="utf-8", errors="replace").splitlines() if ln.startswith("## ")}
+    body = liv.read_text(encoding="utf-8", errors="replace")
+    h2 = {norm_title(ln[3:]) for ln in body.splitlines() if ln.startswith("## ")}
     for checked, title in r.sections:
         if not checked:
             gaps.append(f"ÉCART : section non cochée ({title})")
-        if title not in h2:
+        if norm_title(title) not in h2:
             gaps.append(f"ÉCART : titre absent du livrable ({title})")
     return gaps
 

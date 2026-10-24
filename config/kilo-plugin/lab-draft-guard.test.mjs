@@ -115,4 +115,31 @@ describe("compactionContext", () => {
     fs.mkdirSync(path.join(rep, "x.md"))
     assert.deepEqual(compactionContext(dir), [])
   })
+
+  it("lit Statut en cours dans une reprise Markdown riche", () => {
+    const rich = `# Reprise — a
+
+- Livrable : \`output/a.md\`
+- Statut : en cours
+
+## Sections
+
+- [x] 1. Contexte (2026-10-24)
+- [ ] 2. Hypothèses
+
+## Prochaine étape
+
+Suite.
+`
+    const richB = rich.replace("Reprise — a", "Reprise — b").replace("output/a.md", "output/b.md")
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-rich-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(path.join(rep, "a.md"), rich)
+    fs.writeFileSync(path.join(rep, "b.md"), richB)
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(out[0].includes("output/reprise/a.md"))
+    assert.ok(out[0].includes("output/reprise/b.md"))
+  })
 })

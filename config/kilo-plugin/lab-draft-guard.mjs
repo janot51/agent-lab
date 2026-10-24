@@ -101,6 +101,38 @@ export function projectMarkdownAfterTool(tool, args, before) {
   return null
 }
 
+export function normalizeLabelLine(line) {
+  let s = String(line ?? "").trim()
+  s = s.replace(/^[-*+]\s+/, "")
+  s = s.replace(/^#{1,6}\s+/, "")
+  while (s.length > 4 && s.startsWith("**") && s.endsWith("**")) {
+    s = s.slice(2, -2).trim()
+  }
+  while (s.length > 4 && s.startsWith("__") && s.endsWith("__")) {
+    s = s.slice(2, -2).trim()
+  }
+  return s
+}
+
+export function repriseStatutEnCours(text) {
+  const lines = String(text ?? "").split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const norm = normalizeLabelLine(lines[i])
+    const m = norm.match(/^Statut\s*:\s*(.+)$/i)
+    if (m && /en cours/i.test(m[1])) return true
+    if (norm.toLowerCase() === "statut") {
+      for (let j = i + 1; j < lines.length; j++) {
+        const t = lines[j].trim()
+        if (!t) continue
+        if (/^#{1,6}\s/.test(t)) break
+        if (/en cours/i.test(t)) return true
+        break
+      }
+    }
+  }
+  return false
+}
+
 /** Contexte ajouté au résumé de compaction Kilo (reprises en cours). */
 export function compactionContext(directory) {
   try {
@@ -116,8 +148,7 @@ export function compactionContext(directory) {
       } catch {
         continue
       }
-      const statLine = text.split(/\r?\n/).find((l) => /^\s*Statut\s*:/i.test(l)) ?? ""
-      if (!/en cours/i.test(statLine)) continue
+      if (!repriseStatutEnCours(text)) continue
       let k = 0
       let n = 0
       for (const line of text.split(/\r?\n/)) {

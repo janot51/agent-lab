@@ -377,3 +377,122 @@ def test_dates_are_paris(tmp_path: Path):
     os.utime(p, (utc.timestamp(), utc.timestamp()))
     out = run_reprise(case, "--list")
     assert "2026-10-25 00:30" in out.stdout
+
+
+RICH_REPRISE_2 = """\
+# Reprise — test-harnais-2
+
+- Livrable : `output/test-harnais-2.md`
+- Statut : en cours
+- Renvois NOTES.md : « Décisions du 24/10/2026 »
+
+## Sections
+
+- [x] 1. Contexte (2026-10-24)
+- [ ] 2. Hypothèses
+- [ ] 3. Méthode
+- [ ] 4. Résultats attendus
+- [ ] 5. Suite
+
+## Décisions de rédaction
+
+Deuxième note de test du harnais : contenus fictifs, aucune valeur réelle.
+
+## Prochaine étape
+
+Pose la section 2.
+"""
+
+RICH_REPRISE_1 = """\
+# Reprise — test-harnais-1
+
+- Livrable : `output/test-harnais-1.md`
+- Statut : en cours
+- Renvois NOTES.md : « Décisions du 24/10/2026 »
+
+## Sections
+
+- [x] 1. Contexte (2026-10-24)
+- [x] 2. Hypothèses
+- [ ] 3. Méthode
+- [ ] 4. Résultats attendus
+- [ ] 5. Suite
+
+## Décisions de rédaction
+
+Première note de test du harnais : contenus fictifs, aucune valeur réelle.
+
+## Prochaine étape
+
+Pose la section 3.
+"""
+
+HARNais_SECTIONS = [
+    "1. Contexte",
+    "2. Hypothèses",
+    "3. Méthode",
+    "4. Résultats attendus",
+    "5. Suite",
+]
+
+
+def write_rich_harnais_fixtures(case: Path, reprise2: str, reprise1: str) -> None:
+    write_livrable(case, "output/test-harnais-1.md", HARNais_SECTIONS)
+    write_livrable(case, "output/test-harnais-2.md", HARNais_SECTIONS)
+    rep = case / "output" / "reprise"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / "test-harnais-2.md").write_text(reprise2, encoding="utf-8")
+    (rep / "test-harnais-1.md").write_text(reprise1, encoding="utf-8")
+
+
+def load_reprise_module():
+    import importlib.util
+
+    name = "reprise_harnais_test"
+    spec = importlib.util.spec_from_file_location(name, HOME / "scripts" / "reprise.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_rich_markdown_reprise_is_in_progress(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_rich_harnais_fixtures(case, RICH_REPRISE_2, RICH_REPRISE_1)
+    out = run_reprise(case, "--list")
+    assert out.returncode == 0
+    assert "Reprises en cours : 2" in out.stdout
+
+
+def test_rich_markdown_select_asks(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_rich_harnais_fixtures(case, RICH_REPRISE_2, RICH_REPRISE_1)
+    out = run_reprise(case, "--select", "")
+    assert "CHOIX : question" in out.stdout
+    out2 = run_reprise(case, "--select", "test-harnais-2")
+    assert out2.stdout.strip().endswith("CHOIX : unique test-harnais-2")
+
+
+def test_rich_markdown_fields(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_rich_harnais_fixtures(case, RICH_REPRISE_2, RICH_REPRISE_1)
+    mod = load_reprise_module()
+    items = {r.nom: r for r in mod.collect(case)}
+    r = items["test-harnais-2"]
+    assert r.livrable == "output/test-harnais-2.md"
+    assert mod.fold(r.statut) == "en cours"
+    assert r.prochaine == "Pose la section 2."
+    assert len(r.sections) == 5
+    assert sum(1 for c, _ in r.sections if c) == 1
+    listed = run_reprise(case, "--list")
+    assert "1/5 sections" in listed.stdout
+    assert "Pose la section 2." in listed.stdout
+
+
+def test_rich_markdown_check(tmp_path: Path):
+    case = make_case(tmp_path)
+    done = RICH_REPRISE_2.replace("- [ ]", "- [x]")
+    write_rich_harnais_fixtures(case, done, RICH_REPRISE_1)
+    out = run_reprise(case, "--check", "test-harnais-2")
+    assert "COHÉRENT" in out.stdout
