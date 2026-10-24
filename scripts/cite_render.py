@@ -107,72 +107,24 @@ def doc_key(label: str) -> str:
     return path
 
 
-class _Span:
-    __slots__ = ("match", "start", "end")
-
-    def __init__(self, match, start: int, end: int) -> None:
-        self.match = match
-        self.start = start
-        self.end = end
-
-
-def bound_numbers(line: str, table: bool) -> dict[Any, list[tuple[str, str]]]:
+def bound_numbers(
+    line: str, table: bool, cites: list[Any] | None = None
+) -> dict[Any, list[tuple[str, str]]]:
     """Même découpage que check() sur toutes les citations de la ligne."""
-    cites = citations_in(line)
+    ordered = cites if cites is not None else citations_in(line)
     bound: dict[Any, list[tuple[str, str]]] = {}
     prev_end = 0
-    for index, match in enumerate(cites):
+    for index, match in enumerate(ordered):
         before = claim_numbers(line[prev_end : match.start()], table)
         if before:
             numbers = before
-        elif index == len(cites) - 1:
+        elif index == len(ordered) - 1:
             numbers = claim_numbers(line[match.end() :], table)
         else:
             numbers = []
         bound[match] = numbers
         prev_end = match.end()
     return bound
-
-
-def _table_cells(line: str) -> list[str]:
-    stripped = line.strip()
-    if not stripped.startswith("|"):
-        return [line]
-    inner = stripped.strip("|")
-    return [cell.strip() for cell in inner.split("|")]
-
-
-def _ordered_matches(line: str) -> list[tuple[Any, str]]:
-    if not is_table_row(line):
-        return [(match, line) for match in citations_in(line)]
-    out: list[tuple[Any, str]] = []
-    for cell in _table_cells(line):
-        if not cell or cell.replace("-", "").replace(":", "").strip() == "":
-            continue
-        for match in citations_in(cell):
-            out.append((match, cell))
-    return out
-
-
-def _locate_bracketed(line: str, match, occurrence: int) -> tuple[str, int, int] | None:
-    needle = match.group(0)
-    found = 0
-    pos = 0
-    while pos < len(line):
-        idx = line.find(needle, pos)
-        if idx == -1:
-            return None
-        if (
-            idx > 0
-            and line[idx - 1] == "["
-            and idx + len(needle) < len(line)
-            and line[idx + len(needle)] == "]"
-        ):
-            if found == occurrence:
-                return line[idx - 1 : idx + len(needle) + 1], idx, idx + len(needle)
-            found += 1
-        pos = idx + 1
-    return None
 
 
 def numbered_citations(text: str) -> list[dict[str, Any]]:
@@ -183,26 +135,19 @@ def numbered_citations(text: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
 
     for line_no, line in visible_lines(text):
-        ordered = _ordered_matches(line)
         table = is_table_row(line)
-        located_rows: list[tuple[Any, str, str, _Span]] = []
-        needle_seen: dict[str, int] = {}
-        for match, bind_text in ordered:
-            if not is_numberable_page_cite(bind_text, match):
-                continue
-            needle = match.group(0)
-            occ = needle_seen.get(needle, 0)
-            located = _locate_bracketed(line, match, occ)
-            needle_seen[needle] = occ + 1
-            if located is None:
-                continue
-            raw, start, end = located
-            span = _Span(match, start, end)
-            located_rows.append((match, bind_text, raw, span))
+        cites = citations_in(line)
+        bound_map = bound_numbers(line, table, cites)
 
-        bound_map = bound_numbers(line, table)
-
-        for match, _bind_text, raw, _span in located_rows:
+        for match in cites:
+            if not is_numberable_page_cite(line, match):
+                continue
+            start, end = match.start(), match.end()
+            if start <= 0 or end >= len(line):
+                continue
+            if line[start - 1] != "[" or line[end] != "]":
+                continue
+            raw = line[start - 1 : end + 1]
             label = cite_label(match)
             key = doc_key(label)
             if key not in keys:
