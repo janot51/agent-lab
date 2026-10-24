@@ -104,6 +104,7 @@ def following_statut_value(lines: list[str], i: int) -> str | None:
         norm = normalize_label_line(s)
         if m := STATUT_RE.match(norm):
             return clean_field_value(m.group(1))
+        return clean_field_value(s)
     return None
 
 def parse_fields_from_text(text: str) -> FieldParse:

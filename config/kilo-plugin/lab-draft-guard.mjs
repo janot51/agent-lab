@@ -163,6 +163,7 @@ function followingStatutValue(lines, i) {
     const norm = normalizeLabelLine(t)
     const m = norm.match(/^Statut\s*:\s*(.+)$/i)
     if (m) return cleanFieldValue(m[1])
+    return cleanFieldValue(t)
   }
   return null
 }

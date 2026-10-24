@@ -38,5 +38,15 @@
     "id": "casse_en_cours",
     "body": "Statut : En Cours\n",
     "en_cours": true
+  },
+  {
+    "id": "heading_statut_vide_puis_en_cours_nu",
+    "body": "## Statut\n\nEn cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_vide_puis_termine_nu",
+    "body": "## Statut\n\nterminé\n",
+    "en_cours": false
   }
 ]
