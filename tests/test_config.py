@@ -908,7 +908,7 @@ def test_model_output_from_env(tmp_path, monkeypatch, capsys):
     assert "LAB_MODEL_OUTPUT ignore" in capsys.readouterr().out
 
 
-def test_context_limits_empty_writes_nothing(tmp_path, monkeypatch, built: dict):
+def test_context_limits_empty_writes_nothing(tmp_path, monkeypatch):
     _c0_env_neutral(monkeypatch)
     existing = _c0_existing()
     code, written = _c0_apply(tmp_path, existing)
@@ -916,7 +916,8 @@ def test_context_limits_empty_writes_nothing(tmp_path, monkeypatch, built: dict)
     for pname, block in existing["provider"].items():
         for mid, entry in block["models"].items():
             assert written["provider"][pname]["models"][mid] == entry
-    for model in built["provider"]["sidonie"]["models"].values():
+    config, _ = detect_kilo.build_config()
+    for model in config["provider"]["sidonie"]["models"].values():
         assert "limit" not in model
 
 
