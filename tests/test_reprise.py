@@ -176,6 +176,28 @@ def test_select_without_argument_many_asks(tmp_path: Path):
     assert "je reprends" not in out.stdout.casefold()
 
 
+def test_select_exact_name_before_partial(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_livrable(case, "output/note.md", ["A", "B", "C", "D"])
+    write_livrable(case, "output/note-srr.md", ["A", "B", "C", "D"])
+    write_reprise(
+        case,
+        "note",
+        "output/note.md",
+        [(False, "A"), (False, "B"), (False, "C"), (False, "D")],
+    )
+    write_reprise(
+        case,
+        "note-srr",
+        "output/note-srr.md",
+        [(False, "A"), (False, "B"), (False, "C"), (False, "D")],
+    )
+    out = run_reprise(case, "--select", "note")
+    assert out.stdout.strip().endswith("CHOIX : unique note")
+    out2 = run_reprise(case, "--select", "no")
+    assert out2.stdout.strip().endswith("CHOIX : question")
+
+
 def test_select_partial_name(tmp_path: Path):
     case = make_case(tmp_path)
     write_livrable(case, "output/note-srr.md", ["A", "B", "C", "D"])
@@ -205,6 +227,29 @@ def test_select_none(tmp_path: Path):
     out = run_reprise(case, "--select", "")
     assert "Aucune reprise en cours." in out.stdout
     assert out.stdout.strip().endswith("CHOIX : aucune")
+
+
+def test_legacy_migrated_ignores_reprise_md(tmp_path: Path):
+    case = make_case(tmp_path)
+    sections = ["A", "B", "C", "D"]
+    write_livrable(case, "output/note.md", sections)
+    (case / "output" / "REPRISE.md").write_text(
+        "Livrable : output/note.md\nStatut : en cours\n",
+        encoding="utf-8",
+    )
+    write_reprise(
+        case,
+        "note",
+        "output/note.md",
+        [(True, t) for t in sections],
+    )
+    listed = run_reprise(case, "--list")
+    assert "Reprises en cours : 1" in listed.stdout
+    assert "REPRISE.md" not in listed.stdout
+    sel = run_reprise(case, "--select", "")
+    assert sel.stdout.strip().endswith("CHOIX : unique note")
+    chk = run_reprise(case, "--check", "note")
+    assert "COHÉRENT" in chk.stdout
 
 
 def test_legacy_reprise_listed(tmp_path: Path):
