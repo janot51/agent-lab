@@ -1001,11 +1001,22 @@ def test_pdf_citation_links_numero_style(tmp_path: Path):
     finally:
         document.close()
     assert "[1 p.4]" in text and "[2 p.5]" in text
-    assert "ecss a" in text.lower()
     gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
     found = {(link["file"].replace("\\", "/"), link["page"]) for link in gotor}
-    assert ("../sources/ECSS_A.pdf", 3) in found
-    assert ("../sources/ECSS_B.pdf", 4) in found
+    assert found == {
+        ("../sources/ECSS_A.pdf", 3),
+        ("../sources/ECSS_B.pdf", 4),
+        ("../sources/ECSS-E-ST-10C-Rev.1(15February2017).pdf", 6),
+        (f"../sources/{long_name}", 8),
+    }
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import render_plan  # noqa: WPS433
+
+    plan = render_plan(md, tmp_path, with_title=False)
+    sources_text = "\n".join(
+        str(row["path"]) + str(row["label"]) for row in plan["sources"]
+    )
+    assert "ECSS_A" in sources_text
 
 
 def test_pdf_sources_table_adds_no_link(tmp_path: Path):
