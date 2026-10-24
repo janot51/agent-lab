@@ -112,7 +112,9 @@ case par section, renvois NOTES.md, décisions de rédaction, sources à relire
 (chemins et pages en clair), prochaine étape. Pose une seule section par `edit`
 sur la dernière ligne non vide (400 mots au plus). Coche la case avec la date,
 mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans ce tour ; le
-suivant est `/reprendre` ou un nouveau message.
+suivant est `/reprendre` ou un nouveau message. Écris la reprise exactement au
+modèle du skill `doc-write` : une étiquette par ligne (Livrable :, Statut :, …),
+sans titre ni puce sur les étiquettes.
 
 NOTES.md et reprise ne se recopient pas. NOTES.md garde ce qui vaut pour toute
 l'affaire : faits avec ancre `[../extracts/….md#page:N]`, valeurs à confirmer,

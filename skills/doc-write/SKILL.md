@@ -20,7 +20,9 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 1. **Brouillon long** : une section vaut un titre `## `. Au plus trois `## `
    dans le livrable : rédige en un tour, sans fichier de reprise. Au-delà,
    avant la première ligne du livrable, crée `output/reprise/<nom>.md` (nom de
-   base du livrable) s'il manque, au format ci-dessous.
+   base du livrable) s'il manque, au format ci-dessous. Écris la reprise
+   exactement au modèle ci-dessous : une étiquette par ligne (Livrable :,
+   Statut :, …), sans titre ni puce sur les étiquettes.
    Aucune ligne de la reprise ne commence par `#`.
    Pose une seule section par `edit` sur la
    dernière ligne non vide (400 mots au plus). Coche la case avec la date, mets
