@@ -116,19 +116,21 @@ class _Span:
         self.end = end
 
 
-def bound_numbers(line: str, spans: list[_Span], table: bool) -> list[tuple[Any, list[tuple[str, str]]]]:
-    bound: list[tuple[Any, list[tuple[str, str]]]] = []
+def bound_numbers(line: str, table: bool) -> dict[Any, list[tuple[str, str]]]:
+    """Même découpage que check() sur toutes les citations de la ligne."""
+    cites = citations_in(line)
+    bound: dict[Any, list[tuple[str, str]]] = {}
     prev_end = 0
-    for index, span in enumerate(spans):
-        before = claim_numbers(line[prev_end : span.start], table)
+    for index, match in enumerate(cites):
+        before = claim_numbers(line[prev_end : match.start()], table)
         if before:
             numbers = before
-        elif index == len(spans) - 1:
-            numbers = claim_numbers(line[span.end :], table)
+        elif index == len(cites) - 1:
+            numbers = claim_numbers(line[match.end() :], table)
         else:
             numbers = []
-        bound.append((span.match, numbers))
-        prev_end = span.end
+        bound[match] = numbers
+        prev_end = match.end()
     return bound
 
 
@@ -198,8 +200,7 @@ def numbered_citations(text: str) -> list[dict[str, Any]]:
             span = _Span(match, start, end)
             located_rows.append((match, bind_text, raw, span))
 
-        bound = bound_numbers(line, [row[3] for row in located_rows], table)
-        bound_map = {match: nums for (match, _bt, _raw, _span), (_m, nums) in zip(located_rows, bound)}
+        bound_map = bound_numbers(line, table)
 
         for match, _bind_text, raw, _span in located_rows:
             label = cite_label(match)

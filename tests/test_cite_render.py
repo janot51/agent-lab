@@ -148,6 +148,21 @@ def test_bound_numbers_match_check_ok_findings(tmp_path: Path):
         assert any(n in line_ok for n in nums), cite
 
 
+def test_spec_cite_has_empty_numbers_after_calcul_on_same_line(tmp_path: Path):
+    case = _copy_fixture(tmp_path)
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import numbered_citations  # noqa: WPS433
+
+    text = (
+        "Calcul 3,5 [../analysis/calc.py#calcul] puis "
+        "[../extracts/spec_courte.pdf.md#page:1].\n"
+    )
+    (case / "output" / "calc_line.md").write_text(text, encoding="utf-8")
+    cites = numbered_citations(text)
+    spec = next(c for c in cites if "spec_courte" in c["raw"])
+    assert spec["numbers"] == []
+
+
 def test_edition_of_ecss_date_tail():
     sys.path.insert(0, str(HOME / "scripts"))
     from cite_render import edition_of  # noqa: WPS433
