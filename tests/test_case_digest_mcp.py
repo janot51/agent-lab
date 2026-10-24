@@ -47,6 +47,56 @@ def test_case_digest_rejects_dash_in_files(tmp_path: Path):
         assert not list(autre.rglob("*.sqlite"))
 
 
+def _write_reprise(case: Path, nom: str, livrable: str) -> None:
+    rep = case / "output" / "reprise"
+    rep.mkdir(parents=True, exist_ok=True)
+    text = (
+        f"Reprise — {nom}\n"
+        f"Livrable : {livrable}\n"
+        "Statut : en cours\n"
+        "Créée : 2026-10-01\n\n"
+        "Sections :\n"
+        "- [ ] A\n"
+        "- [ ] B\n"
+        "- [ ] C\n"
+        "- [ ] D\n\n"
+        "Prochaine étape : test\n"
+    )
+    (rep / f"{nom}.md").write_text(text, encoding="utf-8")
+    (case / livrable).parent.mkdir(parents=True, exist_ok=True)
+    (case / livrable).write_text(
+        "## A\n\n## B\n\n## C\n\n## D\n",
+        encoding="utf-8",
+    )
+
+
+def test_case_digest_reprise_lists(tmp_path: Path):
+    mod = _load_mcp()
+    case = _toy_case(tmp_path)
+    _write_reprise(case, "a", "output/a.md")
+    _write_reprise(case, "b", "output/b.md")
+    out = mod.case_digest("reprise", files="", case_dir=str(case))
+    assert "CHOIX : question" in out
+    listed = mod.case_digest("reprise", files="liste", case_dir=str(case))
+    assert "Reprises en cours : 2" in listed
+
+
+def test_case_digest_reprise_check(tmp_path: Path):
+    mod = _load_mcp()
+    case = _toy_case(tmp_path)
+    _write_reprise(case, "ok", "output/ok.md")
+    out = mod.case_digest("reprise", files="verifier:ok", case_dir=str(case))
+    assert "COHÉRENT" in out or "ÉCART" in out
+
+
+def test_case_digest_reprise_rejects_dash(tmp_path: Path):
+    mod = _load_mcp()
+    case = _toy_case(tmp_path)
+    for files in ("-x", "verifier:-x"):
+        out = mod.case_digest("reprise", files=files, case_dir=str(case))
+        assert out.startswith("ECHEC (code 2).")
+
+
 def test_case_digest_single_resolve_case():
     tree = ast.parse((HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):

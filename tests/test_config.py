@@ -1393,7 +1393,8 @@ def test_case_digest_tool_is_declared():
     assert "case_digest" in tools
     node, desc = tools["case_digest"]
     assert desc == (
-        "Pistes (suggest) ou tableau de bord (tableau, écrit TABLEAU.md à la racine du projet)."
+        "Pistes (suggest), tableau de bord (tableau, écrit TABLEAU.md à la racine du projet) "
+        "ou reprises de brouillon (reprise : liste, choix, vérification)."
     )
     args = [a.arg for a in node.args.args]
     assert args[:3] == ["kind", "files", "case_dir"]

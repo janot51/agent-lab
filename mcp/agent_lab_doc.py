@@ -1543,16 +1543,41 @@ def doc_check_citations(file: str, case_dir: str = "") -> str:
 
 
 @server.tool(
-    description="Pistes (suggest) ou tableau de bord (tableau, écrit TABLEAU.md à la racine du projet).",
+    description=(
+        "Pistes (suggest), tableau de bord (tableau, écrit TABLEAU.md à la racine du projet) "
+        "ou reprises de brouillon (reprise : liste, choix, vérification)."
+    ),
 )
 def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
-    """Pistes de fin d'ingest ou tableau de bord projet."""
+    """Pistes de fin d'ingest, tableau de bord projet ou reprises de brouillon."""
     root = resolve_case(case_dir)
     k = (kind or "").strip().lower()
-    if k not in ("suggest", "tableau"):
+    if k not in ("suggest", "tableau", "reprise"):
         return (
-            "Argument invalide : kind doit valoir 'suggest' ou 'tableau'."
+            "Argument invalide : kind doit valoir 'suggest', 'tableau' ou 'reprise'."
         )
+    if k == "reprise":
+        f = (files or "").strip()
+        if f.lower() == "liste":
+            args = ["--root", ".", "--list"]
+        elif f.lower().startswith("verifier:"):
+            nom = f.split(":", 1)[1].strip()
+            if not nom or nom.startswith("-"):
+                return fail(
+                    2,
+                    f"nom refuse : {nom or '(vide)'}",
+                    "files = verifier:<nom> sans option",
+                )
+            args = ["--root", ".", "--check", nom]
+        else:
+            if f.startswith("-"):
+                return fail(2, f"chemin refuse : {f}", "files sans option en tete")
+            args = ["--root", ".", "--select", f]
+        code, stdout, stderr = run_script("reprise.py", args, root)
+        if code == 2:
+            return fail(2, stderr or stdout, "reprise depuis la racine de l'affaire")
+        text = (stdout or "").strip()
+        return text if text else "reprises indisponibles"
     if k == "suggest":
         parts = [p.strip() for p in (files or "").split(",") if p.strip()][:10]
         for part in parts:
