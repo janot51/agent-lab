@@ -1,6 +1,10 @@
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import {
+  compactionContext,
   countH2,
   DRAFT_BLOCK_MESSAGE,
   draftWriteBlocked,
@@ -72,5 +76,38 @@ describe("reprise par note", () => {
   it("message de blocage cite output/reprise/", () => {
     assert.ok(DRAFT_BLOCK_MESSAGE.includes("output/reprise/"))
     assert.ok(!DRAFT_BLOCK_MESSAGE.includes("cree output/REPRISE.md"))
+  })
+})
+
+describe("compactionContext", () => {
+  it("liste les reprises en cours uniquement", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-reprise-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.mkdirSync(path.join(dir, "sources"))
+    fs.writeFileSync(
+      path.join(rep, "a.md"),
+      "Statut : en cours\n- [x] s\n- [x] s\n- [ ] s\n- [ ] s\n- [ ] s\n",
+    )
+    fs.writeFileSync(path.join(rep, "b.md"), "Statut : terminé\n- [x] s\n")
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(out[0].includes("output/reprise/a.md"))
+    assert.ok(out[0].includes("2/5"))
+    assert.ok(out[0].includes("relis NOTES.md"))
+    assert.ok(!out[0].includes("b.md"))
+  })
+
+  it("renvoie vide sans dossier reprise", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-empty-"))
+    assert.deepEqual(compactionContext(dir), [])
+  })
+
+  it("ignore un fichier illisible", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-bad-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.mkdirSync(path.join(rep, "x.md"))
+    assert.deepEqual(compactionContext(dir), [])
   })
 })

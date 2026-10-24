@@ -11,6 +11,7 @@ import { execFile } from "node:child_process"
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import {
+  compactionContext,
   draftWriteBlocked,
   legacyRepriseNames,
   projectMarkdownAfterTool,
@@ -153,6 +154,13 @@ async function snapshot(root: string, label: string): Promise<void> {
 }
 
 export const LabVersions: Plugin = async ({ directory }) => ({
+  "experimental.session.compacting": async (_input, output) => {
+    try {
+      output.context.push(...compactionContext(directory))
+    } catch {
+      /* hook expérimental : ne jamais bloquer */
+    }
+  },
   "tool.execute.before": async (input, output) => {
     const tool = input.tool
     if (OFFICE_TOOL.test(tool)) {

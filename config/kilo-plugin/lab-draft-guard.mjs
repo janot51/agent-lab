@@ -1,5 +1,8 @@
 /** Logique pure brouillon long (partagée plugin + tests node). */
 
+import fs from "node:fs"
+import path from "node:path"
+
 export const DRAFT_BLOCK_MESSAGE =
   "Brouillon long : cree output/reprise/<nom>.md (une case par section), pose une seule section (## ), coche dans la reprise, puis arrete-toi."
 
@@ -96,4 +99,45 @@ export function projectMarkdownAfterTool(tool, args, before) {
     return cur
   }
   return null
+}
+
+/** Contexte ajouté au résumé de compaction Kilo (reprises en cours). */
+export function compactionContext(directory) {
+  try {
+    const root = String(directory ?? "")
+    const repDir = path.join(root, "output", "reprise")
+    if (!fs.existsSync(repDir)) return []
+    const active = []
+    for (const name of fs.readdirSync(repDir).filter((n) => n.endsWith(".md"))) {
+      const full = path.join(repDir, name)
+      let text
+      try {
+        text = fs.readFileSync(full, "utf8")
+      } catch {
+        continue
+      }
+      const statLine = text.split(/\r?\n/).find((l) => /^\s*Statut\s*:/i.test(l)) ?? ""
+      if (!/en cours/i.test(statLine)) continue
+      let k = 0
+      let n = 0
+      for (const line of text.split(/\r?\n/)) {
+        if (/^-\s*\[x\]/i.test(line)) {
+          k++
+          n++
+        } else if (/^-\s*\[\s\]/i.test(line)) {
+          n++
+        }
+      }
+      active.push({ rel: `output/reprise/${name}`, k, n })
+    }
+    if (!active.length) return []
+    const first = active[0]
+    return [
+      `Reprises en cours dans cette affaire : ${first.rel} (${first.k}/${first.n}). ` +
+        "Après ce résumé, relis NOTES.md puis la reprise de la note en cours " +
+        "(sinon demande laquelle à l'utilisateur) avant tout edit.",
+    ]
+  } catch {
+    return []
+  }
 }
