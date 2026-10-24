@@ -1731,6 +1731,46 @@ def inline_html(
     return "".join(out)
 
 
+def _sources_table_cell_html(text: str) -> str:
+    """Échappe puis insère <wbr> dans les mots longs (PDF Story)."""
+    escaped = _html.escape(text)
+    out: list[str] = []
+    i = 0
+    while i < len(escaped):
+        if escaped[i].isspace():
+            out.append(escaped[i])
+            i += 1
+            continue
+        tokens: list[str] = []
+        j = i
+        while j < len(escaped) and not escaped[j].isspace():
+            if escaped[j] == "&":
+                end = escaped.find(";", j)
+                if end == -1:
+                    tokens.append(escaped[j:])
+                    j = len(escaped)
+                else:
+                    tokens.append(escaped[j : end + 1])
+                    j = end + 1
+            else:
+                tokens.append(escaped[j])
+                j += 1
+        if len(tokens) > 30:
+            rebuilt: list[str] = []
+            since_wbr = 0
+            for tok in tokens:
+                if since_wbr >= 20:
+                    rebuilt.append("<wbr>")
+                    since_wbr = 0
+                rebuilt.append(tok)
+                since_wbr += 1
+            out.append("".join(rebuilt))
+        else:
+            out.extend(tokens)
+        i = j
+    return "".join(out)
+
+
 def _sources_html_table(cite_plan: dict | None) -> str:
     sources = (cite_plan or {}).get("sources") or []
     if not sources:
@@ -1746,10 +1786,10 @@ def _sources_html_table(cite_plan: dict | None) -> str:
         rows.append(
             "<tr>"
             f"<td>{_html.escape(str(row['num']))}</td>"
-            f"<td>{_html.escape(str(row['label']))}</td>"
+            f"<td>{_sources_table_cell_html(str(row['label']))}</td>"
             f"<td>{_html.escape(meta)}</td>"
             f"<td>{_html.escape(str(row.get('pages') or ''))}</td>"
-            f"<td>{_html.escape(str(row.get('path') or ''))}</td>"
+            f"<td>{_sources_table_cell_html(str(row.get('path') or ''))}</td>"
             "</tr>"
         )
     head = (

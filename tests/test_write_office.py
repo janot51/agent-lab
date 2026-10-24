@@ -968,9 +968,7 @@ def test_docx_no_links_keeps_old_label(tmp_path: Path):
     assert "[1 p.12]" not in text
 
 
-def test_pdf_citation_links_numero_style(tmp_path: Path):
-    import pymupdf
-
+def _numero_long_name_pdf_case(tmp_path: Path) -> tuple[Path, Path, str]:
     for name in ("sources", "extracts", "output", "analysis"):
         (tmp_path / name).mkdir()
     long_name = "W" * 90 + ".pdf"
@@ -992,6 +990,43 @@ def test_pdf_citation_links_numero_style(tmp_path: Path):
         encoding="utf-8",
     )
     out = tmp_path / "output" / "note.pdf"
+    return md, out, long_name
+
+
+def _numero_long_name_gotor_set(long_name: str) -> set[tuple[str, int]]:
+    return {
+        ("../sources/ECSS_A.pdf", 3),
+        ("../sources/ECSS_B.pdf", 4),
+        ("../sources/ECSS-E-ST-10C-Rev.1(15February2017).pdf", 6),
+        (f"../sources/{long_name}", 8),
+    }
+
+
+def test_pdf_sources_table_keeps_columns_with_long_document_name(tmp_path: Path):
+    import pymupdf
+
+    _md, out, long_name = _numero_long_name_pdf_case(tmp_path)
+    result = write("pdf", ["--in", str(_md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = pymupdf.open(str(out))
+    try:
+        text = "\n".join(page.get_text() for page in document)
+        links = [link for page in document for link in page.get_links()]
+    finally:
+        document.close()
+    flat = text.replace("\n", " ")
+    assert "Pages citées" in flat
+    assert "Chemin" in flat
+    assert "extracts/ECSS_A.pdf.md" in text
+    gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
+    found = {(link["file"].replace("\\", "/"), link["page"]) for link in gotor}
+    assert found == _numero_long_name_gotor_set(long_name)
+
+
+def test_pdf_citation_links_numero_style(tmp_path: Path):
+    import pymupdf
+
+    md, out, long_name = _numero_long_name_pdf_case(tmp_path)
     result = write("pdf", ["--in", str(md), "--out", str(out)], tmp_path)
     assert result.returncode == 0, result.stderr
     document = pymupdf.open(str(out))
@@ -1001,22 +1036,10 @@ def test_pdf_citation_links_numero_style(tmp_path: Path):
     finally:
         document.close()
     assert "[1 p.4]" in text and "[2 p.5]" in text
+    assert "extracts/ECSS_A.pdf.md" in text
     gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
     found = {(link["file"].replace("\\", "/"), link["page"]) for link in gotor}
-    assert found == {
-        ("../sources/ECSS_A.pdf", 3),
-        ("../sources/ECSS_B.pdf", 4),
-        ("../sources/ECSS-E-ST-10C-Rev.1(15February2017).pdf", 6),
-        (f"../sources/{long_name}", 8),
-    }
-    sys.path.insert(0, str(HOME / "scripts"))
-    from cite_render import render_plan  # noqa: WPS433
-
-    plan = render_plan(md, tmp_path, with_title=False)
-    sources_text = "\n".join(
-        str(row["path"]) + str(row["label"]) for row in plan["sources"]
-    )
-    assert "ECSS_A" in sources_text
+    assert found == _numero_long_name_gotor_set(long_name)
 
 
 def test_pdf_sources_table_adds_no_link(tmp_path: Path):
