@@ -117,7 +117,10 @@ export function normalizeLabelLine(line) {
     const rawLabel = m[1]
     const label = rawLabel.replace(/\*\*|__/g, "")
     let value = m[3]
-    if (rawLabel.split("**").length - 1) % 2 === 1 || (rawLabel.split("__").length - 1) % 2 === 1) {
+    const oddStar =
+      ((rawLabel.split("**").length - 1) % 2) === 1 ||
+      ((rawLabel.split("__").length - 1) % 2) === 1
+    if (oddStar) {
       value = value.replace(/^(\*\*|__)+/, "")
     }
     s = label + m[2] + value
@@ -175,9 +178,10 @@ function followingContent(lines, i) {
 
 function followingStatutValue(lines, i) {
   for (let j = i + 1; j < lines.length; j++) {
-    const t = lines[j].trim()
+    let t = lines[j].trim()
     if (!t) continue
     if (/^#{1,6}\s/.test(t)) return null
+    t = t.replace(/^[-*+]\s+/, "")
     const norm = normalizeLabelLine(t)
     const m = norm.match(/^Statut\s*:\s*(.+)$/i)
     if (m) return cleanFieldValue(m[1])

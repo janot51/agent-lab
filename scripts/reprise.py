@@ -116,6 +116,7 @@ def following_statut_value(lines: list[str], i: int) -> str | None:
             continue
         if HEADING_RE.match(s):
             return None
+        s = re.sub(r"^[-*+]\s+", "", s)
         norm = normalize_label_line(s)
         if m := STATUT_RE.match(norm):
             return clean_field_value(m.group(1))
