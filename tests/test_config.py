@@ -1334,7 +1334,7 @@ def test_reprendre_command(built: dict):
     assert cmd["agent"] == "eliza"
     tpl = cmd["template"]
     assert "case_digest" in tpl
-    assert "reprise" in tpl and "kind=" in tpl
+    assert 'kind="reprise"' in tpl
     assert "CHOIX : question" in tpl
     assert "CHOIX : unique" in tpl
     assert "NOTES.md" in tpl
@@ -1371,6 +1371,14 @@ def test_qa_prompts_refuse_reprise():
         text = (HOME / rel).read_text(encoding="utf-8")
         assert "output/reprise/" in text
         assert "pas un livrable" in text
+
+
+def test_docs_describe_reprise_per_note():
+    usage = (HOME / "docs/usage.md").read_text(encoding="utf-8")
+    assert "output/reprise/" in usage
+    assert "/reprendre liste" in usage
+    assert "kilo -s" in usage
+    assert "NOTES.md" in usage
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))

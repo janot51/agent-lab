@@ -182,8 +182,8 @@ le récit daté : plan, configuration du jour, ce qui a été mesuré.
 ### Compaction
 
 Quand la fenêtre de contexte est pleine, Kilo résume la séance et efface les
-vieux résultats d'outils. L'agent doit alors relire `NOTES.md` et le fichier de
-reprise avant de continuer. Avant une longue lecture, tu peux lancer `/compact`
+vieux résultats d'outils. L'agent doit alors relire `NOTES.md` et
+`output/reprise/<nom>.md` avant de continuer. Avant une longue lecture, tu peux lancer `/compact`
 pour anticiper. Fenêtres des modèles personnalisés et réglages :
 [install.md](install.md).
 
@@ -527,10 +527,9 @@ Un nombre présent mais marqué `WIKI`, `MAIL` ou `CONCLUSION` ne fait pas
 2. **Tu relis** (`/qa` si ce n’est pas déjà fait).
 3. « C’est bon, sors le Word / l’Excel / le PDF. »
 
-Plus de trois titres `## ` dans le livrable : l’agent crée `output/REPRISE.md`,
-pose **une** section par tour, coche le journal, puis s’arrête. Le tour suivant
-est `/reprendre` ou un nouveau message. Au plus trois `## ` : un seul tour, sans
-journal.
+Plus de trois titres `## ` : l’agent crée `output/reprise/<nom>.md` (une note,
+un fichier), pose **une** section par tour, coche la reprise, puis s’arrête. Au
+plus trois `## ` : un seul tour, sans fichier de reprise.
 
 Le Markdown reste la source. Le binaire se régénère. Le contrôle des citations
 ne se lance jamais tout seul. Lance `/qa` quand tu veux ce contrôle ; le binaire
@@ -543,10 +542,24 @@ cite `../extracts/projet/….md#page:N`.
 
 ### Reprendre un brouillon
 
-Pour un livrable long interrompu, `/reprendre` lit `output/REPRISE.md` et reprend
-à la première case non cochée : une section, coche et « Prochaine étape », puis
-arrêt. Le fichier est versionné comme les autres `output/*.md` : chaque case
-cochée est un instantané.
+Chaque livrable long a sa reprise sous `output/reprise/<nom>.md` (cases, prochaine
+étape, décisions de rédaction). `NOTES.md` garde les faits et décisions
+d’affaire ; la reprise ne les recopie pas, elle renvoie seulement.
+
+`/reprendre` en session neuve : sans argument, l’agent liste les reprises en cours
+(au plus cinq lignes) et **te demande** laquelle reprendre si plusieurs ; avec un
+nom partiel non ambigu, il reprend directement ; `/reprendre liste` affiche la
+liste puis s’arrête. Ordre de lecture : `NOTES.md`, la reprise, puis le livrable
+nommé. « Statut : terminé » n’est écrit qu’après `verifier:<nom>` = `COHÉRENT`.
+
+L’ancien `output/REPRISE.md` est encore listé comme format à migrer ; l’agent
+recopie au nouveau format et tu peux supprimer l’ancien fichier toi-même.
+
+Pour rouvrir exactement la même conversation : `kilo -s <id>`. `/reprendre` est
+fait pour une session neuve.
+
+Une reprise qui nomme un extrait dans « Sources à relire » apparaît dans les
+« Citations restantes » de `carte_unstage` : c’est normal.
 
 ### Clôturer
 

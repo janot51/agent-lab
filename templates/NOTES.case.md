@@ -2,7 +2,8 @@
 
 <!-- Chaque ligne factuelle porte une citation
      `[../extracts/<fichier>.pdf.md#page:N]` (même syntaxe que check_citations)
-     ou l'étiquette « à confirmer ». -->
+     ou l'étiquette « à confirmer ». La reprise d'une note renvoie ici, elle ne
+     recopie pas. -->
 
 ## Question
 <!-- La question technique à laquelle cette affaire doit répondre, en une ou
@@ -13,8 +14,9 @@
      pages, fichiers sans texte natif. Comptages réels, jamais estimés. -->
 
 ## Décisions
-<!-- Une ligne par décision, datée. Ce qui n'est pas ici sera perdu à la
-     prochaine compaction de contexte. -->
+<!-- Une ligne par décision, datée. Décisions d'affaire seulement ; les décisions
+     de rédaction d'une note vont dans `output/reprise/<nom>.md`. Ce qui n'est
+     pas ici sera perdu à la prochaine compaction de contexte. -->
 
 ## Contradictions
 | Grandeur | Source A | Valeur A | Source B | Valeur B | Retenu | Motif |

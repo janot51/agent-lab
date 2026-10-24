@@ -45,6 +45,7 @@ Le métier documentaire **répond en partie**. La journée **non**.
 | Pas d’essai Cline / OpenCode / Filer / Copilot Explorateur sur 90 jours. | Autre contrat. Un soir éventuellement, après le CLI Kilo. |
 | Pas d’éditeur maison, pas de robot sur `sources/`, pas de `vlm=auto` à l’arrivée, pas de skills métier photodiode / CQP. | Ça n’enlève pas la friction d’entrée. |
 | Lot 3 livré : citations sur demande, mesure de latence, reprise, pistes, tableau ; `.msg` / `.eml` reporté | Les mails isolés restent hors de `extract.py` ; le courrier entre par les PST. |
+| Lot 4 : une reprise par note (`output/reprise/<nom>.md`), choix demandé à l'utilisateur, statut terminé sans archivage, alerte au tableau | Plusieurs notes en parallèle ; NOTES.md reste la mémoire durable, la reprise l'état de travail. |
 
 ---
 
