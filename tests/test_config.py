@@ -1152,11 +1152,34 @@ def test_apply_overwrites_orphan_vision_command(tmp_path, monkeypatch):
 
 
 def test_model_vision_bare_id_is_prefixed_sidonie(monkeypatch):
+    """Depuis 23079f6 aucun agent n'utilise {{MODEL_VISION}} ; le mecanisme reste
+    et doit garder son prefixe."""
+    agents = {
+        "vision": {"model": "sidonie/{{MODEL_VISION}}"},
+        "ingest": {"model": "sidonie/{{MODEL_FLASH}}"},
+    }
+    subs = {
+        "{{MODEL_VISION}}": "qwen-vl",
+        "{{MODEL_FLASH}}": "flash-x",
+    }
+    rendered = detect_kilo.render_agents(agents, subs)
+    assert rendered["vision"]["model"] == "sidonie/qwen-vl"
+    assert rendered["ingest"]["model"] == "sidonie/flash-x"
+    subs_qual = {"{{MODEL_VISION}}": "albert/gemma-4-31b-it", "{{MODEL_FLASH}}": "flash-x"}
+    rendered_qual = detect_kilo.render_agents(agents, subs_qual)
+    assert rendered_qual["vision"]["model"] == "albert/gemma-4-31b-it"
+    assert not rendered_qual["vision"]["model"].startswith("sidonie/albert/")
     monkeypatch.setenv("MODEL_VISION", "qwen-vl")
-    config, todo = detect_kilo.build_config()
-    assert config["agent"]["vision"]["model"] == "sidonie/qwen-vl"
-    assert config["agent"]["ingest"]["model"].startswith("sidonie/")
+    _, todo = detect_kilo.build_config()
     assert "MODEL_VISION" not in todo
+
+
+def test_model_vision_does_not_override_frontmatter(monkeypatch):
+    """Garde-fou : MODEL_VISION ne remplace pas le frontmatter des agents (23079f6)."""
+    monkeypatch.setenv("MODEL_VISION", "qwen-vl")
+    config, _ = detect_kilo.build_config()
+    assert config["agent"]["vision"]["model"] == "albert/gemma-4-31b-it"
+    assert config["agent"]["ingest"]["model"] == "albert/deepseek-v4-flash"
 
 
 def test_missing_model_vision_is_a_todo(monkeypatch):
