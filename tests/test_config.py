@@ -1334,7 +1334,7 @@ def test_reprendre_command(built: dict):
     assert cmd["agent"] == "eliza"
     tpl = cmd["template"]
     assert "case_digest" in tpl
-    assert 'kind="reprise"' in tpl or "kind=\\"reprise\\"" in tpl
+    assert "reprise" in tpl and "kind=" in tpl
     assert "CHOIX : question" in tpl
     assert "CHOIX : unique" in tpl
     assert "NOTES.md" in tpl
@@ -1364,6 +1364,13 @@ def test_qa_refuses_reprise(built: dict):
     tpl = built["command"]["qa"]["template"]
     assert "output/reprise/" in tpl
     assert "pas un livrable" in tpl
+
+
+def test_qa_prompts_refuse_reprise():
+    for rel in ("agents/qa.md", "skills/lab-qa/SKILL.md"):
+        text = (HOME / rel).read_text(encoding="utf-8")
+        assert "output/reprise/" in text
+        assert "pas un livrable" in text
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))

@@ -57,6 +57,9 @@ l'instruis et tu la remontes.
 
 ## Contrôle d'un fichier
 
+Un chemin sous `output/reprise/` est un fichier de travail, pas un livrable : tu
+ne le contrôles pas, tu proposes le livrable qu'il nomme.
+
 Quand le texte est un chemin `output/*.md` ou `NOTES.md`, la première action
 est `doc_check_citations(file=ce chemin)`. Tu rapportes le verdict machine tel
 quel. `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` imposent

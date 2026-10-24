@@ -443,6 +443,18 @@ def check_source_images(root: Path, report: Report) -> None:
             )
 
 
+def check_reprise_legacy(root: Path, report: Report) -> None:
+    legacy = root / "output" / "REPRISE.md"
+    if legacy.is_file():
+        report.add(
+            "warning",
+            "REPRISE",
+            "output/REPRISE.md",
+            "ancien format : migrer vers output/reprise/<nom>.md",
+            fix="recopier au format output/reprise/<nom>.md puis supprimer l'ancien fichier",
+        )
+
+
 def check_output_links(root: Path, report: Report) -> None:
     for folder in ("output", "analysis"):
         base = root / folder
@@ -488,6 +500,7 @@ def lint(root: Path) -> Report:
     check_extracts(root, report)
     check_source_images(root, report)
     check_output_links(root, report)
+    check_reprise_legacy(root, report)
 
     n_code = 0
     for path in iter_files(root):

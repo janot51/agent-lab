@@ -241,6 +241,46 @@ def test_output_link_without_parent_is_lien_warning(tmp_path: Path):
     assert "NOTES.md" not in lien
 
 
+def test_reprise_legacy_warning(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "REPRISE.md").write_text("Livrable : output/x.md\n", encoding="utf-8")
+    code, report = lint(case)
+    assert code == 0
+    rep = [f for f in report["findings"] if f["code"] == "REPRISE"]
+    assert len(rep) == 1
+    assert "ancien format" in rep[0]["message"]
+
+
+def test_reprise_per_note_no_legacy_warning(tmp_path: Path):
+    case = make_case(tmp_path)
+    rep = case / "output" / "reprise"
+    rep.mkdir(parents=True)
+    (rep / "note.md").write_text(
+        "Livrable : output/note.md\nStatut : en cours\n#page:1\n",
+        encoding="utf-8",
+    )
+    code, report = lint(case)
+    assert code == 0
+    assert "REPRISE" not in codes(report, "warning")
+
+
+def test_check_output_links_ignores_conform_reprise(tmp_path: Path):
+    case = make_case(tmp_path)
+    rep = case / "output" / "reprise"
+    rep.mkdir(parents=True)
+    (rep / "note.md").write_text(
+        "Livrable : output/note.md\n"
+        "![x](../extracts/a.pdf.md)\n",
+        encoding="utf-8",
+    )
+    (case / "output" / "note.md").write_text("ok\n", encoding="utf-8")
+    code, report = lint(case)
+    assert code == 0
+    assert "LIEN" not in codes(report, "warning") or all(
+        "reprise" not in f["path"] for f in report["findings"] if f["code"] == "LIEN"
+    )
+
+
 def test_inventory_marks_stale_extract(tmp_path: Path):
     import importlib.util
 

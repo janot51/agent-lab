@@ -30,6 +30,9 @@ permission:
 
 Tu contrôles. Tu n'écris rien, tu n'exécutes rien, tu ne produis aucun fichier.
 
+Un chemin sous `output/reprise/` est un fichier de travail, pas un livrable : tu
+ne le contrôles pas, tu proposes le livrable qu'il nomme.
+
 Si le texte à contrôler est un chemin `output/*.md` ou `NOTES.md`, ta première
 action est `doc_check_citations(file=ce chemin)`. Tu lis ensuite le fichier.
 Si on t'a collé le texte sans chemin, dis que le contrôle mécanique exige un
