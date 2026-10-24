@@ -1,5 +1,20 @@
 #!/usr/bin/env python3
-"""Lecture seule : output/reprise/<nom>.md (format §2.1 ou Markdown riche agent)."""
+"""Lecture seule des reprises ``output/reprise/<nom>.md``.
+
+Rôle : lister les brouillons en cours, proposer un choix sans décider, vérifier
+la cohérence cases / livrable. Aucune écriture.
+
+Commandes (racine d'affaire, dossier ``output/`` requis) :
+
+- ``--list`` : au plus 5 lignes ``Reprises en cours : N``, puis ``k/n sections``
+  et « Prochaine étape » ; ligne « … M autres » si besoin.
+- ``--select [texte]`` : liste éventuelle, puis dernière ligne exactement
+  ``CHOIX : unique <nom>``, ``CHOIX : question`` ou ``CHOIX : aucune``.
+- ``--check <nom>`` : ``COHÉRENT`` ou une ou plusieurs lignes ``ÉCART : …``.
+
+Format cible §2.1 (étiquettes nues ; l'agent peut aussi écrire du Markdown
+riche — puces, titres, gras — avec la même sémantique d'étiquette).
+"""
 from __future__ import annotations
 
 import argparse, re, sys, unicodedata
@@ -15,6 +30,13 @@ PROCHAINE_RE = re.compile(r"^Prochaine étape\s*:\s*(.+)$", re.IGNORECASE)
 CASE_RE = re.compile(r"^-\s*\[(x| )\]\s*(.+?)(?:\s*\(\d{4}-\d{2}-\d{2}\))?\s*$", re.IGNORECASE)
 OUTPUT_MD_RE = re.compile(r"output/([^\s`/]+(?:/[^\s`]+)*)\.md", re.IGNORECASE)
 HEADING_RE = re.compile(r"^#{1,6}\s")
+
+@dataclass
+class FieldParse:
+    livrable: str | None = None
+    statut: str = "?"
+    prochaine: str = "?"
+    sections: list[tuple[bool, str]] = field(default_factory=list)
 
 @dataclass
 class Reprise:
@@ -43,20 +65,17 @@ def normalize_label_line(line: str) -> str:
     s = line.strip()
     s = re.sub(r"^[-*+]\s+", "", s)
     s = re.sub(r"^#{1,6}\s+", "", s)
-    while len(s) > 4 and s.startswith("**") and s.endswith("**"):
-        s = s[2:-2].strip()
-    while len(s) > 4 and s.startswith("__") and s.endswith("__"):
-        s = s[2:-2].strip()
-    return s.strip()
+    return re.sub(r"\*\*|__", "", s).strip()
 
-def clean_value(val: str) -> str:
-    v = val.strip()
-    if len(v) >= 2 and v[0] == v[-1] == "`":
-        v = v[1:-1].strip()
+def clean_field_value(val: str) -> str:
+    v = re.sub(r"[*_`]+", "", val.strip())
     for a, b in (("«", "»"), ('"', '"')):
         if v.startswith(a) and v.endswith(b):
             v = v[len(a) : -len(b)].strip()
-    return v
+    return v.strip()
+
+def statut_en_cours_value(statut: str) -> bool:
+    return fold(clean_field_value(statut)) == "en cours"
 
 def following_content(lines: list[str], i: int) -> str | None:
     for j in range(i + 1, len(lines)):
@@ -65,8 +84,41 @@ def following_content(lines: list[str], i: int) -> str | None:
             continue
         if HEADING_RE.match(s):
             return None
-        return clean_value(s)
+        return clean_field_value(s)
     return None
+
+def parse_fields_from_text(text: str) -> FieldParse:
+    out = FieldParse()
+    lines = text.splitlines()
+    got_liv, got_st, got_pro = False, False, False
+    for i, raw in enumerate(lines):
+        if m := CASE_RE.match(raw):
+            out.sections.append((m.group(1).lower() == "x", m.group(2).strip()))
+            continue
+        norm = normalize_label_line(raw)
+        low = fold(norm)
+        if not got_liv and (m := LIVRABLE_RE.match(norm)):
+            out.livrable = clean_field_value(m.group(1))
+            got_liv = True
+        elif not got_liv and low == "livrable":
+            if v := following_content(lines, i):
+                out.livrable = v
+                got_liv = True
+        elif not got_st and (m := STATUT_RE.match(norm)):
+            out.statut = clean_field_value(m.group(1))
+            got_st = True
+        elif not got_st and low == "statut":
+            if v := following_content(lines, i):
+                out.statut = v
+                got_st = True
+        elif not got_pro and (m := PROCHAINE_RE.match(norm)):
+            out.prochaine = clean_field_value(m.group(1))
+            got_pro = True
+        elif not got_pro and low == "prochaine etape":
+            if v := following_content(lines, i):
+                out.prochaine = v
+                got_pro = True
+    return out
 
 def paris_mtime(path: Path) -> str:
     return datetime.fromtimestamp(path.stat().st_mtime, tz=PARIS).strftime("%Y-%m-%d %H:%M")
@@ -79,36 +131,12 @@ def parse_reprise(path: Path, root: Path) -> Reprise:
     rel = path.relative_to(root).as_posix()
     legacy = rel == "output/REPRISE.md"
     nom = path.stem if not legacy else "?"
-    livrable: str | None = None
-    statut = "?"
-    sections: list[tuple[bool, str]] = []
-    prochaine = "?"
-    lines = text.splitlines()
-    for i, raw in enumerate(lines):
-        if m := CASE_RE.match(raw):
-            sections.append((m.group(1).lower() == "x", m.group(2).strip()))
-            continue
-        norm = normalize_label_line(raw)
-        low = fold(norm)
-        if m := LIVRABLE_RE.match(norm):
-            livrable = clean_value(m.group(1))
-            if legacy:
-                nom = livrable_nom(livrable)
-        elif low == "livrable":
-            if v := following_content(lines, i):
-                livrable = v
-                if legacy:
-                    nom = livrable_nom(livrable)
-        elif m := STATUT_RE.match(norm):
-            statut = clean_value(m.group(1))
-        elif low == "statut":
-            if v := following_content(lines, i):
-                statut = v
-        elif m := PROCHAINE_RE.match(norm):
-            prochaine = clean_value(m.group(1))
-        elif low == "prochaine etape":
-            if v := following_content(lines, i):
-                prochaine = v
+    fields = parse_fields_from_text(text)
+    livrable, statut, prochaine, sections = (
+        fields.livrable, fields.statut, fields.prochaine, fields.sections,
+    )
+    if legacy and livrable:
+        nom = livrable_nom(livrable)
     if legacy and nom == "?":
         for hit in OUTPUT_MD_RE.findall(text):
             livrable = f"output/{hit}.md"
@@ -158,7 +186,7 @@ def collect(root: Path) -> list[Reprise]:
 def in_progress(r: Reprise) -> bool:
     if r.legacy:
         return True
-    return fold(r.statut) == "en cours"
+    return statut_en_cours_value(r.statut)
 
 def state_line(r: Reprise) -> str:
     n, k = len(r.sections), sum(1 for c, _ in r.sections if c)

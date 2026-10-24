@@ -11,6 +11,7 @@ import {
   isDraftGuardTarget,
   legacyRepriseNames,
   repriseRelFor,
+  repriseStatutEnCours,
 } from "./lab-draft-guard.mjs"
 
 describe("countH2", () => {
@@ -114,6 +115,29 @@ describe("compactionContext", () => {
     fs.mkdirSync(rep, { recursive: true })
     fs.mkdirSync(path.join(rep, "x.md"))
     assert.deepEqual(compactionContext(dir), [])
+  })
+
+  it("règle unique : terminé puis en cours de relecture n'est pas en cours", () => {
+    const text =
+      "Statut : terminé\n\nTexte.\n\n- Statut : en cours de relecture\n"
+    assert.equal(repriseStatutEnCours(text), false)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-stat-a-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(path.join(rep, "x.md"), text)
+    assert.deepEqual(compactionContext(dir), [])
+  })
+
+  it("règle unique : **Statut :** en cours", () => {
+    assert.equal(repriseStatutEnCours("- **Statut :** en cours\n"), true)
+  })
+
+  it("règle unique : **Statut** : en cours", () => {
+    assert.equal(repriseStatutEnCours("**Statut** : en cours\n"), true)
+  })
+
+  it("règle unique : en cours (section 3) refuse", () => {
+    assert.equal(repriseStatutEnCours("Statut : en cours (section 3)\n"), false)
   })
 
   it("lit Statut en cours dans une reprise Markdown riche", () => {

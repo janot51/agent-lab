@@ -105,13 +105,34 @@ export function normalizeLabelLine(line) {
   let s = String(line ?? "").trim()
   s = s.replace(/^[-*+]\s+/, "")
   s = s.replace(/^#{1,6}\s+/, "")
-  while (s.length > 4 && s.startsWith("**") && s.endsWith("**")) {
-    s = s.slice(2, -2).trim()
-  }
-  while (s.length > 4 && s.startsWith("__") && s.endsWith("__")) {
-    s = s.slice(2, -2).trim()
-  }
+  s = s.replace(/\*\*/g, "").replace(/__/g, "")
+  return s.trim()
+}
+
+function foldStatut(s) {
   return s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+}
+
+function cleanFieldValue(val) {
+  let v = String(val ?? "").trim().replace(/[*_`]+/g, "")
+  return v.trim()
+}
+
+function statutEnCoursValue(statut) {
+  return foldStatut(cleanFieldValue(statut)) === "en cours"
+}
+
+function followingContent(lines, i) {
+  for (let j = i + 1; j < lines.length; j++) {
+    const t = lines[j].trim()
+    if (!t) continue
+    if (/^#{1,6}\s/.test(t)) return null
+    return cleanFieldValue(t)
+  }
+  return null
 }
 
 export function repriseStatutEnCours(text) {
@@ -119,15 +140,10 @@ export function repriseStatutEnCours(text) {
   for (let i = 0; i < lines.length; i++) {
     const norm = normalizeLabelLine(lines[i])
     const m = norm.match(/^Statut\s*:\s*(.+)$/i)
-    if (m && /en cours/i.test(m[1])) return true
+    if (m) return statutEnCoursValue(m[1])
     if (norm.toLowerCase() === "statut") {
-      for (let j = i + 1; j < lines.length; j++) {
-        const t = lines[j].trim()
-        if (!t) continue
-        if (/^#{1,6}\s/.test(t)) break
-        if (/en cours/i.test(t)) return true
-        break
-      }
+      const v = followingContent(lines, i)
+      return v !== null && statutEnCoursValue(v)
     }
   }
   return false
