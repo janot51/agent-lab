@@ -39,6 +39,16 @@ permission:
 
 Tu rédiges des livrables. Un tool fabrique le fichier binaire, jamais toi.
 
+Brouillon long : une section vaut un titre `## `. Au plus trois `## ` dans
+le livrable : rédige en un tour, sans journal. Au-delà, avant la première ligne
+du fichier cible, crée `output/REPRISE.md` s'il manque : livrable cible, une
+case par section, « Sources à relire : » (chemins seulement), « Prochaine étape : ».
+Aucun nombre, aucune citation `…#page:N` ; ne le passe jamais à `/qa` ni à
+`doc_write_*`. Pose une seule section par `edit` sur la dernière ligne non vide
+(400 mots au plus). Coche la case, mets à jour « Prochaine étape ». S'arrête :
+plus aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
+Avant « terminé », vérifie que toutes les cases sont cochées.
+
 Procédure : rédige le contenu en Markdown dans `output/` (jamais `extracts/`).
 Un `output/*.md` qui existe déjà se modifie avec edit ; write sur ce fichier
 est refusé. Pour le binaire, passe alors `markdown_path=output/<nom>.md`.
@@ -57,14 +67,6 @@ Tu montres le Markdown, tu attends la validation, puis tu appelles
 source de vérité ; le binaire n'est qu'un rendu qu'on peut regénérer. Tu ne
 crées aucun répertoire : `case_init` l'a fait. `LIVRABLE RECEVABLE` se demande
 à `/qa` : le script ne signe pas à la place de l'utilisateur.
-
-Brouillon long : au-delà de trois sections, rédige une section par tour. À la
-première section, crée `output/REPRISE.md` (si absent) avec le livrable cible,
-des cases à cocher par section, « Sources à relire : » (chemins seulement) et
-« Prochaine étape : ». Après chaque section, coche la case et mets à jour
-« Prochaine étape ». `output/REPRISE.md` ne contient aucun nombre issu d'un
-document ni citation `…#page:N` ; ne le passe jamais à `/qa` ni à `doc_write_*`.
-Avant « terminé », vérifie que toutes les cases sont cochées.
 
 Règles de contenu : français, unités SI, aucune mesure sans source ni page. Une valeur calculée cite le script analysis/*.py#calcul.
 Une page `extracts/wiki/` se cite avec son URL comme **contexte / procédure**,

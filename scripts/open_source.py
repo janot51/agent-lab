@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Ouvre une citation vers le PDF source à la page demandée (SumatraPDF, Acrobat ou lecteur par défaut)."""
+"""Ouvre une citation : PDF à la page (SumatraPDF, Acrobat ou lecteur par défaut),
+document Word, Excel ou PowerPoint avec l'application associée (sans page)."""
 from __future__ import annotations
 
 import argparse
@@ -50,6 +51,10 @@ ACROBAT_CANDIDATES = (
     / "Reader"
     / "AcroRd32.exe",
 )
+
+PDF_SUFFIXES = frozenset({".pdf"})
+OFFICE_SUFFIXES = frozenset({".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"})
+OPENABLE_SUFFIXES = PDF_SUFFIXES | OFFICE_SUFFIXES
 
 SUMATRA_NAME = "sumatrapdf.exe"
 
@@ -118,7 +123,66 @@ def under_case(case: Path, path: Path) -> bool:
         return False
 
 
-def resolve_pdf(case: Path, cite_path: str, page: int) -> tuple[Path | None, str]:
+def _extract_owner(md_path: Path) -> Path | None:
+    """Affaire qui contient ce fichier sous extracts/."""
+    parts = md_path.parts
+    for index in range(len(parts) - 1, 0, -1):
+        if parts[index].lower() == "extracts":
+            return Path(*parts[:index])
+    return None
+
+
+def _openable_stem(name: str, allowed: frozenset[str]) -> str | None:
+    """`note.docx.md` → `note.docx` si l'extension est ouvrable."""
+    if not name.lower().endswith(".md"):
+        return None
+    stem = name[:-3]
+    if Path(stem).suffix.lower() not in allowed:
+        return None
+    return stem
+
+
+def follow_extract_document(md_path: Path, allowed: frozenset[str]) -> Path | None:
+    """Un ancrage `extracts/projet/…/fichier.docx.md` désigne l'extrait, pas le Word.
+
+    Le document est celui que le meta de cet extrait nomme, sinon le miroir
+    `sources/` de l'affaire d'origine.
+    """
+    stem = _openable_stem(md_path.name, allowed)
+    owner = _extract_owner(md_path)
+    if stem is None or owner is None:
+        return None
+    candidates: list[Path] = []
+    meta = load_meta(md_path.with_name(stem + ".meta.json"))
+    source = meta.get("source")
+    if isinstance(source, str) and source.strip():
+        rel = source.replace("\\", "/").strip()
+        if ".." not in rel.split("/") and not rel.startswith(("/", "\\")) and not re.match(r"^[A-Za-z]:", rel):
+            if rel.lower().startswith("sources/"):
+                candidates.append(owner / rel)
+            else:
+                candidates.append(owner / "sources" / rel)
+                candidates.append(owner / rel)
+    try:
+        rel_to_owner = md_path.resolve().relative_to(owner.resolve()).as_posix()
+    except ValueError:
+        rel_to_owner = ""
+    if rel_to_owner.lower().startswith("extracts/") and rel_to_owner.lower().endswith(".md"):
+        mirrored = "sources/" + rel_to_owner[len("extracts/") : -len(".md")]
+        candidates.append(owner / mirrored)
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.is_file() and resolved.suffix.lower() in allowed and under_case(owner, resolved):
+            return resolved
+    return None
+
+
+def resolve_target(
+    case: Path, cite_path: str, page: int, allowed: frozenset[str]
+) -> tuple[Path | None, str]:
     rel = cite_path.replace("\\", "/")
     if ".." in rel.split("/"):
         return None, "chemin refusé (..)"
@@ -161,20 +225,35 @@ def resolve_pdf(case: Path, cite_path: str, page: int) -> tuple[Path | None, str
         if not candidate.is_file():
             messages.append(f"absent : {candidate}")
             continue
-        if candidate.suffix.lower() != ".pdf":
-            return None, "la cible n'est pas un PDF"
+        if candidate.suffix.lower() not in allowed:
+            followed = follow_extract_document(candidate, allowed)
+            if followed is None:
+                if _openable_stem(candidate.name, allowed):
+                    return None, "document source introuvable"
+                if allowed == PDF_SUFFIXES:
+                    return None, "la cible n'est pas un PDF"
+                return None, "la cible n'est pas un document ouvrable"
+            candidate = followed
         project = find_project(case)
-        allowed = under_case(case, candidate) or (
+        inside = under_case(case, candidate) or (
             extract_md
             and extract_md.replace("\\", "/").startswith("extracts/projet/")
             and project is not None
             and under_case(project, candidate)
         )
-        if not allowed:
+        if not inside:
             return None, "chemin hors affaire ou hors projet"
         return candidate.resolve(), ""
 
     return None, messages[-1] if messages else "source introuvable"
+
+
+def resolve_pdf(case: Path, cite_path: str, page: int) -> tuple[Path | None, str]:
+    return resolve_target(case, cite_path, page, PDF_SUFFIXES)
+
+
+def resolve_openable(case: Path, cite_path: str, page: int) -> tuple[Path | None, str]:
+    return resolve_target(case, cite_path, page, OPENABLE_SUFFIXES)
 
 
 def acrobat_exe() -> Path | None:
@@ -230,14 +309,32 @@ def open_pdf(pdf: Path, page: int, popen=None) -> tuple[list[str] | None, str]:
     return None, "lecteur par défaut indisponible (Sumatra/Acrobat absents, pas de startfile)"
 
 
+def open_office(path: Path, popen=None) -> tuple[list[str] | None, str]:
+    """Ouvre un document bureautique. La page de la citation n'est pas positionnée."""
+    args = ["startfile", str(path)]
+    if popen is not None:
+        popen(args)
+        return args, "document ouvert (page non positionnée)"
+    startfile = getattr(os, "startfile", None)
+    if startfile is None:
+        return None, "ouverture du document indisponible"
+    startfile(str(path))
+    return args, "document ouvert (page non positionnée)"
+
+
 def open_citation(case: Path, cite: str, popen=None) -> tuple[int, str]:
     path, page = parse_cite(cite)
     if path is None or page is None:
         return 2, "citation non reconnue"
-    pdf, error = resolve_pdf(case, path, page)
-    if pdf is None:
+    target, error = resolve_openable(case, path, page)
+    if target is None:
         return 3, error
-    cmd, note = open_pdf(pdf, page, popen=popen)
+    if target.suffix.lower() == ".pdf":
+        cmd, note = open_pdf(target, page, popen=popen)
+    else:
+        cmd, note = open_office(target, popen=popen)
+        if cmd is None:
+            return 3, note
     rendered = " ".join(cmd) if cmd else note
     return 0, f"{rendered}\n{note}"
 

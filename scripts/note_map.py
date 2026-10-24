@@ -54,6 +54,16 @@ HR_RE = re.compile(r"^\s*---+\s*$")
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 PDF_EXTRACT_SUFFIX = ".pdf.md"
+_CLICKABLE_EXTRACT = (
+    ".pdf.md",
+    ".docx.md",
+    ".doc.md",
+    ".xlsx.md",
+    ".xls.md",
+    ".pptx.md",
+    ".ppt.md",
+)
+_CLICKABLE_SOURCE = (".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt")
 SHORT_DATE_TAIL = re.compile(r"\d{1,2}[A-Z][a-z]+\d{4}$", re.IGNORECASE)
 
 
@@ -144,7 +154,7 @@ def cite_type(path: str) -> str:
 
 
 def is_clickable_pdf_cite(raw: str, cite_kind: str) -> bool:
-    if cite_kind not in ("pdf",):
+    if cite_kind in ("calcul", "mail"):
         return False
     inner = raw.strip()
     if not inner.startswith("[") or not inner.endswith("]"):
@@ -152,9 +162,9 @@ def is_clickable_pdf_cite(raw: str, cite_kind: str) -> bool:
     body = inner[1:-1]
     p = body.split("#", 1)[0].replace("\\", "/").lower()
     if "/sources/" in p or p.startswith("sources/"):
-        return p.endswith(".pdf") or ".pdf" in p
+        return p.endswith(_CLICKABLE_SOURCE)
     if "/extracts/" in p or p.startswith("../extracts/") or p.startswith("extracts/"):
-        return p.endswith(".pdf.md")
+        return p.endswith(_CLICKABLE_EXTRACT)
     return False
 
 

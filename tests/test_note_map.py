@@ -118,6 +118,19 @@ def test_mermaid_fence_ignored(tmp_path: Path):
     assert "mindmap" not in labels or "root" not in labels.split("mindmap")[0]
 
 
+def test_docx_cite_with_spaces_is_clickable():
+    raw = (
+        "[../extracts/projet/3.Activités/2026/130. SRR DRE/extracts/"
+        "0506-DRE_SRR_organisation_note_v1.1 (1).docx.md#page:1]"
+    )
+    cites = nm.extract_citations(raw)
+    assert len(cites) == 1
+    assert cites[0]["clickable"] is True
+    assert cites[0]["page"] == 1
+    plain = nm.extract_citations("[../extracts/note.txt.md#page:1]")
+    assert plain[0]["clickable"] is False
+
+
 def test_calcul_not_clickable(tmp_path: Path):
     cites = nm.extract_citations("valeur [../analysis/foo.py#calcul] fin")
     assert len(cites) == 1

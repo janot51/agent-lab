@@ -124,11 +124,14 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
 
 def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
-    custom = {"plan", "chef", "ingest", "deliver", "qa", "vision", "lint"}
-    assert set(agents) == custom | set(detect_kilo.NATIVE_KILO_AGENTS)
+    custom = {"plan", "eliza", "chef", "ingest", "deliver", "qa", "vision", "lint"}
+    assert set(agents) == custom | set(detect_kilo.DISABLED_KILO_AGENTS)
+    for name in detect_kilo.SYSTEM_KILO_AGENTS:
+        assert name not in agents, name
     assert agents["plan"] == {"disable": True}
+    assert agents["eliza"]["options"]["displayName"] == "Eliza"
     assert agents["chef"]["options"]["displayName"] == "Chef"
-    assert built["default_agent"] == "chef"
+    assert built["default_agent"] == "eliza"
     for name, agent in agents.items():
         if name == "plan" or agent.get("disable"):
             continue
@@ -240,7 +243,7 @@ def test_qa_never_allows_edit():
 
 def test_non_vision_agents_cannot_read_pixels(built: dict):
     """La derniere regle qui matche gagne : le refus d'image est apres `*`."""
-    for name in ("chef", "ingest", "deliver", "qa"):
+    for name in ("eliza", "chef", "ingest", "deliver", "qa"):
         read = built["agent"][name]["permission"]["read"]
         keys = list(read)
         assert keys.index("*") < keys.index("**/*.png")
@@ -293,8 +296,9 @@ def test_qa_is_strictly_read_only(built: dict):
     assert permission["task"] == "deny"
 
 
-def test_plan_cannot_run_commands_but_can_delegate(built: dict):
-    permission = built["agent"]["chef"]["permission"]
+@pytest.mark.parametrize("primary", ("eliza", "chef"))
+def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
+    permission = built["agent"][primary]["permission"]
     assert permission["bash"] == {"*": "deny"}
     task = permission["task"]
     assert task["ingest"] == "allow"
@@ -333,7 +337,7 @@ def test_plan_cannot_run_commands_but_can_delegate(built: dict):
     assert task_keys.index("*") < task_keys.index("ingest")
     assert task_keys[-1] != "*"
     assert permission["background_process"] == {"*": "deny"}
-    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
+    text = (HOME / "agents" / f"{primary}.md").read_text(encoding="utf-8")
     assert "doc_describe_image" in text
     assert "general" in text
     assert "résumé du chat" in text
@@ -386,9 +390,9 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     assert commands["lint"]["agent"] == "lint"
     assert "case_lint" in commands["lint"]["template"]
     if detect_kilo.lab_single_agent_enabled():
-        assert commands["ingest"]["agent"] == "chef"
-        assert commands["deliver"]["agent"] == "chef"
-        assert commands["qa"]["agent"] == "chef"
+        assert commands["ingest"]["agent"] == "eliza"
+        assert commands["deliver"]["agent"] == "eliza"
+        assert commands["qa"]["agent"] == "eliza"
     else:
         assert commands["ingest"]["agent"] == "ingest"
         assert commands["deliver"]["agent"] == "deliver"
@@ -401,13 +405,15 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     assert "$ARGUMENTS" in commands["vision"]["template"]
     assert "Liaisons" in commands["vision"]["template"]
     assert "où regarder" in commands["vision"]["template"]
-    assert commands["stage-image"]["agent"] == "chef"
+    assert commands["intake"]["agent"] == "eliza"
+    assert commands["stage-image"]["agent"] == "eliza"
     assert "SANS kind" in commands["stage-image"]["template"]
-    assert commands["render-pages"]["agent"] == "chef"
-    assert commands["wiki"]["agent"] == "chef"
-    assert commands["mail"]["agent"] == "chef"
+    assert commands["render-pages"]["agent"] == "eliza"
+    assert commands["wiki"]["agent"] == "eliza"
+    assert commands["mail"]["agent"] == "eliza"
     assert "Europe/Paris" in commands["mail"]["template"]
-    assert commands["carte"]["agent"] == "chef"
+    assert commands["carte"]["agent"] == "eliza"
+    assert commands["cherche"]["agent"] == "eliza"
     assert "carte_search" in commands["carte"]["template"]
     assert "carte_stage" in commands["carte"]["template"]
     assert "MAIL" in commands["qa"]["template"]
@@ -512,11 +518,38 @@ def test_plan_searches_carte_via_mcp():
     assert "carte_stage seulement apres un oui" in bash
 
 
-def test_chef_prompt_does_not_repeat_skill_procedures():
+@pytest.mark.parametrize("primary", ("eliza", "chef"))
+def test_chef_prompt_does_not_repeat_skill_procedures(primary: str):
     """La carte nomme le tool. Le mode d'emploi reste dans le skill."""
-    text = (HOME / "agents" / "chef.md").read_text(encoding="utf-8")
+    text = (HOME / "agents" / f"{primary}.md").read_text(encoding="utf-8")
     for phrase in ("scope=recent", "pages=all", "[titre](url)"):
         assert phrase not in text, phrase
+
+
+def _agent_markdown_body(name: str) -> str:
+    text = (HOME / "agents" / f"{name}.md").read_text(encoding="utf-8")
+    return text.split("---", 2)[2].strip()
+
+
+def test_eliza_operational_body_matches_chef():
+    """Eliza ajoute un persona ; la carte opérationnelle reste celle de chef."""
+    chef = _agent_markdown_body("chef")
+    eliza = _agent_markdown_body("eliza")
+    assert eliza.startswith("Tu t'appelles Eliza")
+    assert chef in eliza
+    assert eliza.index(chef) > 0
+
+
+def test_eliza_and_chef_share_permissions_and_model(built: dict):
+    chef = built["agent"]["chef"]
+    eliza = built["agent"]["eliza"]
+    assert chef["permission"] == eliza["permission"]
+    assert chef["model"] == eliza["model"]
+    assert chef["mode"] == eliza["mode"]
+    assert chef["options"]["displayName"] == "Chef"
+    assert eliza["options"]["displayName"] == "Eliza"
+    assert not chef.get("hidden")
+    assert not eliza.get("hidden")
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))
@@ -540,8 +573,38 @@ def test_user_commands_modes_and_no_subtask(lab_single: str, monkeypatch):
 
 
 def test_native_kilo_agents_are_disabled(built: dict):
-    for name in detect_kilo.NATIVE_KILO_AGENTS:
+    for name in detect_kilo.DISABLED_KILO_AGENTS:
         assert built["agent"][name] == {"disable": True}
+    for name in detect_kilo.SYSTEM_KILO_AGENTS:
+        assert name not in built["agent"]
+
+
+def test_repair_restores_compaction_after_disable_stub():
+    merged = {
+        "small_model": "albert/deepseek-v4-flash",
+        "model": "albert/autre",
+        "agent": {
+            "compaction": {"disable": True},
+            "title": {"disable": True},
+            "summary": {"disable": True},
+            "eliza": {"mode": "primary"},
+        },
+    }
+    notes = detect_kilo.repair_system_agents(merged)
+    assert merged["agent"]["compaction"] == {"model": "albert/deepseek-v4-flash"}
+    assert "title" not in merged["agent"]
+    assert "summary" not in merged["agent"]
+    assert merged["agent"]["eliza"] == {"mode": "primary"}
+    assert any("compaction" in note for note in notes)
+
+
+def test_repair_keeps_an_existing_compaction_model():
+    merged = {
+        "small_model": "albert/deepseek-v4-flash",
+        "agent": {"compaction": {"model": "albert/gemma-4-31b-it", "disable": True}},
+    }
+    detect_kilo.repair_system_agents(merged)
+    assert merged["agent"]["compaction"] == {"model": "albert/gemma-4-31b-it"}
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))
@@ -637,8 +700,8 @@ def test_merge_overwrites_permissive_task_and_bash(built: dict):
 
 
 def test_merge_moves_the_seat_off_code_and_reserved_plan(built: dict):
-    """Kilo ouvre sur code et reecrit la cle plan. Le siege devient chef.
-    Une autre valeur de default_agent reste."""
+    """Kilo ouvre sur code et reecrit la cle plan. L'ancien siege chef
+    cede a eliza. Une autre valeur de default_agent reste."""
     existing = {
         "default_agent": "code",
         "agent": {
@@ -653,8 +716,9 @@ def test_merge_moves_the_seat_off_code_and_reserved_plan(built: dict):
         existing,
         {"default_agent": built["default_agent"], "agent": built["agent"]},
     )
-    assert merged["default_agent"] == "chef"
+    assert merged["default_agent"] == "eliza"
     assert merged["agent"]["plan"] == {"disable": True}
+    assert merged["agent"]["eliza"]["options"]["displayName"] == "Eliza"
     assert merged["agent"]["chef"]["options"]["displayName"] == "Chef"
     kept = detect_kilo.deep_merge(
         {"default_agent": "ask"},
@@ -665,7 +729,12 @@ def test_merge_moves_the_seat_off_code_and_reserved_plan(built: dict):
         {"default_agent": "plan"},
         {"default_agent": built["default_agent"]},
     )
-    assert renamed["default_agent"] == "chef"
+    assert renamed["default_agent"] == "eliza"
+    from_chef = detect_kilo.deep_merge(
+        {"default_agent": "chef"},
+        {"default_agent": built["default_agent"]},
+    )
+    assert from_chef["default_agent"] == "eliza"
 
 
 def test_apply_replaces_stale_plan_agent(tmp_path, built):
@@ -679,17 +748,19 @@ def test_apply_replaces_stale_plan_agent(tmp_path, built):
     )
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
     written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
-    assert written["default_agent"] == "chef"
+    assert written["default_agent"] == "eliza"
     assert written["agent"]["plan"] == {"disable": True}
+    assert written["agent"]["eliza"]["options"]["displayName"] == "Eliza"
     assert written["agent"]["chef"]["options"]["displayName"] == "Chef"
 
 
 def test_apply_installs_versioning_plugin(tmp_path, built):
     """--apply pose le plugin de versionnage dans <racine Kilo>/plugin/."""
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
-    source = detect_kilo.PLUGINS_DIR / "lab-versions.ts"
-    dest = tmp_path / "plugin" / "lab-versions.ts"
-    assert dest.read_bytes() == source.read_bytes()
+    for name in ("lab-versions.ts", "lab-draft-guard.mjs"):
+        source = detect_kilo.PLUGINS_DIR / name
+        dest = tmp_path / "plugin" / name
+        assert dest.read_bytes() == source.read_bytes()
     assert detect_kilo.install_plugins(tmp_path) == []
 
 
@@ -803,7 +874,9 @@ def test_apply_overwrites_orphan_vision_command(tmp_path, monkeypatch):
     assert written["agent"]["vision"]["model"] == "albert/gemma-4-31b-it"
     assert written["provider"]["albert"]["models"]["gemma-4-31b-it"]["name"] == "Gemma"
     assert written["agent"]["plan"] == {"disable": True}
+    assert written["agent"]["eliza"]["permission"]["task"]["vision"] == "deny"
     assert written["agent"]["chef"]["permission"]["task"]["vision"] == "deny"
+    assert written["agent"]["eliza"]["options"]["displayName"] == "Eliza"
     assert written["agent"]["chef"]["options"]["displayName"] == "Chef"
     assert "autre-serveur" in written["mcp"]
 
@@ -885,36 +958,67 @@ def test_vision_agent_describes_without_writing(built: dict):
 
 
 def test_reprise_file_is_writable_by_chef_and_deliver(built: dict):
+    eliza_edit = built["agent"]["eliza"]["permission"]["edit"]
     chef_edit = built["agent"]["chef"]["permission"]["edit"]
     deliver_edit = _agent_edit_permission("deliver")
     ingest_edit = _agent_edit_permission("ingest")
     qa_edit = _agent_edit_permission("qa")
     paths = ("output/REPRISE.md", "Users/x/affaire/output/REPRISE.md")
     for path in paths:
-        assert last_edit(path, chef_edit) == "allow"
-        assert last_edit(path.replace("/", "\\"), chef_edit) == "allow"
+        for edit in (eliza_edit, chef_edit):
+            assert last_edit(path, edit) == "allow"
+            assert last_edit(path.replace("/", "\\"), edit) == "allow"
         assert last_edit(path, deliver_edit) == "allow"
         assert last_edit(path.replace("/", "\\"), deliver_edit) == "allow"
         assert last_edit(path, ingest_edit) == "deny"
         assert last_edit(path, qa_edit) == "deny"
 
 
+REPRISE_RULE_MARKERS = (
+    "une section vaut un titre `## `",
+    "Au plus trois `## `",
+    "output/REPRISE.md",
+    "`/reprendre` ou un nouveau message",
+)
+
+
 def test_prompts_carry_the_reprise_rules():
     for rel in (
+        "agents/eliza.md",
         "agents/chef.md",
         "agents/deliver.md",
         "skills/doc-write/SKILL.md",
     ):
         text = (HOME / rel).read_text(encoding="utf-8")
-        assert "output/REPRISE.md" in text, rel
-    assert "une section par tour" in (HOME / "skills/doc-write/SKILL.md").read_text(
-        encoding="utf-8"
-    )
+        for marker in REPRISE_RULE_MARKERS:
+            assert marker in text, f"{rel} manque {marker}"
+    deliver = (HOME / "agents/deliver.md").read_text(encoding="utf-8")
+    assert "Reprise : voir" not in deliver
+    skill_front = (HOME / "skills/doc-write/SKILL.md").read_text(encoding="utf-8")
+    assert "brouillon long" in skill_front
+    assert "REPRISE.md" in skill_front.split("---", 2)[1]
+
+
+def test_deliver_and_reprendre_command_templates(built: dict):
+    deliver_tpl = built["command"]["deliver"]["template"]
+    assert "output/REPRISE.md" in deliver_tpl
+    assert "ARRETE-TOI" in deliver_tpl
+    reprendre_tpl = built["command"]["reprendre"]["template"]
+    assert "ARRETE-TOI" in reprendre_tpl
+    assert "Prochaine etape" in reprendre_tpl or "Prochaine étape" in reprendre_tpl
+
+
+def test_deliver_template_single_agent_includes_reprise(monkeypatch):
+    monkeypatch.setenv("LAB_SINGLE_AGENT", "1")
+    cfg, _ = detect_kilo.build_config()
+    tpl = cfg["command"]["deliver"]["template"]
+    assert "output/REPRISE.md" in tpl
+    assert "ARRETE-TOI" in tpl
 
 
 def test_reprendre_command(built: dict):
     cmd = built["command"]["reprendre"]
-    assert cmd["agent"] == "chef"
+    assert cmd["agent"] == "eliza"
     tpl = cmd["template"]
     assert "output/REPRISE.md" in tpl
     assert "$ARGUMENTS" in tpl
@@ -931,6 +1035,9 @@ def test_ingest_template_ends_with_the_digest(lab_single: str, monkeypatch):
     assert "case_digest" in tpl
     assert "kind=" in tpl and "suggest" in tpl
     assert "$ARGUMENTS" in tpl
+    assert "sans la commenter" not in tpl
+    assert "explique en francais clair" in tpl
+    assert "Zero piste n'est pas un echec" in tpl
     if lab_single == "1":
         assert tpl.startswith("Delegue via task a l'agent ingest")
         assert tpl.index("case_digest") > tpl.index("Ensuite :")
@@ -959,7 +1066,7 @@ def test_usage_documents_fts_req77_trailing_dot():
 
 def test_tableau_command(built: dict):
     cmd = built["command"]["tableau"]
-    assert cmd["agent"] == "chef"
+    assert cmd["agent"] == "eliza"
     tpl = cmd["template"]
     assert "case_digest" in tpl and "tableau" in tpl
     assert cmd.get("subtask") is not True

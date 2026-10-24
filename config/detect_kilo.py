@@ -69,6 +69,15 @@ DOCUMENTED_NATIVE_AGENTS = (
     "general",
 )
 
+# Agents systeme caches. Le schema les liste a cote des modes, mais les
+# desactiver coupe des fonctions de session : compaction (SessionCompaction
+# lit .model et leve TypeError si l'agent est absent), titre, resume.
+SYSTEM_KILO_AGENTS = (
+    "compaction",
+    "summary",
+    "title",
+)
+
 
 def _native_kilo_agents_from_schema() -> frozenset[str]:
     raw = json.loads(SCHEMA.read_text(encoding="utf-8"))
@@ -78,6 +87,9 @@ def _native_kilo_agents_from_schema() -> frozenset[str]:
 
 NATIVE_KILO_AGENTS = tuple(
     sorted(_native_kilo_agents_from_schema() | set(DOCUMENTED_NATIVE_AGENTS))
+)
+DISABLED_KILO_AGENTS = tuple(
+    sorted(set(NATIVE_KILO_AGENTS) - set(SYSTEM_KILO_AGENTS))
 )
 
 DELEGATED_COMMANDS = ("ingest", "deliver", "qa")
@@ -99,7 +111,7 @@ def lab_single_agent_enabled() -> bool:
 
 def apply_lab_agent_policy(config: dict[str, Any]) -> None:
     agents = config.setdefault("agent", {})
-    for name in NATIVE_KILO_AGENTS:
+    for name in DISABLED_KILO_AGENTS:
         agents[name] = {"disable": True}
 
     commands = config.setdefault("command", {})
@@ -115,7 +127,7 @@ def apply_lab_agent_policy(config: dict[str, Any]) -> None:
             original = base_commands.get(name, {})
             commands[name] = {
                 "description": original.get("description", name),
-                "agent": "chef",
+                "agent": "eliza",
                 "template": CHEF_TASK_PREFIX.format(agent=name)
                 + str(original.get("template") or "$ARGUMENTS"),
             }
@@ -529,9 +541,9 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     ours = {"agent", "mcp", "skills", "command", "provider", "permission"}
     result = dict(base)
     for key, value in patch.items():
-        # `code` est le defaut Kilo, `plan` la cle qu'il reecrit. Les deux
-        # cedaient le siege d'affaire. Une autre valeur personnelle reste.
-        if key == "default_agent" and result.get(key) in {"code", "plan"}:
+        # `code` est le defaut Kilo, `plan` la cle qu'il reecrit. L'ancien
+        # siege `chef` cede a `eliza`. Une autre valeur personnelle reste.
+        if key == "default_agent" and result.get(key) in {"code", "plan", "chef"}:
             result[key] = value
             continue
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):
@@ -571,6 +583,46 @@ def retire_legacy_mcp_server(container: dict[str, Any], servers_key: str) -> boo
     if not isinstance(servers, dict):
         return False
     return servers.pop(MCP_SERVER_LEGACY, None) is not None
+
+
+def repair_system_agents(merged: dict[str, Any]) -> list[str]:
+    """Retire un stub {disable: true} pose sur compaction, title ou summary.
+
+    Un --apply anterieur les traitait comme des modes. Kilo ne trouve plus
+    l'agent compaction : SessionCompaction.process lit .model sur undefined.
+    Un modele deja choisi est conserve. Sinon la compaction reprend
+    small_model, puis model. title et summary reviennent au defaut Kilo.
+    """
+    notes: list[str] = []
+    agents = merged.get("agent")
+    if not isinstance(agents, dict):
+        return notes
+    for name in ("summary", "title"):
+        spec = agents.get(name)
+        if not isinstance(spec, dict):
+            continue
+        if set(spec) == {"disable"} and spec.get("disable") is True:
+            agents.pop(name)
+            notes.append(f"agent/{name} : stub disable retire, defaut Kilo")
+            continue
+        if spec.pop("disable", None):
+            notes.append(f"agent/{name} : disable retire")
+    spec = agents.get("compaction")
+    if isinstance(spec, dict) and spec.get("model") and not spec.get("disable"):
+        return notes
+    if isinstance(spec, dict) and spec.get("model"):
+        spec.pop("disable", None)
+        notes.append("agent/compaction : disable retire, modele conserve")
+        return notes
+    model = merged.get("small_model") or merged.get("model")
+    if not isinstance(model, str) or not model.strip():
+        if isinstance(spec, dict):
+            agents.pop("compaction", None)
+            notes.append("agent/compaction : stub disable retire")
+        return notes
+    agents["compaction"] = {"model": model}
+    notes.append(f"agent/compaction : modele retabli ({model})")
+    return notes
 
 
 def repair_user_commands(merged: dict[str, Any], patch: dict[str, Any]) -> list[str]:
@@ -619,6 +671,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         return 1
 
     merged = deep_merge(existing or {}, config)
+    system_notes = repair_system_agents(merged)
     repaired = repair_user_commands(merged, config)
     if retire_legacy_mcp_server(merged, "mcp"):
         print(f"serveur MCP retire : {MCP_SERVER_LEGACY} (remplace par {MCP_SERVER})")
@@ -642,6 +695,10 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     kept = sorted(set(existing or {}) - set(config))
     if kept:
         print(f"tes reglages conserves : {', '.join(kept)}")
+    if system_notes:
+        print("agents systeme retablis :")
+        for note in system_notes:
+            print(f"  - {note}")
     if repaired:
         print("commandes perso incompletes, stub ajoute :")
         for note in repaired:
@@ -657,12 +714,18 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
 
 
 def install_plugins(root: Path) -> list[Path]:
-    """Copie config/kilo-plugin/*.ts dans <root>/plugin/ si le contenu a change."""
+    """Copie config/kilo-plugin/*.{ts,mjs} dans <root>/plugin/ si le contenu a change."""
     if not PLUGINS_DIR.is_dir():
         return []
     dest_dir = root / "plugin"
     written = []
-    for source in sorted(PLUGINS_DIR.glob("*.ts")):
+    sources = sorted(
+        p
+        for p in PLUGINS_DIR.iterdir()
+        if p.suffix == ".ts"
+        or (p.suffix == ".mjs" and not p.name.endswith(".test.mjs"))
+    )
+    for source in sources:
         dest = dest_dir / source.name
         data = source.read_bytes()
         if dest.is_file() and dest.read_bytes() == data:

@@ -1059,9 +1059,9 @@ def _load_citation_helpers():
     if str(scripts) not in sys.path:
         sys.path.insert(0, str(scripts))
     from check_citations import _CITE_MATCHERS  # noqa: WPS433
-    from open_source import resolve_pdf  # noqa: WPS433
+    from open_source import resolve_openable, resolve_pdf  # noqa: WPS433
 
-    return _CITE_MATCHERS, resolve_pdf
+    return _CITE_MATCHERS, resolve_pdf, resolve_openable
 
 
 def _relative_link(from_file: Path, target: Path) -> str:
@@ -1094,7 +1094,7 @@ def _add_styled_runs(
     out_path: Path | None = None,
 ) -> None:
     if links and case is not None and out_path is not None:
-        cite_matchers, resolve_pdf = _load_citation_helpers()
+        cite_matchers, _resolve_pdf, resolve_openable = _load_citation_helpers()
         cursor = 0
         matches = sorted(
             [match for pattern in cite_matchers for match in pattern.finditer(text)],
@@ -1121,9 +1121,9 @@ def _add_styled_runs(
                 if cite_path.startswith("../"):
                     cite_path = cite_path[3:]
                 page = int(match.group("page"))
-                pdf, err = resolve_pdf(case, cite_path, page)
-                if pdf is not None and pdf.suffix.lower() == ".pdf":
-                    href = _relative_link(out_path, pdf)
+                target, err = resolve_openable(case, cite_path, page)
+                if target is not None:
+                    href = _relative_link(out_path, target)
                     _paragraph_hyperlink(paragraph, href, label)
                 else:
                     paragraph.add_run(label)
@@ -1495,7 +1495,7 @@ def _citation_spans(text: str) -> list[tuple[int, int, re.Match[str], str]]:
     des qu'une deuxieme citation en contient un dans le meme paragraphe.
     Les crochets colles a la citation font partie de la zone cliquable.
     """
-    cite_matchers, _resolve = _load_citation_helpers()
+    cite_matchers, _resolve_pdf, _resolve_openable = _load_citation_helpers()
     matches = sorted(
         [match for pattern in cite_matchers for match in pattern.finditer(text)],
         key=lambda match: match.start(),
@@ -1700,7 +1700,7 @@ def write_pdf(
     targets: list[tuple[str, int]] = []
 
     def cite_href(rel: str, page_num: int) -> str | None:
-        _cite_matchers, resolve_pdf = _load_citation_helpers()
+        _cite_matchers, resolve_pdf, _resolve_openable = _load_citation_helpers()
         pdf, err = resolve_pdf(cwd, rel, page_num)
         if pdf is None or pdf.suffix.lower() != ".pdf":
             if err:

@@ -712,6 +712,38 @@ def test_docx_citation_hyperlink_without_fragment(tmp_path: Path):
     assert "sources/spec.pdf" in targets[0].replace("\\", "/")
 
 
+def test_docx_citation_hyperlink_opens_source_docx(tmp_path: Path):
+    from docx import Document
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    rel = "0506-DRE_SRR_organisation_note_v1.1 (1).docx"
+    src = tmp_path / "sources" / rel
+    src.write_bytes(b"PK")
+    (tmp_path / "extracts" / f"{rel}.md").write_text(
+        "<!-- page:1 method:native -->\n",
+        encoding="utf-8",
+    )
+    md = tmp_path / "output" / "note.md"
+    md.write_text(
+        f"Objet [../extracts/{rel}.md#page:1].\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "output" / "note.docx"
+    result = write("docx", ["--in", str(md), "--out", str(out)], tmp_path)
+    assert result.returncode == 0, result.stderr
+    document = Document(str(out))
+    rels = document.part.rels
+    targets = [
+        rels[r_id].target_ref.replace("\\", "/")
+        for r_id in rels
+        if rels[r_id].reltype.endswith("/hyperlink")
+    ]
+    assert len(targets) == 1
+    assert "0506-DRE_SRR_organisation_note_v1.1 (1).docx" in targets[0]
+    assert "#" not in targets[0]
+
+
 def test_align_fallback_does_not_fail(tmp_path: Path):
     md = tmp_path / "align.md"
     md.write_text(

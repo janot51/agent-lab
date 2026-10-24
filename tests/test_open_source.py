@@ -139,6 +139,72 @@ def test_refuse_traversal(tmp_path: Path):
     assert "refus" in message.casefold()
 
 
+def test_open_docx_with_spaces_and_parentheses(tmp_path: Path):
+    case = make_case(tmp_path)
+    rel = (
+        "projet/3.Activités/2026/130. SRR DRE/extracts/"
+        "0506-DRE_SRR_organisation_note_v1.1 (1).docx"
+    )
+    src = case / "sources" / rel
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"PK")
+    md = case / "extracts" / f"{rel}.md"
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("<!-- page:1 method:native -->\n", encoding="utf-8")
+    launched: list[list[str]] = []
+    cite = f"[../extracts/{rel}.md#page:1]"
+    code, message = osrc.open_citation(case, cite, popen=lambda args: launched.append(list(args)))
+    assert code == 0, message
+    assert launched == [["startfile", str(src.resolve())]]
+    assert "page non positionnée" in message
+
+
+def test_staged_docx_follows_canonical_extract(tmp_path: Path):
+    """L'ancrage carte pointe vers l'extrait .docx.md ; le Word est dans l'affaire d'origine."""
+    project = tmp_path / "projet"
+    origin = project / "130. SRR"
+    case = project / "160. Tests"
+    for folder in (
+        project,
+        origin / "sources",
+        origin / "extracts",
+        case / "sources",
+        case / "extracts",
+        case / "output",
+        case / "analysis",
+    ):
+        folder.mkdir(parents=True)
+    (project / "projet.json").write_text(
+        json.dumps({"roles": {"activites": ["130. SRR", "160. Tests"]}}),
+        encoding="utf-8",
+    )
+    name = "0506-DRE_SRR_organisation_note_v1.1 (1).docx"
+    src = origin / "sources" / name
+    src.write_bytes(b"PK")
+    origin_md = origin / "extracts" / f"{name}.md"
+    origin_md.write_text("<!-- page:1 method:native -->\n", encoding="utf-8")
+    (origin / "extracts" / f"{name}.meta.json").write_text(
+        json.dumps({"source": name, "kind": "docx"}),
+        encoding="utf-8",
+    )
+    rel = f"extracts/projet/130. SRR/extracts/{name}.md"
+    staged = case / rel
+    staged.parent.mkdir(parents=True)
+    staged.write_text("copie\n", encoding="utf-8")
+    (staged.with_name(f"{name}.meta.json")).write_text(
+        json.dumps({"canonical_path": str(origin_md.resolve())}),
+        encoding="utf-8",
+    )
+    launched: list[list[str]] = []
+    code, message = osrc.open_citation(
+        case,
+        f"[../{rel}#page:1]",
+        popen=lambda args: launched.append(list(args)),
+    )
+    assert code == 0, message
+    assert launched == [["startfile", str(src.resolve())]]
+
+
 def test_refuse_non_pdf(tmp_path: Path):
     case = make_case(tmp_path)
     (case / "sources" / "note.txt").write_text("x", encoding="utf-8")

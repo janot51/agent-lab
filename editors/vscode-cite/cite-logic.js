@@ -1,9 +1,18 @@
 'use strict';
 
-/** Aligné sur la branche entre crochets de check_citations.py (PDF seulement). */
+/** Aligné sur la branche entre crochets de check_citations.py.
+ * PDF : ouverture à la page. Bureautique : ouverture du fichier.
+ * Un blanc ou des parenthèses dans le chemin restent dans le crochet. */
+const _OPEN_EXT = 'pdf|docx|doc|xlsx|xls|pptx|ppt';
 const PDF_CITE_PATTERNS = [
-  /\[(?:(?:\.\.\/)|(?:\.\.\\))?extracts[/\\][^\]\r\n]+?\.pdf\.md#page:(\d+)\]/i,
-  /\[(?:(?:\.\.\/)|(?:\.\.\\))?sources[/\\][^\]\r\n]+?\.pdf#page:(\d+)\]/i,
+  new RegExp(
+    `\\[(?:(?:\\.\\.\\/)|(?:\\.\\.\\\\))?extracts[/\\\\][^\\]\\r\\n]+?\\.(?:${_OPEN_EXT})\\.md#page:(\\d+)\\]`,
+    'i',
+  ),
+  new RegExp(
+    `\\[(?:(?:\\.\\.\\/)|(?:\\.\\.\\\\))?sources[/\\\\][^\\]\\r\\n]+?\\.(?:${_OPEN_EXT})#page:(\\d+)\\]`,
+    'i',
+  ),
 ];
 
 function normalizePath(p) {
@@ -119,12 +128,18 @@ function escapeHtml(text) {
  * @param {string} cite
  * @param {number | null} page
  */
+function isOfficeCitation(cite) {
+  return /\.(?:docx|doc|xlsx|xls|pptx|ppt)(?:\.md)?#page:\d+\]$/i.test(cite);
+}
+
 function renderCitationLink(uriScheme, docPath, cite, page) {
   if (!isOutputMarkdownDoc(docPath)) {
     return escapeHtml(cite);
   }
   const href = buildOpenUri(uriScheme, docPath, cite);
-  const title = page ? `Ouvrir la page ${page} dans Acrobat` : 'Ouvrir le PDF dans Acrobat';
+  const title = isOfficeCitation(cite)
+    ? 'Ouvrir le document'
+    : (page ? `Ouvrir la page ${page}` : 'Ouvrir le PDF');
   return (
     `<a class="agentlab-cite" href="${escapeHtml(href)}" title="${escapeHtml(title)}">` +
     `${escapeHtml(cite)}</a>`
@@ -227,6 +242,7 @@ module.exports = {
   buildOpenUri,
   parseOpenQuery,
   escapeHtml,
+  isOfficeCitation,
   renderCitationLink,
   documentFsPath,
   installCitePlugin,

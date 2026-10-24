@@ -31,7 +31,9 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    pas `kilo run` ni le mode automatique du CLI.
 5. Pendant la relecture, dans l’**aperçu Markdown de VS Code** d’un fichier
    `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
-   PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Le texte du brouillon
+   PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Une citation
+   `.docx.md`, `.xlsx.md` ou `.pptx.md` ouvre le fichier source, sans aller à la page
+   (aperçu et Word généré ; un PDF livrable ne lie que les PDF). Le texte du brouillon
    ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans un livrable
    Word ou PDF déjà généré, le clic sur la citation fait la même chose. Depuis
    le chat : tool `doc_open_source` ou script de repli. Cursor ne charge pas
@@ -517,6 +519,11 @@ Un nombre présent mais marqué `WIKI`, `MAIL` ou `CONCLUSION` ne fait pas
 2. **Tu relis** (`/qa` si ce n’est pas déjà fait).
 3. « C’est bon, sors le Word / l’Excel / le PDF. »
 
+Plus de trois titres `## ` dans le livrable : l’agent crée `output/REPRISE.md`,
+pose **une** section par tour, coche le journal, puis s’arrête. Le tour suivant
+est `/reprendre` ou un nouveau message. Au plus trois `## ` : un seul tour, sans
+journal.
+
 Le Markdown reste la source. Le binaire se régénère. Le contrôle des citations
 ne se lance jamais tout seul. Lance `/qa` quand tu veux ce contrôle ; le binaire
 se génère sans lui et l'agent te le rappelle d'une ligne. Dans `output/*.md` et
@@ -529,8 +536,9 @@ cite `../extracts/projet/….md#page:N`.
 ### Reprendre un brouillon
 
 Pour un livrable long interrompu, `/reprendre` lit `output/REPRISE.md` et reprend
-à la première case non cochée. Le fichier est versionné comme les autres
-`output/*.md` : chaque case cochée est un instantané.
+à la première case non cochée : une section, coche et « Prochaine étape », puis
+arrêt. Le fichier est versionné comme les autres `output/*.md` : chaque case
+cochée est un instantané.
 
 ### Clôturer
 

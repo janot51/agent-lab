@@ -38,6 +38,9 @@ SCENARIO_ORDER = (
     "delegated-write",
 )
 
+# Siège quotidien (eliza) ou doublon de démo (chef).
+PRIMARY_MODES = frozenset({"eliza", "chef"})
+
 _SCENARIO_RANK = {sid: i for i, sid in enumerate(SCENARIO_ORDER)}
 
 FILM_MARKER_RE = re.compile(r"FILM:([a-z0-9-]+)")
@@ -379,7 +382,7 @@ def slice_pellicule_global(slice_events: list[dict[str, Any]], scenario_id: str)
     config_flag = False
     for ev in slice_events:
         mode = ev.get("mode")
-        if mode is not None and mode != "chef":
+        if mode is not None and mode not in PRIMARY_MODES:
             findings.append(
                 Finding(
                     bucket="pellicule",
@@ -387,7 +390,7 @@ def slice_pellicule_global(slice_events: list[dict[str, Any]], scenario_id: str)
                     scenario_id=scenario_id,
                     turn=ev.get("turn"),
                     tool_call_id=ev.get("tool_call_id"),
-                    message=f"mode « {mode} » au lieu de chef",
+                    message=f"mode « {mode} » au lieu de eliza ou chef",
                 )
             )
             break
@@ -430,7 +433,7 @@ def slice_pellicule_global(slice_events: list[dict[str, Any]], scenario_id: str)
                     message=f"config_source « {cs} » au lieu de merged",
                 )
             )
-    if slice_events and not any(ev.get("mode") == "chef" for ev in slice_events):
+    if slice_events and not any(ev.get("mode") in PRIMARY_MODES for ev in slice_events):
         if not any(f.code == "MODE" for f in findings):
             findings.append(
                 Finding(
@@ -439,7 +442,7 @@ def slice_pellicule_global(slice_events: list[dict[str, Any]], scenario_id: str)
                     scenario_id=scenario_id,
                     turn=slice_events[0].get("turn"),
                     tool_call_id=slice_events[0].get("tool_call_id"),
-                    message="aucun événement avec mode chef dans la tranche",
+                    message="aucun événement avec mode eliza ou chef dans la tranche",
                 )
             )
     return findings

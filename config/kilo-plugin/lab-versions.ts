@@ -10,6 +10,7 @@ import type { Plugin } from "@kilocode/plugin"
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { draftWriteBlocked, projectMarkdownAfterTool } from "./lab-draft-guard.mjs"
 
 // Meme chaine que GIT_MARKER dans editors/vscode-cite/diff-logic.js.
 const MARKER = "# agent-lab : versionnage des Markdown de l'affaire"
@@ -115,6 +116,19 @@ async function ensureRepo(root: string): Promise<boolean> {
   return true
 }
 
+function reprisePresent(root: string): boolean {
+  return existsSync(path.join(root, "output", "REPRISE.md"))
+}
+
+function enforceDraftGuard(tool: string, args: any, t: Target): void {
+  if (!FILE_TOOLS.has(tool)) return
+  const before = existsSync(t.abs) ? readFileSync(t.abs, "utf8") : ""
+  const after = projectMarkdownAfterTool(tool, args, before)
+  if (after === null) return
+  const msg = draftWriteBlocked(t.rel, before, after, reprisePresent(t.root))
+  if (msg) throw new Error(msg)
+}
+
 async function snapshot(root: string, label: string): Promise<void> {
   try {
     if (!(await ensureRepo(root))) return
@@ -143,6 +157,7 @@ export const LabVersions: Plugin = async ({ directory }) => ({
             "Si une reecriture complete est voulue, c'est l'utilisateur qui supprime le fichier.",
         )
       }
+      enforceDraftGuard(tool, output.args, t)
     }
   },
 })

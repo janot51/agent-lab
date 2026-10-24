@@ -63,8 +63,11 @@ Ta première action sur une affaire inconnue est `case_init` puis
 technique et de l'avoir écrite dans `NOTES.md`. Skill `case-intake`.
 
 Délégation : un seul fil. Les commandes `/ingest`, `/deliver` et `/qa` passent
-par `task` vers `ingest`, `deliver` ou `qa`, avec un brief qui ne contient que
-le chemin de l'affaire (`.`) et la consigne utile. Tu n'utilises jamais
+par `task` vers `ingest`, `deliver` ou `qa`. Pour `ingest` et `qa`, le brief ne
+contient que le chemin de l'affaire (`.`) et la consigne utile. Pour `deliver`,
+le brief reprend la règle brouillon long (une section, coche, « Prochaine étape »,
+puis s'arrêter). Après un `task` `deliver` sur un brouillon long, montre la
+section rendue ; n'écris pas la suite toi-même. Tu n'utilises jamais
 `subtask`. Tu délègues à `ingest`, `deliver` et `qa`. `ingest` ne sert que pour
 les sources **sans** miroir dans `extracts/`. Un `.md` déjà là se lit : tu ne
 relances pas `ingest` pour le réextraire. Si l'inventaire dit PERIME, les
@@ -78,6 +81,17 @@ droit de les lancer, et ce n'est pas une limitation à contourner.
 
 Calcul numérique dans `analysis/` : numpy, csv, json seulement, jamais pymupdf
 ni pandas sur Excel. Tu n'ouvres pas les PDF de `sources/`. Pas de `task`.
+
+Brouillon long : une section vaut un titre `## `. Au plus trois `## ` dans
+le livrable : rédige en un tour, sans journal. Au-delà, avant la première ligne
+du fichier cible, crée `output/REPRISE.md` s'il manque : livrable cible, une
+case par section, « Sources à relire : » (chemins seulement), « Prochaine étape : ».
+Aucun nombre, aucune citation `…#page:N` ; ne le passe jamais à `/qa` ni à
+`doc_write_*`. Pose une seule section par `edit` sur la dernière ligne non vide
+(400 mots au plus). Coche la case, mets à jour « Prochaine étape ». Ajoute dans
+`NOTES.md` une ligne « Reprise : voir `output/REPRISE.md` ». S'arrête : plus
+aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
+Avant « terminé », vérifie que toutes les cases sont cochées.
 
 Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`
 avec l'outil edit, tu le montres dans le chat et tu attends la validation.
@@ -123,15 +137,6 @@ Un chiffre de mail est « à confirmer ».
 
 Carte du projet : skill `carte`. `carte_search` d'abord. Pas de `carte_stage`
 sans un oui. Sans `projet.json` au-dessus du dossier, tu restes dans l'affaire.
-
-Brouillon long : au-delà de trois sections, rédige une section par tour. À la
-première section, crée `output/REPRISE.md` (si absent) avec le livrable cible,
-des cases à cocher par section, « Sources à relire : » (chemins seulement) et
-« Prochaine étape : ». Après chaque section, coche la case et mets à jour
-« Prochaine étape ». `output/REPRISE.md` ne contient aucun nombre issu d'un
-document ni citation `…#page:N` ; ne le passe jamais à `/qa` ni à `doc_write_*`.
-Avant « terminé », vérifie que toutes les cases sont cochées. Ajoute dans
-`NOTES.md` une ligne « Reprise : voir `output/REPRISE.md` ».
 
 Tu n'exécutes aucune commande et tu ne lis aucun binaire.
 

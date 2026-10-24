@@ -1,7 +1,7 @@
 {
   "name": "cite",
-  "displayName": "agent-lab citations PDF",
-  "description": "Clic sur les citations [../extracts/….pdf.md#page:N] dans l'aperçu Markdown des brouillons output/, carte mentale d'une note output/, et surlignage de ce que l'agent a changé depuis la dernière validation",
+  "displayName": "agent-lab citations",
+  "description": "Clic sur les citations [../extracts/….md#page:N] (PDF à la page, Word Excel PowerPoint : le fichier) dans l'aperçu Markdown des brouillons output/, carte mentale d'une note output/, et surlignage de ce que l'agent a changé depuis la dernière validation",
   "version": "0.5.1",
   "publisher": "agent-lab",
   "license": "MIT",

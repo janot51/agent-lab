@@ -361,7 +361,7 @@ def check_generated_config(doc: Doctor) -> None:
     )
     doc.add(
         "Agents visibles dans le menu Kilo",
-        "chef" in visible and "vision" in visible,
+        "eliza" in visible and "chef" in visible and "vision" in visible,
         ", ".join(visible) or "aucun",
         critical=False,
     )

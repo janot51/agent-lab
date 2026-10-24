@@ -4,9 +4,10 @@ description: >-
   Produce Office and PDF deliverables: DOCX reports, XLSX workbooks, PDF
   documents. Use when the user says "sors un Word", "génère un rapport",
   "fais-moi un Excel", "produis le PV", "exporte en PDF", "rédige le compte
-  rendu", "mets ça dans un tableau Excel", or asks for any .docx .xlsx .pdf
-  output. NEVER build the file yourself with python-docx, openpyxl,
-  python-pptx, reportlab or a LibreOffice command line.
+  rendu", "mets ça dans un tableau Excel", "brouillon long", "REPRISE.md",
+  "une section par tour", or asks for any .docx .xlsx .pdf output. NEVER build
+  the file yourself with python-docx, openpyxl, python-pptx, reportlab or a
+  LibreOffice command line.
 ---
 
 # doc-write
@@ -15,19 +16,29 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 
 ## Procédure
 
-1. Rédige d'abord le livrable en **Markdown**, uniquement dans `output/`.
-   Jamais dans `extracts/` : ce dossier n'appartient qu'à `doc_extract`.
-   C'est ce Markdown que l'utilisateur relit et corrige : c'est la source de
-   vérité, le binaire n'est qu'un rendu. Ne crée aucun répertoire.
-2. Chaque nombre imprimé est suivi, sur la même ligne, de sa citation
+1. **Brouillon long** : une section vaut un titre `## `. Au plus trois `## `
+   dans le livrable : rédige en un tour, sans journal. Au-delà, avant la
+   première ligne du fichier cible, crée `output/REPRISE.md` s'il manque :
+   livrable cible, une case par section, « Sources à relire : » (chemins
+   seulement), « Prochaine étape : ». Aucun nombre, aucune citation
+   `…#page:N` ; ne le passe jamais à `/qa` ni à `doc_write_*`. Pose une seule
+   section par `edit` sur la dernière ligne non vide (400 mots au plus). Coche
+   la case, mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans
+   ce tour ; le suivant est `/reprendre` ou un nouveau message. Avant
+   « terminé », vérifie que toutes les cases sont cochées.
+2. Rédige le livrable en **Markdown**, uniquement dans `output/`. Jamais dans
+   `extracts/` : ce dossier n'appartient qu'à `doc_extract`. C'est ce Markdown
+   que l'utilisateur relit et corrige : c'est la source de vérité, le binaire
+   n'est qu'un rendu. Ne crée aucun répertoire.
+3. Chaque nombre imprimé est suivi, sur la même ligne, de sa citation
    `[extracts/….md#page:N]` (dans `output/*.md` : `../extracts/….md#page:N`).
    Copie le jeton entre crochets tel que `carte_fts` l'affiche ; un espace dans
    le chemin reste dans le crochet, jamais de chemin nu ni de `%20`. Le nombre
    devant la citation est celui de la page. Une conversion SI se place après :
    `50 mV [../extracts/….md#page:2] soit 0,05 V`.
    Une valeur calculée dans analysis/ se cite `[../analysis/<script>.py#calcul]` depuis output/, et `[analysis/<script>.py#calcul]` depuis NOTES.md. Le nombre n'a pas à figurer dans l'extrait. Le contrôle rend un avertissement CALCUL. Citer ce nombre vers l'extrait qui ne le contient pas reste ABSENT.
-3. Le contrôle des citations n'est pas lancé de toi-même ; il se fait sur demande explicite (`/qa`). Montre le Markdown et attends la validation de l'utilisateur.
-4. Génère, **après** cette validation :
+4. Le contrôle des citations n'est pas lancé de toi-même ; il se fait sur demande explicite (`/qa`). Montre le Markdown et attends la validation de l'utilisateur.
+5. Génère, **après** cette validation :
    - `doc_write_docx(markdown=<texte validé>, out_path="output/x.docx")`
      (`markdown_path="output/x.md"` si le `.md` existe déjà : il fait foi,
      `markdown=` ne l'écrase pas),
@@ -36,8 +47,8 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    - `doc_write_pdf(markdown=<texte validé>, out_path="output/x.pdf")`.
    Ne cherche jamais `extracts/pv.md`. Si tu n'as pas l'outil write, `markdown=`
    suffit : le MCP pose le fichier dans `output/`.
-5. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
-6. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
+6. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
+7. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
 
 ## Markdown reconnu
 
@@ -82,15 +93,6 @@ tu obtiendrais deux titres empilés.
 
 Les nombres écrits en texte, `"0,185"` par exemple, redeviennent des nombres
 réels côté classeur. Tu n'as donc pas à les convertir toi-même.
-
-## Reprise
-
-Un livrable de plus de trois sections se rédige une section par tour. Crée
-`output/REPRISE.md` : livrable cible, cases par section, sources à relire
-(chemins seulement), prochaine étape. Pas de chiffre de document ni de citation
-`#page:N` dans ce fichier ; jamais `/qa` ni binaire dessus. Chaque section se
-pose par `edit` sur la dernière ligne non vide du fichier, section de 400 mots
-au plus. Coche chaque section terminée avant de passer à la suivante.
 
 ## Traçabilité des valeurs
 

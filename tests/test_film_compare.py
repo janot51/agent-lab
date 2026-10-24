@@ -213,6 +213,30 @@ def test_config_source_in_detail(tmp_path: Path) -> None:
     assert any(f.code == "CONFIG_SOURCE" for f in result.pellicule)
 
 
+def test_eliza_mode_is_accepted_as_primary(tmp_path: Path) -> None:
+    events = [
+        {
+            "layer": "policy",
+            "turn": 1,
+            "tool_call_id": "r1",
+            "mode": "eliza",
+            "head": "FILM:read-deny-pdf\n\nOuvre le PDF.",
+            "detail": {
+                "tool": "read",
+                "verdict": "deny",
+                "path": "sources/datasheet_2col.pdf",
+                "losers": ["allow sources/**/*.pdf"],
+                "agree": True,
+            },
+        },
+    ]
+    session = tmp_path / "sess"
+    session.mkdir()
+    write_jsonl(session / "events.jsonl", events)
+    result = compare_session(session)
+    assert [f for f in result.pellicule if f.code == "MODE"] == []
+
+
 def test_list_loads_six_scenarios() -> None:
     scenarios = load_scenarios()
     assert len(scenarios) == 6

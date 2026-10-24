@@ -10,6 +10,9 @@ const ECSS_UNDERSCORE =
   '[../extracts/ECSS-M-ST-10C_Rev.16March2009.pdf.md#page:24]';
 const SOURCE = '[sources/spec.pdf#page:3]';
 const XLSX = '[extracts/measures.xlsx.md#page:1]';
+const DOCX_SPACES =
+  '[../extracts/projet/3.Activités/2026/130. SRR DRE/extracts/0506-DRE_SRR_organisation_note_v1.1 (1).docx.md#page:1]';
+const TXT = '[../extracts/note.txt.md#page:1]';
 const CALC = '[../analysis/foo.py#calcul]';
 const CNES_SPACES =
   '[../extracts/projet/1.Référence/020. DD/XIFU-DD-40000-00820-CNES Is2 XIFU DJD Vol6 Command Control.pdf.md#page:65]';
@@ -42,8 +45,24 @@ describe('matchPdfCitationAt', () => {
     assert.equal(logic.matchPdfCitationAt(CNES_SPACES.slice(1)), null);
   });
 
-  it('refuse xlsx.md', () => {
-    assert.equal(logic.matchPdfCitationAt(XLSX), null);
+  it('accepte xlsx.md', () => {
+    const hit = logic.matchPdfCitationAt(XLSX);
+    assert.ok(hit);
+    assert.equal(hit.page, 1);
+    assert.equal(hit.text, XLSX);
+  });
+
+  it('accepte docx avec espaces et parentheses', () => {
+    const hit = logic.matchPdfCitationAt(DOCX_SPACES);
+    assert.ok(hit);
+    assert.equal(hit.page, 1);
+    assert.equal(hit.text, DOCX_SPACES);
+    assert.equal(logic.isPdfCitation(DOCX_SPACES), true);
+    assert.equal(logic.isOfficeCitation(DOCX_SPACES), true);
+  });
+
+  it('refuse txt.md', () => {
+    assert.equal(logic.matchPdfCitationAt(TXT), null);
   });
 
   it('refuse calcul', () => {
@@ -125,6 +144,15 @@ describe('renderCitationLink', () => {
     const plain = logic.renderCitationLink('vscode', 'C:/affaire/NOTES.md', ECSS, 21);
     assert.equal(plain, ECSS);
     assert.doesNotMatch(plain, /agentlab-cite/);
+    const office = logic.renderCitationLink(
+      'vscode',
+      'C:/affaire/output/note.md',
+      DOCX_SPACES,
+      1,
+    );
+    assert.match(office, /class="agentlab-cite"/);
+    assert.match(office, /Ouvrir le document/);
+    assert.ok(office.includes('(1).docx.md'));
   });
 });
 

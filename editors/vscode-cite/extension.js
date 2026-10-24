@@ -165,7 +165,7 @@ async function openCitation(docPath, cite) {
     return;
   }
   if (!logic.isPdfCitation(cite)) {
-    vscode.window.showErrorMessage('agent-lab cite : citation PDF non reconnue.');
+    vscode.window.showErrorMessage('agent-lab cite : citation non reconnue.');
     return;
   }
   const resolvedDoc = path.resolve(docPath);

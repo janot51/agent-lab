@@ -20,7 +20,7 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
 | `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. Un espace dans le chemin n'est reconnu qu'entre crochets `[…#page:N]`. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une citation `analysis/<script>.py#calcul` ou `../analysis/<script>.py#calcul` est un avertissement `CALCUL` : le script doit exister, le nombre n'est pas relu sur une page. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI`, `MAIL`, `CALCUL` et `CONCLUSION` n'échouent pas le code. N'écrit pas. Jamais lancé automatiquement. |
-| `doc_open_source` | `cite`, `case_dir?` | Ouvre le PDF derrière une citation à la page citée. SumatraPDF `-reuse-instance -page N` en priorité, sinon Acrobat `/n /A page=N`, sinon lecteur par défaut (page 1). Les liens GoToR des PDF livrables ne changent pas. Résolution `meta.source`, miroir `extracts/` → `sources/`, puis `canonical_path` pour `extracts/projet/`. Refus hors affaire ou projet. Ne lit pas les octets du PDF |
+| `doc_open_source` | `cite`, `case_dir?` | Ouvre le PDF derrière une citation à la page citée. SumatraPDF `-reuse-instance -page N` en priorité, sinon Acrobat `/n /A page=N`, sinon lecteur par défaut (page 1). Une citation `.docx` `.xlsx` `.pptx` (et variantes `.doc` `.xls` `.ppt`) ouvre le fichier, sans page. Les liens GoToR des PDF livrables restent réservés aux PDF. Résolution `meta.source`, miroir `extracts/` → `sources/`, puis `canonical_path` pour `extracts/projet/`. Refus hors affaire ou projet. Ne lit pas les octets du fichier |
 | `note_map.py` (CLI / extension VS Code) | `--file output/<note>.md`, `--root`, `--json` | Carte JSON déterministe : sections, paragraphes, listes, lignes de tableau, citations PDF et héritage depuis le dernier paragraphe cité de la section. Agrégats par section : comptage des citations **non héritées** uniquement. `warn: sans_citation` si contenu sans source. Codes `0` ok, `2` hors `output/*.md`, `3` absent. Rendu interactif : extension `agent-lab.cite` commande `agentlab.noteMap` |
 | `carte_fts` | `query`, `limit?` (défaut 8), `case_dir?` | FTS5 SQLite sur les `extracts/**/*.md` déjà produits, une ligne par ancre `<!-- page:N`. Requête entre guillemets = identifiant exact d'abord, sinon `bm25`. Hit `method:vlm` marqué « à confirmer ». Liste entière dans le chat |
 | `case_digest` | `kind`, `files?`, `case_dir?` | `suggest` : fin de `/ingest`, pistes dans le chat, n'écrit que l'index de recherche ; `tableau` : écrit TABLEAU.md à la racine du projet. |
@@ -52,7 +52,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/ingest` | `ingest` | Extraire `sources/` → `extracts/` |
 | `/qa` | `qa` | Contrôle factuel. `$ARGUMENTS` = chemin `output/*.md` ou `NOTES.md` (texte collé : la grille seule, sans contrôle mécanique) |
 | `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
-| `/reprendre` | `chef` | Reprise d'un brouillon via `output/REPRISE.md`, `$ARGUMENTS` = consigne |
+| `/reprendre` | `eliza` | Reprise d'un brouillon via `output/REPRISE.md`, une section par tour puis arrêt, `$ARGUMENTS` = consigne |
 | `/tableau` | `chef` | Tableau de bord projet (`TABLEAU.md`), `$ARGUMENTS` = consigne |
 | `/lint` | `lint` | `case_lint` seul (Flash), verdict non adouci |
 | `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
@@ -69,7 +69,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 |---|---|
 | `case-intake` | « nouvelle affaire », « inventaire », dossier sans layout, « sauvegarde cette image » |
 | `doc-read` | « lis ce PDF », extensions binaires, `read_file` qui a renvoyé du bruit |
-| `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF » |
+| `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF », « brouillon long », « REPRISE.md », « une section par tour » |
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |
 | `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
 | `mail` | « mail », « PST », « Outlook », « analyser le mail de Pierre », « carte EP » |

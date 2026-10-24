@@ -174,24 +174,26 @@ Le verrou 0 n'est **pas exprimable** dans le dialecte Kilo hérité (`fileRegex`
 contrôle l'écriture). `detect_kilo.py` l'annonce. Sur ce dialecte, s'appuyer
 davantage sur `AGENTS.md` et sur [ACCEPTANCE.md](ACCEPTANCE.md) tests 1 et 5.
 
-## Cinq agents
+## Agents
 
 Interrupteur `LAB_SINGLE_AGENT` (défaut `1`, lu par `detect_kilo.py` au `--apply`) :
 
 | Valeur | Menu Kilo | `ingest` / `deliver` / `qa` | Commandes `/ingest`, `/deliver`, `/qa` |
 |---|---|---|---|
-| `1` | **Plan** et **vision** seulement | `mode: subagent`, `hidden: true` | `agent: chef`, délégation via `task` (jamais `subtask`) |
-| `0` | Les cinq rôles visibles | `mode: all` | agents directs comme avant |
+| `1` | **Eliza**, **Chef** (démo) et **vision** | `mode: subagent`, `hidden: true` | `agent: eliza`, délégation via `task` (jamais `subtask`) |
+| `0` | Tous les rôles visibles | `mode: all` | agents directs comme avant |
 
 Dans les deux cas : agents natifs Kilo (`general`, `explore`, `ask`, `debug`, …)
 en `disable: true`, y compris `code` et `build` (ancien nom de `code`) : éviter
 qu’un mode code intégré repropose un parser maison (trou n°4,
-[evolutions.md](evolutions.md)). `default_agent` = `chef`, `vision` reste
-`mode: all`.
+[evolutions.md](evolutions.md)). `default_agent` = `eliza`, `vision` reste
+`mode: all`. `chef` est le doublon sans persona, même carte, pour une démo
+collègue : on le sélectionne dans le menu, on ne le cache pas.
 
 | Agent | Mode (repli `0`) | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `chef` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `eliza` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | Siège quotidien. Persona. `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `chef` | primary | Qwen thinking | idem | Doublon de démo, sans persona. Mêmes droits et même carte |
 | `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
 | `deliver` | all | Flash | `output/` seulement (pas `extracts/**`) | `write_office.py` |
 | `qa` | all | Qwen thinking | **rien** | **rien** |
@@ -199,7 +201,8 @@ qu’un mode code intégré repropose un parser maison (trou n°4,
 
 `qa` appelle d'abord `doc_check_citations` sur `output/*.md` ou `NOTES.md`, puis
 instruit le reste. Il émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`.
-`chef` l'écrit. Le menu Kilo affiche **Chef** (`options.displayName`), pas « Plan » :
+`eliza` (ou `chef` en démo) l'écrit. Le menu Kilo affiche **Eliza** par défaut
+(`options.displayName`), plus **Chef** pour une démo, pas « Plan » :
 Kilo réserve la clé `plan` pour son mode natif (fichiers hors dossier) ; un libellé
 Plan prête à confusion avec ce mode et avec l'ancien dialecte `Lab Plan`.
 La clé `plan` est désactivée dans la config (`disable: true`).
