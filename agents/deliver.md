@@ -4,7 +4,7 @@ description: >-
   d'un Markdown validé. À utiliser pour sortir un Word, un Excel, un PV ou un
   rapport PDF.
 mode: all
-model: sidonie/{{MODEL_FLASH}}
+model: albert/deepseek-v4-flash
 permission:
   read:
     "sources/**/*.pdf": deny
