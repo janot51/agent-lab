@@ -97,6 +97,30 @@ l'activer, `LAB_GATEWAY_URL`, `LAB_LLM_API_KEY` et `LAB_MODEL_VISION` doivent
 être visibles du processus MCP **ou** renseignées dans `$AGENT_LAB_HOME/.env`
 (lues par `extract.py` à chaque appel). Le laisser éteint est le défaut, et c'est correct.
 
+### Fenêtre de contexte et compaction
+
+Sans fenêtre de contexte déclarée sur un modèle, Kilo ne compacte pas
+automatiquement : la séance finit par perdre le fil. Lance
+`python config\detect_kilo.py` : il liste les modèles personnalisés concernés,
+l'état de `compaction.auto`, `KILO_DISABLE_AUTOCOMPACT` et le modèle de résumé.
+
+Dans `.env`, renseigne **uniquement** les modèles de providers personnalisés qui
+n'ont **pas** encore de bloc `limit` dans ton `kilo.jsonc`, par exemple
+`LAB_MODEL_CONTEXT=sidonie/GLM-5.3-Flash=200000`. Un modèle qui déclare déjà sa
+fenêtre (Albert DeepSeek V4 Flash : 131072 / 16384) n'est **jamais** modifié par
+`install.ps1 -ApplyConfig`. `LAB_MODEL_OUTPUT` est facultatif ; vide signifie
+sortie inconnue (`limit.output` = 0, défaut Kilo). `LAB_COMPACTION_MODEL` :
+laisse vide pour que le **modèle de la session** rédige les résumés ; mets
+`session` une fois pour retirer un ancien réglage posé par une ancienne
+application.
+
+Seuils indicatifs après application : GLM à 200000 tokens compacte vers
+168000 (84 %) ; DeepSeek déjà déclaré compacte vers 114688 (87,5 %). Tu peux
+forcer un résumé avec `/compact` avant une longue lecture. `KILO_DISABLE_AUTOCOMPACT`
+désactive toute compaction automatique. Pour changer une fenêtre déjà écrite dans
+`kilo.jsonc`, modifie le fichier à la main : le harness ne réécrit jamais un
+`limit` existant.
+
 Wiki Confluence (optionnel) : `CONFLUENCE_USER` et `CONFLUENCE_TOKEN` dans
 `.env` (compte personnel). Pas besoin de `--apply` pour le token : `wiki.py`
 le relit. Ensuite `python scripts/wiki.py diagnose`. Si l'admin refuse le

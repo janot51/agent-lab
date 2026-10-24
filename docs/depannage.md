@@ -12,6 +12,7 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
+| L'agent perd le fil, aucune compaction | Modèle sans fenêtre déclarée, `compaction.auto` désactivé, résumé envoyé à un modèle injoignable | `python config\detect_kilo.py` ; `LAB_MODEL_CONTEXT` pour les modèles listés ; `LAB_COMPACTION_MODEL=session` si un ancien modèle de résumé traîne ; `install.ps1 -ApplyConfig` ; fermer puis rouvrir VS Code |
 | L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 28 tools ; ouvrir le dossier **affaire** |
 | `code dossier` ouvre un VS Code sans Kilo / mauvaise version | Deux installs : `C:\Program Files\…` avant `%LOCALAPPDATA%\Programs\…` dans le PATH | Ouvrir avec `& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe" <affaire>`. Voir [ACCEPTANCE.md](ACCEPTANCE.md) |
 | `Copy-Item` : `DirectoryExist` sur `affaire-acceptation` | Relance du bloc de préparation sans `-Force` | `Copy-Item … -Recurse -Force`, ou supprimer `%TEMP%\affaire-acceptation` puis relancer |

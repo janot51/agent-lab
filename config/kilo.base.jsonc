@@ -45,6 +45,11 @@
   // (lents a l'initialisation, question posee a chaque nouvelle affaire).
   "snapshot": false,
 
+  // Compaction automatique : Kilo ne la declenche que pour un modele qui
+  // declare limit.context. Modeles personnalises sans limit : voir
+  // LAB_MODEL_CONTEXT dans .env. Autres reglages : defauts Kilo (docs/install.md).
+  "compaction": { "auto": true },
+
   // --- Skills globales : la toolbox reste dans son depot -----------------
   "skills": {
     "paths": ["{{AGENT_LAB_HOME}}/skills"]

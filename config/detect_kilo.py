@@ -577,6 +577,212 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _is_custom_provider(block: Any) -> bool:
+    if not isinstance(block, dict):
+        return False
+    npm = block.get("npm")
+    options = block.get("options")
+    base_url = ""
+    if isinstance(options, dict):
+        base_url = str(options.get("baseURL") or "").strip()
+    return bool(npm) or bool(base_url)
+
+
+def _parse_model_values(raw: str) -> tuple[dict[tuple[str, str], int], list[str]]:
+    notes: list[str] = []
+    values: dict[tuple[str, str], int] = {}
+    cleaned = raw.strip().strip("\"'")
+    if not cleaned:
+        return values, notes
+    for entry in cleaned.split(";"):
+        piece = entry.strip().strip("\"'")
+        if not piece:
+            continue
+        if "=" not in piece:
+            notes.append(
+                f"entree ignoree : {piece} (attendu provider/modele=entier>0)"
+            )
+            continue
+        key, val = piece.rsplit("=", 1)
+        key = key.strip().strip("\"'")
+        val = val.strip().strip("\"'")
+        if "/" not in key:
+            notes.append(
+                f"entree ignoree : {piece} (attendu provider/modele=entier>0)"
+            )
+            continue
+        provider, model = key.split("/", 1)
+        provider = provider.strip().strip("\"'")
+        model = model.strip().strip("\"'")
+        if not provider or not model:
+            notes.append(
+                f"entree ignoree : {piece} (attendu provider/modele=entier>0)"
+            )
+            continue
+        if not re.fullmatch(r"[0-9]+", val) or int(val) <= 0:
+            notes.append(
+                f"entree ignoree : {piece} (attendu provider/modele=entier>0)"
+            )
+            continue
+        values[(provider, model)] = int(val)
+    return values, notes
+
+
+def apply_context_limits(merged: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
+    ctx, notes_ctx = _parse_model_values(env_value("LAB_MODEL_CONTEXT", ""))
+    out, notes_out = _parse_model_values(env_value("LAB_MODEL_OUTPUT", ""))
+    notes.extend(notes_ctx)
+    notes.extend(notes_out)
+    providers = merged.get("provider")
+    if not isinstance(providers, dict):
+        return notes
+    written: set[tuple[str, str]] = set()
+    for (p, m), n in ctx.items():
+        block = providers.get(p)
+        if not isinstance(block, dict):
+            notes.append(
+                f"{p}/{m} absent du catalogue : rien ecrit "
+                "(renseigne l'ID exact de kilo.jsonc)"
+            )
+            continue
+        models = block.get("models")
+        if not isinstance(models, dict) or m not in models:
+            notes.append(
+                f"{p}/{m} absent du catalogue : rien ecrit "
+                "(renseigne l'ID exact de kilo.jsonc)"
+            )
+            continue
+        if not _is_custom_provider(block):
+            notes.append(
+                f"{p}/{m} : provider du catalogue Kilo, fenetre deja connue : "
+                "rien ecrit"
+            )
+            continue
+        entry = models[m]
+        if not isinstance(entry, dict):
+            notes.append(
+                f"{p}/{m} absent du catalogue : rien ecrit "
+                "(renseigne l'ID exact de kilo.jsonc)"
+            )
+            continue
+        if "limit" in entry:
+            lim = entry.get("limit") or {}
+            cx = lim.get("context", "?")
+            ox = lim.get("output", "?")
+            notes.append(
+                f"{p}/{m} : limit deja declare (context {cx}, output {ox}) : "
+                "inchange"
+            )
+            continue
+        output_val = out.get((p, m), 0)
+        entry["limit"] = {"context": n, "output": output_val}
+        written.add((p, m))
+        notes.append(
+            f"{p}/{m} : limit.context = {n}, limit.output = {output_val} "
+            "(0 = defaut Kilo)"
+        )
+    for (p, m) in out:
+        if (p, m) not in written:
+            notes.append(
+                f"{p}/{m} : LAB_MODEL_OUTPUT ignore (aucune fenetre posee par ce "
+                "passage ; un limit existant n'est jamais modifie)"
+            )
+    return notes
+
+
+def apply_compaction_model(merged: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
+    v = env_value("LAB_COMPACTION_MODEL", "").strip().strip("\"'")
+    if not v:
+        return notes
+    if v.casefold() == "session":
+        agents = merged.get("agent")
+        if isinstance(agents, dict) and agents.pop("compaction", None) is not None:
+            notes.append(
+                "agent/compaction retire : resume par le modele de la session"
+            )
+        else:
+            notes.append(
+                "agent/compaction deja absent : resume par le modele de la session"
+            )
+        return notes
+    if "/" in v:
+        p, m = v.split("/", 1)
+        providers = merged.get("provider")
+        models = None
+        if isinstance(providers, dict) and isinstance(providers.get(p), dict):
+            models = providers[p].get("models")
+        if isinstance(models, dict) and m in models:
+            merged.setdefault("agent", {})["compaction"] = {"model": v}
+            notes.append(f"agent/compaction : modele de resume = {v}")
+        else:
+            notes.append(f"{v} absent du catalogue : modele de resume inchange")
+        return notes
+    notes.append(
+        f"LAB_COMPACTION_MODEL non reconnu : {v} (vide, session ou provider/modele)"
+    )
+    return notes
+
+
+def context_report(merged: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    used: set[str] = set()
+    for key in ("model", "small_model"):
+        val = merged.get(key)
+        if isinstance(val, str) and val.strip():
+            used.add(val.strip())
+    agents = merged.get("agent")
+    if isinstance(agents, dict):
+        for spec in agents.values():
+            if not isinstance(spec, dict):
+                continue
+            model = spec.get("model")
+            if isinstance(model, str) and model.strip():
+                used.add(model.strip())
+        comp = agents.get("compaction")
+        if isinstance(comp, dict):
+            cm = comp.get("model")
+            if isinstance(cm, str) and cm.strip():
+                used.add(cm.strip())
+    providers = merged.get("provider")
+    if isinstance(providers, dict):
+        for p, block in providers.items():
+            if not _is_custom_provider(block):
+                continue
+            models = block.get("models") if isinstance(block, dict) else None
+            if not isinstance(models, dict):
+                continue
+            for m, entry in models.items():
+                if not isinstance(entry, dict):
+                    continue
+                lim = entry.get("limit")
+                if isinstance(lim, dict) and int(lim.get("context") or 0) > 0:
+                    continue
+                tag = f"{p}/{m}"
+                suffix = " [utilise]" if tag in used else ""
+                lines.append(
+                    f"{tag} : pas de fenetre declaree -> pas de compaction "
+                    f"automatique (LAB_MODEL_CONTEXT){suffix}"
+                )
+    compaction = merged.get("compaction")
+    if isinstance(compaction, dict) and compaction.get("auto") is False:
+        lines.append("compaction.auto = false : compaction automatique desactivee")
+    if os.environ.get("KILO_DISABLE_AUTOCOMPACT"):
+        lines.append(
+            "KILO_DISABLE_AUTOCOMPACT pose : compaction automatique desactivee"
+        )
+    resume = "modele de la session"
+    if isinstance(agents, dict):
+        comp = agents.get("compaction")
+        if isinstance(comp, dict):
+            cm = comp.get("model")
+            if isinstance(cm, str) and cm.strip():
+                resume = cm.strip()
+    lines.append(f"modele de resume : {resume}")
+    return lines
+
+
 def retire_legacy_mcp_server(container: dict[str, Any], servers_key: str) -> bool:
     """Retire l'ancienne cle MCP apres renommage agent-lab-doc -> lab."""
     servers = container.get(servers_key)
@@ -608,9 +814,11 @@ def repair_system_agents(merged: dict[str, Any]) -> list[str]:
         if spec.pop("disable", None):
             notes.append(f"agent/{name} : disable retire")
     spec = agents.get("compaction")
-    if isinstance(spec, dict) and spec.get("model") and not spec.get("disable"):
+    if not isinstance(spec, dict):
         return notes
-    if isinstance(spec, dict) and spec.get("model"):
+    if spec.get("model") and not spec.get("disable"):
+        return notes
+    if spec.get("model"):
         spec.pop("disable", None)
         notes.append("agent/compaction : disable retire, modele conserve")
         return notes
@@ -672,6 +880,8 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
 
     merged = deep_merge(existing or {}, config)
     system_notes = repair_system_agents(merged)
+    limit_notes = apply_context_limits(merged)
+    compaction_notes = apply_compaction_model(merged)
     repaired = repair_user_commands(merged, config)
     if retire_legacy_mcp_server(merged, "mcp"):
         print(f"serveur MCP retire : {MCP_SERVER_LEGACY} (remplace par {MCP_SERVER})")
@@ -692,6 +902,11 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     print(f"ecrit : {target}")
+    report_lines = limit_notes + compaction_notes + context_report(merged)
+    if report_lines:
+        print("compaction :")
+        for line in report_lines:
+            print(f"  {line}")
     kept = sorted(set(existing or {}) - set(config))
     if kept:
         print(f"tes reglages conserves : {', '.join(kept)}")
@@ -844,6 +1059,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     if not (args.apply or args.build):
+        if dialect == "v7":
+            try:
+                cfg_path = target_root(report, dialect) / "kilo.jsonc"
+                merged_diag = read_jsonc(cfg_path)
+                if merged_diag:
+                    print("\ncompaction :")
+                    for line in context_report(merged_diag):
+                        print(f"  {line}")
+            except Exception:
+                pass
         print("\nDiagnostic seul. --build pour construire, --apply pour ecrire.")
         return 0
 

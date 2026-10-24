@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -752,6 +753,251 @@ def test_apply_replaces_stale_plan_agent(tmp_path, built):
     assert written["agent"]["plan"] == {"disable": True}
     assert written["agent"]["eliza"]["options"]["displayName"] == "Eliza"
     assert written["agent"]["chef"]["options"]["displayName"] == "Chef"
+
+
+def _c0_env_neutral(monkeypatch):
+    monkeypatch.setattr(
+        detect_kilo,
+        "env_value",
+        lambda n, f: os.environ.get(n, "").strip() or f,
+    )
+    for var in (
+        "LAB_MODEL_CONTEXT",
+        "LAB_MODEL_OUTPUT",
+        "LAB_COMPACTION_MODEL",
+        "KILO_DISABLE_AUTOCOMPACT",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+
+def _c0_existing() -> dict:
+    return {
+        "provider": {
+            "albert": {
+                "name": "Albert API",
+                "options": {"baseURL": "https://albert.example/v1"},
+                "models": {
+                    "deepseek-v4-flash": {
+                        "name": "DS",
+                        "limit": {"context": 131072, "output": 16384},
+                    }
+                },
+            },
+            "sidonie": {
+                "npm": "@ai-sdk/openai-compatible",
+                "options": {"baseURL": "http://sidonie.example/v1"},
+                "models": {
+                    "GLM-5.3-Flash": {"name": "GLM"},
+                    "Qwen3.6-35B-A3B": {"name": "Qwen"},
+                },
+            },
+            "catalogue": {"models": {"x": {"name": "X"}}},
+        }
+    }
+
+
+def _c0_apply(tmp_path, existing):
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    config, _ = detect_kilo.build_config()
+    code = detect_kilo.apply_v7(config, tmp_path, force=False)
+    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    return code, written
+
+
+def test_base_declares_auto_compaction_only(built: dict):
+    assert built["compaction"] == {"auto": True}
+    schema = json.loads(
+        (HOME / "config" / "kilo.schema.json").read_text(encoding="utf-8")
+    )
+    props = schema["$defs"]["Config"]["properties"]["compaction"]["properties"]
+    for key in built["compaction"]:
+        assert key in props
+
+
+def test_context_limit_fills_custom_model_without_limit(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "sidonie/GLM-5.3-Flash=200000")
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    glm = written["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]
+    assert glm["limit"] == {"context": 200000, "output": 0}
+    assert type(glm["limit"]["context"]) is int
+    assert glm["name"] == "GLM"
+    assert "limit" not in written["provider"]["sidonie"]["models"]["Qwen3.6-35B-A3B"]
+
+
+def test_context_limit_keeps_existing_limit(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv(
+        "LAB_MODEL_CONTEXT",
+        "albert/deepseek-v4-flash=132000;sidonie/GLM-5.3-Flash=200000",
+    )
+    monkeypatch.setenv("LAB_MODEL_OUTPUT", "albert/deepseek-v4-flash=8192")
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    ds = written["provider"]["albert"]["models"]["deepseek-v4-flash"]["limit"]
+    assert ds == {"context": 131072, "output": 16384}
+    glm = written["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["limit"]
+    assert glm == {"context": 200000, "output": 0}
+    out = capsys.readouterr().out
+    inchange = [line for line in out.splitlines() if "albert/deepseek-v4-flash" in line and "inchange" in line]
+    assert len(inchange) == 1
+    assert any("LAB_MODEL_OUTPUT ignore" in line for line in out.splitlines())
+
+
+def test_context_limit_never_creates_models(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "sidonie/inconnu=1000;fantome/x=1000")
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    assert "inconnu" not in written["provider"].get("sidonie", {}).get("models", {})
+    assert "fantome" not in written["provider"]
+    assert "absent du catalogue" in capsys.readouterr().out
+
+
+def test_context_limit_skips_catalog_provider(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "catalogue/x=1000")
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    assert "limit" not in written["provider"]["catalogue"]["models"]["x"]
+    assert "provider du catalogue Kilo" in capsys.readouterr().out
+
+
+def test_context_limit_bad_entries_are_skipped(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv(
+        "LAB_MODEL_CONTEXT",
+        "sidonie/GLM-5.3-Flash=abc;sidonie/GLM-5.3-Flash=-5;"
+        "sidonie/GLM-5.3-Flash=0;sidonie/GLM-5.3-Flash=1e5;sans-egal;=12;sidonie/=5",
+    )
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    assert "limit" not in written["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]
+    out = capsys.readouterr().out
+    ignored = [line for line in out.splitlines() if "entree ignoree" in line]
+    assert len(ignored) == 7
+
+
+def test_context_limit_strips_quotes(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv(
+        "LAB_MODEL_CONTEXT", '"sidonie/GLM-5.3-Flash=\'200000\'"'
+    )
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    lim = written["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["limit"]
+    assert lim == {"context": 200000, "output": 0}
+    assert type(lim["context"]) is int
+
+
+def test_model_output_from_env(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "sidonie/GLM-5.3-Flash=200000")
+    monkeypatch.setenv(
+        "LAB_MODEL_OUTPUT",
+        "sidonie/GLM-5.3-Flash=8192;sidonie/Qwen3.6-35B-A3B=4096",
+    )
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    glm = written["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["limit"]
+    assert glm == {"context": 200000, "output": 8192}
+    assert "limit" not in written["provider"]["sidonie"]["models"]["Qwen3.6-35B-A3B"]
+    assert "LAB_MODEL_OUTPUT ignore" in capsys.readouterr().out
+
+
+def test_context_limits_empty_writes_nothing(tmp_path, monkeypatch, built: dict):
+    _c0_env_neutral(monkeypatch)
+    existing = _c0_existing()
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    for pname, block in existing["provider"].items():
+        for mid, entry in block["models"].items():
+            assert written["provider"][pname]["models"][mid] == entry
+    for model in built["provider"]["sidonie"]["models"].values():
+        assert "limit" not in model
+
+
+def test_repair_does_not_inject_compaction_without_stub():
+    merged = {"small_model": "sidonie/f", "agent": {"eliza": {}}}
+    detect_kilo.repair_system_agents(merged)
+    assert "compaction" not in merged["agent"]
+
+
+def test_compaction_model_env(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    existing = _c0_existing()
+    existing["agent"] = {"compaction": {"model": "sidonie/GLM-5.3-Flash"}}
+    monkeypatch.setenv("LAB_COMPACTION_MODEL", "session")
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert "compaction" not in written["agent"]
+
+    existing2 = _c0_existing()
+    existing2["agent"] = {"compaction": {"model": "sidonie/GLM-5.3-Flash"}}
+    monkeypatch.setenv("LAB_COMPACTION_MODEL", "sidonie/Qwen3.6-35B-A3B")
+    code, written = _c0_apply(tmp_path, existing2)
+    assert code == 0
+    assert written["agent"]["compaction"] == {"model": "sidonie/Qwen3.6-35B-A3B"}
+
+    existing3 = _c0_existing()
+    existing3["agent"] = {"compaction": {"model": "sidonie/GLM-5.3-Flash"}}
+    monkeypatch.setenv("LAB_COMPACTION_MODEL", "albert/inconnu")
+    code, written = _c0_apply(tmp_path, existing3)
+    assert code == 0
+    assert written["agent"]["compaction"] == {"model": "sidonie/GLM-5.3-Flash"}
+    assert "absent du catalogue" in capsys.readouterr().out
+
+    existing4 = _c0_existing()
+    existing4["agent"] = {"compaction": {"model": "sidonie/GLM-5.3-Flash"}}
+    monkeypatch.delenv("LAB_COMPACTION_MODEL", raising=False)
+    code, written = _c0_apply(tmp_path, existing4)
+    assert written["agent"]["compaction"] == {"model": "sidonie/GLM-5.3-Flash"}
+
+    existing5 = _c0_existing()
+    code, written = _c0_apply(tmp_path, existing5)
+    assert "compaction" not in written.get("agent", {})
+
+
+def test_context_report(monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    merged = _c0_existing()
+    merged["small_model"] = "sidonie/GLM-5.3-Flash"
+    merged["compaction"] = {"auto": False}
+    monkeypatch.setenv("KILO_DISABLE_AUTOCOMPACT", "1")
+    lines = detect_kilo.context_report(merged)
+    text = "\n".join(lines)
+    assert "sidonie/GLM-5.3-Flash" in text and "utilise" in text
+    assert "sidonie/Qwen3.6-35B-A3B" in text
+    assert "albert/deepseek-v4-flash" not in text
+    assert "catalogue/x" not in text
+    assert any("auto" in line and "false" in line for line in lines)
+    assert any("KILO_DISABLE_AUTOCOMPACT" in line for line in lines)
+    assert any("modele de resume" in line and "modele de la session" in line for line in lines)
+
+
+def test_apply_keeps_deny_first(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "sidonie/GLM-5.3-Flash=200000")
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    for name in ("eliza", "chef", "deliver", "qa", "ingest"):
+        edit = written["agent"][name]["permission"]["edit"]
+        assert isinstance(edit, dict)
+        keys = list(edit.keys())
+        assert keys[0] == "*"
+        assert edit["*"] == "deny"
+
+
+def test_merged_with_limits_validates(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "sidonie/GLM-5.3-Flash=200000")
+    code, written = _c0_apply(tmp_path, _c0_existing())
+    assert code == 0
+    blocking, _ = detect_kilo.validate(written, unknown="tolerate")
+    assert blocking == []
 
 
 def test_apply_installs_versioning_plugin(tmp_path, built):
