@@ -148,6 +148,26 @@ def test_bound_numbers_match_check_ok_findings(tmp_path: Path):
         assert any(n in line_ok for n in nums), cite
 
 
+def test_edition_of_ecss_date_tail():
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import edition_of  # noqa: WPS433
+
+    assert (
+        edition_of("extracts/ECSS-M-ST-10-01C15November2008.pdf.md")
+        == "15 November 2008"
+    )
+
+
+def test_sources_row_label_keeps_ecss_prefix(tmp_path: Path):
+    case = _copy_fixture(tmp_path)
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import render_plan  # noqa: WPS433
+
+    plan = render_plan(case / "output/chiffres.md", case, with_title=False)
+    row = next(s for s in plan["sources"] if s["num"] == 1)
+    assert "ECSS-M-ST-10-01C" in row["label"]
+
+
 def test_short_label_fallback(tmp_path: Path):
     case = _copy_fixture(tmp_path)
     sys.path.insert(0, str(HOME / "scripts"))

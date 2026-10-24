@@ -258,14 +258,13 @@ def _format_date_tail(tail: str) -> str:
     out: list[str] = []
     for ch in tail:
         if ch.isdigit():
+            if out and out[-1].isalpha():
+                out.append(" ")
             out.append(ch)
-        elif ch.isupper() and out and out[-1].isdigit():
-            out.extend([" ", ch])
-        elif ch.islower():
-            if out and out[-1].islower():
-                out.append(ch)
-            else:
-                out.extend([" ", ch])
+        elif ch.isalpha():
+            if out and out[-1].isdigit():
+                out.append(" ")
+            out.append(ch)
         else:
             out.append(ch)
     return "".join(out).strip() or "—"
@@ -439,20 +438,20 @@ def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str
     label_by_key: dict[str, str] = {}
     short_counts: dict[str, int] = {}
 
-    def label_for_key(key: str) -> str:
-        if key in label_by_key:
-            return label_by_key[key]
-        base = short_label(key)
+    def label_for_key(canonical: str, display_path: str) -> str:
+        if canonical in label_by_key:
+            return label_by_key[canonical]
+        base = short_label(display_path)
         short_counts[base] = short_counts.get(base, 0) + 1
         count = short_counts[base]
         label_text = base if count == 1 else f"{base} ({count})"
-        label_by_key[key] = label_text
+        label_by_key[canonical] = label_text
         return label_text
 
     for entry in numbered:
         key = doc_key(entry["label"])
         pages_by_key.setdefault(key, set()).add(entry["page"])
-        label_text = label_for_key(key)
+        label_text = label_for_key(key, entry["key"])
 
         extract = resolve_under_root(root, entry["label"].split("#", 1)[0])
         body, method = ("", "")
@@ -494,10 +493,10 @@ def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str
         pages = sorted(pages_by_key.get(key, set()))
         pages_s = ", ".join(str(p) for p in pages)
         title = _pdf_title(root, path_by_num[num]) if with_title else "—"
-        edition = edition_of(key)
+        edition = edition_of(path_by_num[num])
         row: dict[str, Any] = {
             "num": num,
-            "label": label_by_key.get(key, short_label(key)),
+            "label": label_by_key.get(key, short_label(path_by_num[num])),
             "edition": edition,
             "pages": pages_s,
             "path": path_by_num[num],
