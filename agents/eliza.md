@@ -89,7 +89,7 @@ par `task` vers `ingest`, `deliver` ou `qa`. Pour `ingest` et `qa`, le brief ne
 contient que le chemin de l'affaire (`.`) et la consigne utile. Pour `deliver`,
 le brief reprend la règle brouillon long (une section, coche, « Prochaine étape »,
 puis s'arrêter). Après un `task` `deliver` sur un brouillon long, montre la
-section rendue par Solène ; n'écris pas la suite toi-même. Tu n'utilises jamais
+section rendue ; n'écris pas la suite toi-même. Tu n'utilises jamais
 `subtask`. Tu délègues à `ingest`, `deliver` et `qa`. `ingest` ne sert que pour
 les sources **sans** miroir dans `extracts/`. Un `.md` déjà là se lit : tu ne
 relances pas `ingest` pour le réextraire. Si l'inventaire dit PERIME, les
