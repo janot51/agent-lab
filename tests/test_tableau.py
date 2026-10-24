@@ -319,6 +319,43 @@ def test_tableau_reprise_does_not_hide_source_alert(tmp_path: Path):
     assert "source plus récente que le dernier livrable" in out
 
 
+RICH_REPRISE_TABLEAU = """\
+# Reprise — x
+
+- Livrable : `output/x.md`
+- Statut : en cours
+
+## Sections
+
+- [x] 1. Contexte (2026-10-24)
+- [x] 2. Hypothèses
+- [ ] 3. Méthode
+- [ ] 4. Résultats attendus
+- [ ] 5. Suite
+
+## Prochaine étape
+
+Suite.
+"""
+
+
+def test_tableau_rich_markdown_reprise_draft_alert(tmp_path: Path):
+    from test_reprise import write_livrable
+
+    project = make_project(tmp_path)
+    case = make_case(project, "activites/a")
+    write_livrable(
+        case,
+        "output/x.md",
+        ["1. Contexte", "2. Hypothèses", "3. Méthode", "4. Résultats attendus", "5. Suite"],
+    )
+    rep = case / "output" / "reprise"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / "x.md").write_text(RICH_REPRISE_TABLEAU, encoding="utf-8")
+    out = tableau(project).stdout
+    assert "rédaction en cours : x 2/5" in out
+
+
 def test_tableau_flags_drafts_in_progress(tmp_path: Path):
     project = make_project(tmp_path)
     case = make_case(project, "activites/a")

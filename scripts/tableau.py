@@ -20,6 +20,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from carte import CarteError, ROLE_ORDER, find_project, role_of, safe_rel  # noqa: E402
+from reprise import parse_fields_from_text, statut_en_cours_value  # noqa: E402
 
 CASE_DIRS = ("sources", "extracts", "output", "analysis")
 SCAN_IGNORE = {
@@ -217,18 +218,11 @@ def last_output_mtime(case: Path) -> float:
 
 
 def _reprise_progress(text: str) -> tuple[str, int, int] | None:
-    statut = ""
-    sections: list[bool] = []
-    for line in text.splitlines():
-        low = line.strip().casefold()
-        if low.startswith("statut :"):
-            statut = line.split(":", 1)[1].strip().casefold()
-        if line.strip().lower().startswith("- [x]") or line.strip().lower().startswith("- [ ]"):
-            sections.append(line.strip().lower().startswith("- [x]"))
-    if statut != "en cours":
+    fields = parse_fields_from_text(text)
+    if not statut_en_cours_value(fields.statut):
         return None
-    n = len(sections)
-    k = sum(1 for c in sections if c)
+    n = len(fields.sections)
+    k = sum(1 for checked, _ in fields.sections if checked)
     return ("", k, n)
 
 
