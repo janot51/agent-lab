@@ -131,9 +131,10 @@ export function compactionContext(directory) {
       active.push({ rel: `output/reprise/${name}`, k, n })
     }
     if (!active.length) return []
-    const first = active[0]
+    active.sort((a, b) => a.rel.localeCompare(b.rel))
+    const listing = active.map((x) => `${x.rel} (${x.k}/${x.n})`).join(", ")
     return [
-      `Reprises en cours dans cette affaire : ${first.rel} (${first.k}/${first.n}). ` +
+      `Reprises en cours dans cette affaire : ${listing}. ` +
         "Après ce résumé, relis NOTES.md puis la reprise de la note en cours " +
         "(sinon demande laquelle à l'utilisateur) avant tout edit.",
     ]

@@ -80,7 +80,7 @@ describe("reprise par note", () => {
 })
 
 describe("compactionContext", () => {
-  it("liste les reprises en cours uniquement", () => {
+  it("liste toutes les reprises en cours dans une seule chaîne", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-reprise-"))
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
@@ -89,13 +89,18 @@ describe("compactionContext", () => {
       path.join(rep, "a.md"),
       "Statut : en cours\n- [x] s\n- [x] s\n- [ ] s\n- [ ] s\n- [ ] s\n",
     )
-    fs.writeFileSync(path.join(rep, "b.md"), "Statut : terminé\n- [x] s\n")
+    fs.writeFileSync(
+      path.join(rep, "b.md"),
+      "Statut : en cours\n- [ ] s\n- [ ] s\n- [ ] s\n",
+    )
+    fs.writeFileSync(path.join(rep, "c.md"), "Statut : terminé\n- [x] s\n")
     const out = compactionContext(dir)
     assert.equal(out.length, 1)
-    assert.ok(out[0].includes("output/reprise/a.md"))
-    assert.ok(out[0].includes("2/5"))
+    assert.ok(out[0].includes("output/reprise/a.md (2/5)"))
+    assert.ok(out[0].includes("output/reprise/b.md (0/3)"))
     assert.ok(out[0].includes("relis NOTES.md"))
-    assert.ok(!out[0].includes("b.md"))
+    assert.ok(out[0].includes("demande laquelle"))
+    assert.ok(!out[0].includes("c.md"))
   })
 
   it("renvoie vide sans dossier reprise", () => {

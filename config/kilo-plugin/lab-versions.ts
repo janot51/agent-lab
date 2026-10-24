@@ -129,8 +129,12 @@ function reprisePresent(root: string, rel: string): boolean {
   if (existsSync(perNote)) return true
   const legacy = path.join(root, "output", "REPRISE.md")
   if (!existsSync(legacy)) return false
-  const text = readFileSync(legacy, "utf8")
-  return legacyRepriseNames(text).includes(stem)
+  try {
+    const text = readFileSync(legacy, "utf8")
+    return legacyRepriseNames(text).includes(stem)
+  } catch {
+    return false
+  }
 }
 
 function enforceDraftGuard(tool: string, args: any, t: Target): void {
