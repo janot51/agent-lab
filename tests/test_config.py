@@ -997,8 +997,9 @@ def test_apply_keeps_deny_first(tmp_path, monkeypatch):
 
 def test_context_limit_non_dict_limit_blocks_apply(tmp_path, monkeypatch):
     _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "sidonie/GLM-5.3-Flash=200000")
     existing = _c0_existing()
-    existing["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["limit"] = []
+    existing["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["limit"] = [1]
     (tmp_path / "kilo.jsonc").write_text(
         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
