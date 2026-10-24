@@ -155,15 +155,28 @@ function followingContent(lines, i) {
   return null
 }
 
+function followingStatutValue(lines, i) {
+  for (let j = i + 1; j < lines.length; j++) {
+    const t = lines[j].trim()
+    if (!t) continue
+    if (/^#{1,6}\s/.test(t)) return null
+    const norm = normalizeLabelLine(t)
+    const m = norm.match(/^Statut\s*:\s*(.+)$/i)
+    if (m) return cleanFieldValue(m[1])
+  }
+  return null
+}
+
 export function repriseStatutEnCours(text) {
   const lines = String(text ?? "").split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     const norm = normalizeLabelLine(lines[i])
     const m = norm.match(/^Statut\s*:\s*(.+)$/i)
     if (m) return statutEnCoursValue(m[1])
-    if (norm.toLowerCase() === "statut") {
-      const v = followingContent(lines, i)
-      return v !== null && statutEnCoursValue(v)
+    if (foldStatut(norm) === "statut") {
+      const v = followingStatutValue(lines, i)
+      if (v === null) continue
+      return statutEnCoursValue(v)
     }
   }
   return false

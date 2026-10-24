@@ -94,6 +94,18 @@ def following_content(lines: list[str], i: int) -> str | None:
         return clean_field_value(s)
     return None
 
+def following_statut_value(lines: list[str], i: int) -> str | None:
+    for j in range(i + 1, len(lines)):
+        s = lines[j].strip()
+        if not s:
+            continue
+        if HEADING_RE.match(s):
+            return None
+        norm = normalize_label_line(s)
+        if m := STATUT_RE.match(norm):
+            return clean_field_value(m.group(1))
+    return None
+
 def parse_fields_from_text(text: str) -> FieldParse:
     out = FieldParse()
     lines = text.splitlines()
@@ -115,7 +127,7 @@ def parse_fields_from_text(text: str) -> FieldParse:
             out.statut = clean_field_value(m.group(1))
             got_st = True
         elif not got_st and low == "statut":
-            if v := following_content(lines, i):
+            if v := following_statut_value(lines, i):
                 out.statut = v
                 got_st = True
         elif not got_pro and (m := PROCHAINE_RE.match(norm)):
