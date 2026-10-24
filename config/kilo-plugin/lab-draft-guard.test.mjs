@@ -2,8 +2,11 @@ import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import {
   countH2,
+  DRAFT_BLOCK_MESSAGE,
   draftWriteBlocked,
   isDraftGuardTarget,
+  legacyRepriseNames,
+  repriseRelFor,
 } from "./lab-draft-guard.mjs"
 
 describe("countH2", () => {
@@ -41,5 +44,33 @@ describe("draftWriteBlocked", () => {
       draftWriteBlocked("output/REPRISE.md", "", "## a\n## b\n## c\n## d\n", false),
       null,
     )
+  })
+})
+
+describe("reprise par note", () => {
+  it("isDraftGuardTarget exclut output/reprise/", () => {
+    assert.equal(isDraftGuardTarget("output/reprise/note.md"), false)
+    assert.equal(isDraftGuardTarget("output\\reprise\\note.md"), false)
+    assert.equal(isDraftGuardTarget("output/REPRISE.md"), false)
+    assert.equal(isDraftGuardTarget("output/note.md"), true)
+  })
+
+  it("repriseRelFor", () => {
+    assert.equal(repriseRelFor("output/note.md"), "output/reprise/note.md")
+    assert.equal(repriseRelFor("output/a/b.md"), "output/reprise/b.md")
+    assert.equal(
+      repriseRelFor("Users/x/aff/output/note.md"),
+      "output/reprise/note.md",
+    )
+  })
+
+  it("legacyRepriseNames", () => {
+    const t = "Livrable : output/foo.md\nVoir output/bar/baz.md aussi\n"
+    assert.deepEqual(legacyRepriseNames(t).sort(), ["baz", "foo"])
+  })
+
+  it("message de blocage cite output/reprise/", () => {
+    assert.ok(DRAFT_BLOCK_MESSAGE.includes("output/reprise/"))
+    assert.ok(!DRAFT_BLOCK_MESSAGE.includes("cree output/REPRISE.md"))
   })
 })

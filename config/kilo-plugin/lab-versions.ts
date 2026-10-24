@@ -10,7 +10,11 @@ import type { Plugin } from "@kilocode/plugin"
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { draftWriteBlocked, projectMarkdownAfterTool } from "./lab-draft-guard.mjs"
+import {
+  draftWriteBlocked,
+  legacyRepriseNames,
+  projectMarkdownAfterTool,
+} from "./lab-draft-guard.mjs"
 
 // Meme chaine que GIT_MARKER dans editors/vscode-cite/diff-logic.js.
 const MARKER = "# agent-lab : versionnage des Markdown de l'affaire"
@@ -116,8 +120,16 @@ async function ensureRepo(root: string): Promise<boolean> {
   return true
 }
 
-function reprisePresent(root: string): boolean {
-  return existsSync(path.join(root, "output", "REPRISE.md"))
+function reprisePresent(root: string, rel: string): boolean {
+  const norm = rel.replace(/\\/g, "/")
+  const base = norm.split("/").pop() ?? ""
+  const stem = base.endsWith(".md") ? base.slice(0, -3) : base
+  const perNote = path.join(root, "output", "reprise", `${stem}.md`)
+  if (existsSync(perNote)) return true
+  const legacy = path.join(root, "output", "REPRISE.md")
+  if (!existsSync(legacy)) return false
+  const text = readFileSync(legacy, "utf8")
+  return legacyRepriseNames(text).includes(stem)
 }
 
 function enforceDraftGuard(tool: string, args: any, t: Target): void {
@@ -125,7 +137,7 @@ function enforceDraftGuard(tool: string, args: any, t: Target): void {
   const before = existsSync(t.abs) ? readFileSync(t.abs, "utf8") : ""
   const after = projectMarkdownAfterTool(tool, args, before)
   if (after === null) return
-  const msg = draftWriteBlocked(t.rel, before, after, reprisePresent(t.root))
+  const msg = draftWriteBlocked(t.rel, before, after, reprisePresent(t.root, t.rel))
   if (msg) throw new Error(msg)
 }
 

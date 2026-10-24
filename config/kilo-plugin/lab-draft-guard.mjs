@@ -1,7 +1,7 @@
 /** Logique pure brouillon long (partagée plugin + tests node). */
 
 export const DRAFT_BLOCK_MESSAGE =
-  "Brouillon long : cree output/REPRISE.md, pose une seule section (## ), coche dans REPRISE.md, puis arrete-toi."
+  "Brouillon long : cree output/reprise/<nom>.md (une case par section), pose une seule section (## ), coche dans la reprise, puis arrete-toi."
 
 /** Titres de niveau 2 uniquement (ligne commençant par `## `, pas `###`). */
 export function countH2(markdown) {
@@ -20,7 +20,30 @@ export function isDraftGuardTarget(relPath) {
   const norm = String(relPath ?? "").replace(/\\/g, "/")
   const base = norm.split("/").pop() ?? ""
   if (base === "REPRISE.md" || base === "NOTES.md") return false
+  if (norm.includes("output/reprise/")) return false
   return norm.includes("output/") && norm.endsWith(".md")
+}
+
+/** Chemin relatif de la reprise pour un livrable output/….md */
+export function repriseRelFor(relPath) {
+  const norm = String(relPath ?? "").replace(/\\/g, "/")
+  const idx = norm.toLowerCase().lastIndexOf("/output/")
+  const rel = idx === -1 ? norm : norm.slice(idx + 1)
+  const base = rel.split("/").pop() ?? ""
+  const stem = base.endsWith(".md") ? base.slice(0, -3) : base
+  return `output/reprise/${stem}.md`
+}
+
+const LEGACY_LIVRABLE_RE = /output\/([^\s`/]+(?:\/[^\s`]+)*)\.md/gi
+
+/** Noms de base des livrables cites dans un ancien REPRISE.md */
+export function legacyRepriseNames(text) {
+  const names = new Set()
+  for (const m of String(text ?? "").matchAll(LEGACY_LIVRABLE_RE)) {
+    const parts = m[1].split("/")
+    names.add(parts[parts.length - 1])
+  }
+  return [...names]
 }
 
 /**
