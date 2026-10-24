@@ -910,6 +910,51 @@ def test_docx_cite_style_chemin_keeps_old_label(tmp_path: Path):
     assert "../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12" in text
 
 
+def _bracket_citation_note(case: Path) -> Path:
+    (case / "analysis").mkdir(exist_ok=True)
+    (case / "analysis" / "calc.py").write_text("print(1)\n", encoding="utf-8")
+    md = case / "output" / "brackets.md"
+    md.write_text(
+        "Calcul 3,5 [../analysis/calc.py#calcul] puis [../extracts/spec_courte.pdf.md#page:1].\n\n"
+        "Legacy [../../extracts/spec_courte.pdf.md#page:1] fin.\n",
+        encoding="utf-8",
+    )
+    return md
+
+
+def test_docx_chemin_preserves_bracketed_citation_text(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = _bracket_citation_note(case)
+    out = case / "output" / "brackets.docx"
+    assert (
+        write(
+            "docx",
+            ["--in", str(md), "--out", str(out), "--cite-style", "chemin"],
+            case,
+        ).returncode
+        == 0
+    )
+    document = Document(str(out))
+    expected = [line for line in md.read_text(encoding="utf-8").splitlines() if line.strip()]
+    got = [p.text for p in document.paragraphs if p.text.strip()]
+    assert got == expected
+
+
+def test_docx_numero_keeps_brackets_on_calcul_and_legacy(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = _bracket_citation_note(case)
+    out = case / "output" / "brackets.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    joined = "\n".join(p.text for p in document.paragraphs)
+    assert "[../analysis/calc.py#calcul]" in joined
+    assert "[../../extracts/spec_courte.pdf.md#page:1]" in joined
+
+
 def test_docx_no_links_keeps_old_label(tmp_path: Path):
     from docx import Document
 

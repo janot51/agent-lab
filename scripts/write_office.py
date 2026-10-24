@@ -1146,11 +1146,55 @@ def _add_styled_runs(
         for match in matches:
             if match.start() < cursor:
                 continue
-            start, end = match.start(), match.end()
-            if start > cursor and text[start - 1] == "[":
-                start -= 1
-            if end < len(text) and text[end] == "]":
-                end += 1
+            mstart, mend = match.start(), match.end()
+            label = match.group(0)
+            numbered = None
+            raw = None
+            if cite_plan:
+                if (
+                    mstart > 0
+                    and text[mstart - 1] == "["
+                    and mend < len(text)
+                    and text[mend] == "]"
+                ):
+                    raw = text[mstart - 1 : mend + 1]
+                    rank = state.get(raw, 0)
+                    numbered = by_raw_rank.get((raw, rank)) or first_by_raw.get(raw)
+                    if numbered:
+                        state[raw] = rank + 1
+
+            if not numbered:
+                before = text[cursor:mstart]
+                if before:
+                    for style, chunk in inline_tokens(before):
+                        run = paragraph.add_run(chunk)
+                        if style == "b":
+                            run.bold = True
+                        elif style == "i":
+                            run.italic = True
+                        elif style == "code":
+                            run.font.name = "Consolas"
+                if match.group(0).lower().endswith("#calcul"):
+                    paragraph.add_run(label)
+                elif match.groupdict().get("page") is None:
+                    paragraph.add_run(label)
+                else:
+                    cite_path = match.group("path").replace("\\", "/")
+                    if cite_path.startswith("../"):
+                        cite_path = cite_path[3:]
+                    page = int(match.group("page"))
+                    target, err = resolve_openable(case, cite_path, page)
+                    if target is not None:
+                        href = _relative_link(out_path, target)
+                        _paragraph_hyperlink(paragraph, href, label)
+                    else:
+                        paragraph.add_run(label)
+                        if err:
+                            log.warning("lien docx ignore : %s", err)
+                cursor = mend
+                continue
+
+            start, end = mstart - 1, mend + 1
             before = text[cursor:start]
             if before:
                 for style, chunk in inline_tokens(before):
@@ -1161,35 +1205,20 @@ def _add_styled_runs(
                         run.italic = True
                     elif style == "code":
                         run.font.name = "Consolas"
-            label = match.group(0)
-            raw = text[start:end]
-            rank = state.get(raw, 0)
-            state[raw] = rank + 1
-            numbered = by_raw_rank.get((raw, rank)) or first_by_raw.get(raw)
-            if match.group(0).lower().endswith("#calcul"):
-                paragraph.add_run(raw if numbered else label)
-            elif match.groupdict().get("page") is None:
-                paragraph.add_run(raw if raw.startswith("[") else label)
+            cite_path = match.group("path").replace("\\", "/")
+            if cite_path.startswith("../"):
+                cite_path = cite_path[3:]
+            page = int(match.group("page"))
+            target, err = resolve_openable(case, cite_path, page)
+            visible = f"[{numbered['num']} p.{numbered['page']}]"
+            if target is not None:
+                href = _relative_link(out_path, target)
+                tooltip = numbered.get("office")
+                _paragraph_hyperlink(paragraph, href, visible, tooltip=tooltip)
             else:
-                cite_path = match.group("path").replace("\\", "/")
-                if cite_path.startswith("../"):
-                    cite_path = cite_path[3:]
-                page = int(match.group("page"))
-                target, err = resolve_openable(case, cite_path, page)
-                if numbered:
-                    visible = f"[{numbered['num']} p.{numbered['page']}]"
-                elif raw.startswith("["):
-                    visible = raw
-                else:
-                    visible = label
-                if target is not None:
-                    href = _relative_link(out_path, target)
-                    tooltip = numbered.get("office") if numbered else None
-                    _paragraph_hyperlink(paragraph, href, visible, tooltip=tooltip)
-                else:
-                    paragraph.add_run(visible)
-                    if err:
-                        log.warning("lien docx ignore : %s", err)
+                paragraph.add_run(visible)
+                if err:
+                    log.warning("lien docx ignore : %s", err)
             cursor = end
         tail = text[cursor:]
         if tail:
