@@ -114,8 +114,12 @@ export function normalizeLabelLine(line) {
   }
   const m = s.match(/^(.*?)(\s*:\s*)(.*)$/)
   if (m) {
-    const label = m[1].replace(/\*\*|__/g, "")
-    const value = m[3].replace(/^(\*\*|__)+/, "")
+    const rawLabel = m[1]
+    const label = rawLabel.replace(/\*\*|__/g, "")
+    let value = m[3]
+    if (rawLabel.split("**").length - 1) % 2 === 1 || (rawLabel.split("__").length - 1) % 2 === 1) {
+      value = value.replace(/^(\*\*|__)+/, "")
+    }
     s = label + m[2] + value
   } else {
     s = s.replace(/\*\*|__/g, "")
@@ -130,7 +134,7 @@ function foldStatut(s) {
     .toLowerCase()
 }
 
-function cleanFieldValue(val) {
+export function cleanFieldValue(val) {
   let v = String(val ?? "").trim()
   const pairs = [
     ["**", "**"],

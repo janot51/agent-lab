@@ -42,6 +42,61 @@ def test_prochaine_etape_preserves_dunder_init(tmp_path):
     assert prochaine in out.stdout
 
 
+def test_livrable_bold_wrap_entire_path(tmp_path):
+    mod = load_reprise_module()
+    case = make_case(tmp_path)
+    write_livrable(case, "output/a_b.md", ["A", "B", "C", "D"])
+    write_reprise_body(
+        case,
+        "ab2",
+        "Livrable : **output/a_b.md**\nStatut : en cours\n",
+    )
+    r = mod.collect(case)[0]
+    assert r.livrable == "output/a_b.md"
+
+
+def test_prochaine_etape_bold_word_mid_phrase_unchanged(tmp_path):
+    mod = load_reprise_module()
+    case = make_case(tmp_path)
+    write_livrable(case, "output/p2.md", ["A", "B", "C", "D"])
+    prochaine = "**Pose** la section 2"
+    write_reprise_body(
+        case,
+        "p2",
+        "\n".join(
+            [
+                "Livrable : output/p2.md",
+                "Statut : en cours",
+                f"Prochaine étape : {prochaine}",
+            ]
+        )
+        + "\n",
+    )
+    r = mod.collect(case)[0]
+    assert r.prochaine == prochaine
+
+
+def test_prochaine_etape_init_dunder_suffix_unchanged(tmp_path):
+    mod = load_reprise_module()
+    case = make_case(tmp_path)
+    write_livrable(case, "output/p3.md", ["A", "B", "C", "D"])
+    prochaine = "__init__.py à relire"
+    write_reprise_body(
+        case,
+        "p3",
+        "\n".join(
+            [
+                "Livrable : output/p3.md",
+                "Statut : en cours",
+                f"Prochaine étape : {prochaine}",
+            ]
+        )
+        + "\n",
+    )
+    r = mod.collect(case)[0]
+    assert r.prochaine == prochaine
+
+
 def test_bold_livrable_label_backtick_path(tmp_path):
     mod = load_reprise_module()
     case = make_case(tmp_path)

@@ -72,8 +72,11 @@ def normalize_label_line(line: str) -> str:
             break
     m = re.match(r"^(.*?)(\s*:\s*)(.*)$", s)
     if m:
-        label = re.sub(r"\*\*|__", "", m.group(1))
-        value = re.sub(r"^(\*\*|__)+", "", m.group(3))
+        raw_label = m.group(1)
+        label = re.sub(r"\*\*|__", "", raw_label)
+        value = m.group(3)
+        if raw_label.count("**") % 2 == 1 or raw_label.count("__") % 2 == 1:
+            value = re.sub(r"^(\*\*|__)+", "", value)
         s = label + m.group(2) + value
     else:
         s = re.sub(r"\*\*|__", "", s)

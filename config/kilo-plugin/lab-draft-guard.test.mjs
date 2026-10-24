@@ -13,6 +13,7 @@ import {
   repriseRelFor,
   repriseStatutEnCours,
   normalizeLabelLine,
+  cleanFieldValue,
 } from "./lab-draft-guard.mjs"
 
 describe("normalizeLabelLine", () => {
@@ -21,6 +22,13 @@ describe("normalizeLabelLine", () => {
       normalizeLabelLine("Livrable : output/my__file.md"),
       "Livrable : output/my__file.md",
     )
+  })
+
+  it("Livrable avec chemin entièrement en gras", () => {
+    const norm = normalizeLabelLine("Livrable : **output/a_b.md**")
+    const m = norm.match(/^Livrable\s*:\s*(.+)$/i)
+    assert.ok(m)
+    assert.equal(cleanFieldValue(m[1]), "output/a_b.md")
   })
 })
 

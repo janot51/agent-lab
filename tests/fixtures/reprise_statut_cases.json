@@ -48,5 +48,25 @@
     "id": "heading_statut_vide_puis_termine_nu",
     "body": "## Statut\n\nterminé\n",
     "en_cours": false
+  },
+  {
+    "id": "statut_liste_bold_wrap_en_cours",
+    "body": "- Statut : **en cours**\n",
+    "en_cours": true
+  },
+  {
+    "id": "statut_dunder_wrap_en_cours",
+    "body": "Statut : __en cours__\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_puce_en_cours",
+    "body": "## Statut\n\n- En cours\n",
+    "en_cours": true
+  },
+  {
+    "id": "heading_statut_puce_termine",
+    "body": "## Statut\n\n- terminé\n",
+    "en_cours": false
   }
 ]
