@@ -366,6 +366,9 @@ def substitutions() -> dict[str, str]:
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
         "{{PYTHON}}": python.as_posix(),
         "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
+        "{{ALBERT_URL}}": env_value(
+            "LAB_ALBERT_URL", "https://A-RENSEIGNER-albert/v1"
+        ),
         "{{LAB_LLM_API_KEY}}": env_value("LAB_LLM_API_KEY", "A-RENSEIGNER"),
         "{{MODEL_FLASH}}": env_value("MODEL_FLASH", "A-RENSEIGNER-flash"),
         "{{MODEL_QWEN}}": env_value("MODEL_QWEN", "A-RENSEIGNER-qwen"),
@@ -381,12 +384,10 @@ def substitutions() -> dict[str, str]:
 def render_agents(agents: dict[str, Any], subs: dict[str, str]) -> dict[str, Any]:
     """Substitue les Model IDs des agents.
 
-    Le frontmatter porte `sidonie/{{MODEL_*}}`, comme les autres agents.
-    Exception : si `MODEL_VISION` contient deja un provider
-    (`albert/gemma-4-31b-it`), ne pas laisser le prefixe `sidonie/`.
-    `sidonie/albert/…` ne resout ni chez Sidonie ni chez Albert. Le catalogue
-    Albert n'est pas recopié ici : `deep_merge` conserve le provider deja
-    declare par l'utilisateur.
+    Le frontmatter peut porter sidonie/{{MODEL_*}} ; depuis 23079f6 les agents
+    ont un ID albert/... ecrit en dur. Un MODEL_VISION deja qualifie ne recoit
+    pas le prefixe sidonie/. Le catalogue albert est declare dans kilo.base.jsonc ;
+    deep_merge garde le bloc de l'utilisateur.
     """
     rendered = json.dumps(agents, ensure_ascii=False)
     vision_id = subs.get("{{MODEL_VISION}}", "")

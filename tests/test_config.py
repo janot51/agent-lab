@@ -355,19 +355,26 @@ def test_doc_write_skill_keeps_drafts_out_of_extracts():
 
 
 def test_agent_models_resolve_to_the_declared_provider(built: dict):
-    provider = next(iter(built["provider"]))
+    """Invariant : chaque modele reference est declare et active. Depuis 23079f6
+    les agents sont sur albert ; sidonie reste declare."""
+    enabled = built["enabled_providers"]
+    providers = built["provider"]
+
+    def check_model(label: str, model: str) -> None:
+        assert model.count("/") == 1, f"{label} : forme provider/id attendue, got {model}"
+        p, mid = model.split("/", 1)
+        assert p in providers, f"{label} : provider {p!r} non declare pour {model}"
+        assert p in enabled, f"{label} : provider {p!r} absent de enabled_providers"
+        assert mid in providers[p]["models"], (
+            f"{label} : {mid!r} absent du catalogue de {p}"
+        )
+
     for name, agent in built["agent"].items():
         if agent.get("disable") is True:
             continue
-        model = agent["model"]
-        if name == "vision" and not model.startswith(provider + "/"):
-            # MODEL_VISION deja qualifie (ex. albert/gemma-4-31b-it) : pas de
-            # second prefixe. Le catalogue de ce provider reste celui du user.
-            assert model.count("/") == 1, model
-            continue
-        assert model.startswith(provider + "/"), (
-            f"{name} pointe vers un provider inconnu : {model}"
-        )
+        check_model(name, agent["model"])
+    check_model("model", built["model"])
+    check_model("small_model", built["small_model"])
 
 
 def test_slash_commands_exist_and_are_routed(built: dict):
@@ -1528,3 +1535,68 @@ def test_apply_still_rejects_broken_patch(tmp_path, built):
     broken["mcp"]["lab"]["command"] = "pas-un-tableau"
     assert detect_kilo.apply_v7(broken, tmp_path, force=False) == 1
     assert json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8")) == {}
+
+
+def test_agents_use_albert_as_written_in_frontmatter(built: dict):
+    """Garde-fou : les modeles agents restent ceux de agents/*.md (23079f6)."""
+    text_agents = ("chef", "eliza", "qa", "deliver", "ingest", "lint")
+    for name in text_agents:
+        assert built["agent"][name]["model"] == "albert/deepseek-v4-flash"
+    assert built["agent"]["vision"]["model"] == "albert/gemma-4-31b-it"
+
+
+def test_sidonie_stays_declared_and_enabled(built: dict):
+    """Garde-fou : sidonie reste declare et dans enabled_providers."""
+    assert "sidonie" in built["provider"]
+    assert "sidonie" in built["enabled_providers"]
+    sidonie_models = built["provider"]["sidonie"]["models"]
+    subs = detect_kilo.substitutions()
+    for env_key in ("{{MODEL_FLASH}}", "{{MODEL_QWEN}}", "{{MODEL_QWEN_THINK}}"):
+        mid = subs[env_key]
+        assert mid in sidonie_models, f"{mid} manquant dans le catalogue sidonie"
+
+
+def test_albert_block_has_no_secret():
+    raw = json.loads(detect_kilo.strip_jsonc((HOME / "config" / "kilo.base.jsonc").read_text()))
+    assert raw["provider"]["albert"]["options"]["apiKey"] == "{env:ALBERT_API_KEY}"
+    for prov in raw["provider"].values():
+        key = prov.get("options", {}).get("apiKey", "")
+        assert key.startswith("{{") or key.startswith("{env:"), key
+
+
+def test_built_albert_key_stays_an_env_reference(built: dict):
+    assert (
+        built["provider"]["albert"]["options"]["apiKey"] == "{env:ALBERT_API_KEY}"
+    )
+
+
+def test_albert_base_declares_no_limit(built: dict):
+    for mid, entry in built["provider"]["albert"]["models"].items():
+        assert "limit" not in entry, f"albert/{mid} ne doit pas avoir limit dans la base"
+
+
+def test_gemma_declares_image_input(built: dict):
+    gemma = built["provider"]["albert"]["models"]["gemma-4-31b-it"]
+    assert gemma["modalities"] == {
+        "input": ["text", "image"],
+        "output": ["text"],
+    }
+
+
+def test_albert_window_comes_from_lab_model_context(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_MODEL_CONTEXT", "albert/deepseek-v4-flash=131072")
+    monkeypatch.setenv("LAB_MODEL_OUTPUT", "albert/deepseek-v4-flash=16384")
+    existing = {
+        "provider": {
+            "sidonie": {
+                "npm": "@ai-sdk/openai-compatible",
+                "options": {"baseURL": "http://sidonie.example/v1"},
+                "models": {"GLM-5.3-Flash": {"name": "GLM"}},
+            }
+        }
+    }
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    ds = written["provider"]["albert"]["models"]["deepseek-v4-flash"]
+    assert ds["limit"] == {"context": 131072, "output": 16384}

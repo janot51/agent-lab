@@ -15,8 +15,8 @@
 {
   "$schema": "https://app.kilo.ai/config.json",
 
-  // --- Provider OpenAI-compatible d'entreprise (Sidonie) -----------------
-  "enabled_providers": ["sidonie"],
+  // --- Providers OpenAI-compatibles : Albert (defaut des agents, 23079f6) et Sidonie (optionnel)
+  "enabled_providers": ["sidonie", "albert"],
   "provider": {
     "sidonie": {
       "npm": "@ai-sdk/openai-compatible",
@@ -33,11 +33,33 @@
         // et aucun harness ne l'expose. C'est une demande a l'administrateur.
         "{{MODEL_QWEN_THINK}}": { "name": "Qwen thinking - plan et controle" }
       }
+    },
+    // cle jamais ecrite ici : Kilo lit la variable ALBERT_API_KEY
+    // pas de limit : la fenetre se pose par LAB_MODEL_CONTEXT
+    // sans modalities image, Kilo remplace l'image par une erreur
+    // ton bloc albert existant garde ses options au merge
+    "albert": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "albert",
+      "options": {
+        "baseURL": "{{ALBERT_URL}}",
+        "apiKey": "{env:ALBERT_API_KEY}"
+      },
+      "models": {
+        "deepseek-v4-flash": { "name": "DeepSeek V4 Flash - agents texte" },
+        "gemma-4-31b-it": {
+          "name": "Gemma 4 31B - agent vision",
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        }
+      }
     }
   },
 
-  "model": "sidonie/{{MODEL_QWEN_THINK}}",
-  "small_model": "sidonie/{{MODEL_FLASH}}",
+  "model": "albert/deepseek-v4-flash",
+  "small_model": "albert/deepseek-v4-flash",
   "default_agent": "eliza",
 
   // Le plugin lab-versions fait de chaque affaire un depot git limite aux
