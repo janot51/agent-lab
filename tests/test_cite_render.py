@@ -307,3 +307,58 @@ def test_markdown_sources_unchanged(tmp_path: Path):
         case,
     )
     assert digest_tree() == before
+
+
+def test_front_matter_citation_not_numbered_only_body(tmp_path: Path):
+    case = _copy_fixture(tmp_path)
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import numbered_citations  # noqa: WPS433
+
+    text = (
+        "---\n"
+        "cite: [../extracts/spec_courte.pdf.md#page:1]\n"
+        "---\n\n"
+        "Corps [../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12].\n"
+    )
+    raws = [c["raw"] for c in numbered_citations(text)]
+    assert len(raws) == 1
+    assert "ECSS-M-ST-10-01C15November2008" in raws[0]
+    assert not any("spec_courte" in raw for raw in raws)
+
+
+def test_case_insensitive_same_number_spec_courte(tmp_path: Path):
+    case = _copy_fixture(tmp_path)
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import numbered_citations  # noqa: WPS433
+
+    text = (
+        "A [../extracts/Spec_Courte.pdf.md#page:1] et "
+        "B [../sources/spec_courte.pdf#page:2].\n"
+    )
+    nums = [c["num"] for c in numbered_citations(text)]
+    assert nums == [1, 1]
+
+
+def test_write_office_export_leaves_markdown_sha256(tmp_path: Path):
+    case = _copy_fixture(tmp_path)
+    import pymupdf
+
+    for name in ("ECSS-M-ST-10-01C15November2008.pdf", "spec_courte.pdf"):
+        pdf = case / "sources" / name
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.save(pdf)
+        doc.close()
+
+    md = case / "output" / "chiffres.md"
+
+    def digest_md() -> str:
+        return hashlib.sha256(md.read_bytes()).hexdigest()
+
+    before = digest_md()
+    docx = case / "output" / "chiffres.docx"
+    pdf = case / "output" / "chiffres.pdf"
+    assert run_script("write_office.py", ["docx", "--in", str(md), "--out", str(docx)], case).returncode == 0
+    assert run_script("write_office.py", ["pdf", "--in", str(md), "--out", str(pdf)], case).returncode == 0
+    assert digest_md() == before
