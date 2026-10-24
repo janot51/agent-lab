@@ -4,7 +4,8 @@ description: >-
   Produce Office and PDF deliverables: DOCX reports, XLSX workbooks, PDF
   documents. Use when the user says "sors un Word", "génère un rapport",
   "fais-moi un Excel", "produis le PV", "exporte en PDF", "rédige le compte
-  rendu", "mets ça dans un tableau Excel", "brouillon long", "REPRISE.md",
+  rendu", "mets ça dans un tableau Excel", "brouillon long", "output/reprise/",
+  "reprise",
   "une section par tour", or asks for any .docx .xlsx .pdf output. NEVER build
   the file yourself with python-docx, openpyxl, python-pptx, reportlab or a
   LibreOffice command line.
@@ -17,15 +18,44 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 ## Procédure
 
 1. **Brouillon long** : une section vaut un titre `## `. Au plus trois `## `
-   dans le livrable : rédige en un tour, sans journal. Au-delà, avant la
-   première ligne du fichier cible, crée `output/REPRISE.md` s'il manque :
-   livrable cible, une case par section, « Sources à relire : » (chemins
-   seulement), « Prochaine étape : ». Aucun nombre, aucune citation
-   `…#page:N` ; ne le passe jamais à `/qa` ni à `doc_write_*`. Pose une seule
-   section par `edit` sur la dernière ligne non vide (400 mots au plus). Coche
-   la case, mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans
-   ce tour ; le suivant est `/reprendre` ou un nouveau message. Avant
-   « terminé », vérifie que toutes les cases sont cochées.
+   dans le livrable : rédige en un tour, sans fichier de reprise. Au-delà,
+   avant la première ligne du livrable, crée `output/reprise/<nom>.md` (nom de
+   base du livrable) s'il manque, au format ci-dessous.
+   Aucune ligne de la reprise ne commence par `#`.
+   Pose une seule section par `edit` sur la
+   dernière ligne non vide (400 mots au plus). Coche la case avec la date, mets
+   à jour « Prochaine étape ». S'arrête : plus aucun outil dans ce tour ; le
+   suivant est `/reprendre` ou un nouveau message. Promotion : un fait ancré,
+   une valeur `method:vlm` ou `method:ocr`, une contradiction ou une décision
+   qui vaut au-delà de cette note vont dans NOTES.md tout de suite (Eliza ou
+   chef l'écrit ; deliver rend un bloc `### À AJOUTER DANS NOTES.md`), avant de
+   continuer la section, avec l'ancre ou « à confirmer ». Avant « Statut :
+   terminé », Eliza ou chef appelle
+   `case_digest(kind="reprise", files="verifier:<nom>")` ; « terminé » n'est
+   écrit que sur `COHÉRENT`.
+
+   ```
+   Reprise — <nom>
+   Livrable : output/<chemin relatif>.md
+   Statut : en cours
+   Créée : AAAA-MM-JJ
+
+   Sections :
+   - [x] <titre exact du 1er ## du livrable> (AAAA-MM-JJ)
+   - [ ] <titre exact du 2e ##>
+
+   Renvois NOTES.md :
+   - Décisions du AAAA-MM-JJ (choix de la valeur retenue)
+
+   Décisions de rédaction :
+   - AAAA-MM-JJ : <une ligne : plan, ordre, ton, périmètre de la note>
+
+   Sources à relire :
+   - `extracts/<fichier>.pdf.md` p. 12, 14
+
+   Prochaine étape : <une phrase : quelle section, avec quoi>
+   ```
+
    Compaction : quand la fenêtre se remplit, Kilo résume la conversation et
    efface les vieux résultats d'outils (`[Old tool result content cleared]`).
    Avant toute lecture longue (un extrait entier, plusieurs pages) et à la fin

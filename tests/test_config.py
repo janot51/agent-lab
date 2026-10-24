@@ -1226,7 +1226,10 @@ def test_reprise_file_is_writable_by_chef_and_deliver(built: dict):
     deliver_edit = _agent_edit_permission("deliver")
     ingest_edit = _agent_edit_permission("ingest")
     qa_edit = _agent_edit_permission("qa")
-    paths = ("output/REPRISE.md", "Users/x/affaire/output/REPRISE.md")
+    paths = (
+        "output/reprise/note.md",
+        "Users/x/affaire/output/reprise/note.md",
+    )
     for path in paths:
         for edit in (eliza_edit, chef_edit):
             assert last_edit(path, edit) == "allow"
@@ -1240,7 +1243,7 @@ def test_reprise_file_is_writable_by_chef_and_deliver(built: dict):
 REPRISE_RULE_MARKERS = (
     "une section vaut un titre `## `",
     "Au plus trois `## `",
-    "output/REPRISE.md",
+    "output/reprise/",
     "`/reprendre` ou un nouveau message",
 )
 
@@ -1272,14 +1275,41 @@ def test_prompts_carry_the_reprise_rules():
         "agents/deliver.md",
         "skills/doc-write/SKILL.md",
     ):
-        text = (HOME / rel).read_text(encoding="utf-8")
+        text = " ".join((HOME / rel).read_text(encoding="utf-8").split())
         for marker in REPRISE_RULE_MARKERS:
             assert marker in text, f"{rel} manque {marker}"
     deliver = (HOME / "agents/deliver.md").read_text(encoding="utf-8")
+    chef = (HOME / "agents/chef.md").read_text(encoding="utf-8")
+    eliza = (HOME / "agents/eliza.md").read_text(encoding="utf-8")
     assert "Reprise : voir" not in deliver
+    assert "Reprise : voir" not in chef
+    assert "Reprise : voir" not in eliza
     skill_front = (HOME / "skills/doc-write/SKILL.md").read_text(encoding="utf-8")
     assert "brouillon long" in skill_front
-    assert "REPRISE.md" in skill_front.split("---", 2)[1]
+    assert "output/reprise/" in skill_front.split("---", 2)[1]
+
+
+def test_prompts_carry_the_notes_articulation():
+    for rel in ("agents/eliza.md", "agents/chef.md", "agents/deliver.md"):
+        text = (HOME / rel).read_text(encoding="utf-8")
+        assert "ne se recopient pas" in text
+        assert "Promotion" in text
+        assert "verifier:" in text
+    deliver = (HOME / "agents/deliver.md").read_text(encoding="utf-8")
+    assert "À AJOUTER DANS NOTES.md" in deliver
+    for rel in ("agents/eliza.md", "agents/chef.md"):
+        text = (HOME / rel).read_text(encoding="utf-8")
+        assert "terminé." in text
+        assert 'files="<nom>"' in text
+    assert 'files="<nom>"' not in deliver
+
+
+def test_reprise_format_in_doc_write():
+    skill = (HOME / "skills/doc-write/SKILL.md").read_text(encoding="utf-8")
+    assert "Statut : en cours" in skill
+    assert "Prochaine étape :" in skill
+    assert "Renvois NOTES.md :" in skill
+    assert "Aucune ligne de la reprise ne commence par" in skill
 
 
 def test_deliver_and_reprendre_command_templates(built: dict):

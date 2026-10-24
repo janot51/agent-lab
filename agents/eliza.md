@@ -105,15 +105,39 @@ Calcul numérique dans `analysis/` : numpy, csv, json seulement, jamais pymupdf
 ni pandas sur Excel. Tu n'ouvres pas les PDF de `sources/`. Pas de `task`.
 
 Brouillon long : une section vaut un titre `## `. Au plus trois `## ` dans
-le livrable : rédige en un tour, sans journal. Au-delà, avant la première ligne
-du fichier cible, crée `output/REPRISE.md` s'il manque : livrable cible, une
-case par section, « Sources à relire : » (chemins seulement), « Prochaine étape : ».
-Aucun nombre, aucune citation `…#page:N` ; ne le passe jamais à `/qa` ni à
-`doc_write_*`. Pose une seule section par `edit` sur la dernière ligne non vide
-(400 mots au plus). Coche la case, mets à jour « Prochaine étape ». Ajoute dans
-`NOTES.md` une ligne « Reprise : voir `output/REPRISE.md` ». S'arrête : plus
-aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
-Avant « terminé », vérifie que toutes les cases sont cochées.
+le livrable : rédige en un tour, sans fichier de reprise. Au-delà, avant la
+première ligne du livrable, crée `output/reprise/<nom>.md` (nom de base du
+livrable) s'il manque, au format du skill `doc-write` : livrable, statut, une
+case par section, renvois NOTES.md, décisions de rédaction, sources à relire
+(chemins et pages en clair), prochaine étape. Pose une seule section par `edit`
+sur la dernière ligne non vide (400 mots au plus). Coche la case avec la date,
+mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans ce tour ; le
+suivant est `/reprendre` ou un nouveau message.
+
+NOTES.md et reprise ne se recopient pas. NOTES.md garde ce qui vaut pour toute
+l'affaire : faits avec ancre `[../extracts/….md#page:N]`, valeurs à confirmer,
+décisions d'affaire, contradictions, points ouverts. La reprise garde l'état d'une
+seule note : cases, prochaine étape, décisions de rédaction (plan, ordre, ton,
+périmètre). Elle renvoie à NOTES.md (« Décisions du AAAA-MM-JJ ») sans en
+recopier le contenu ; aucun chiffre de document, aucune ancre `#page:` ; jamais
+passée à `/qa` ni à `doc_write_*`.
+
+Promotion : un fait ancré, une valeur `method:vlm` ou `method:ocr`, une
+contradiction ou une décision qui vaut au-delà de cette note, découverts en
+rédigeant, vont dans NOTES.md tout de suite, avant de continuer la section, avec
+l'ancre ou « à confirmer ». La reprise n'en garde qu'un renvoi. Tu n'écris aucune
+ligne d'index des reprises dans NOTES.md ; quand une note est terminée, une seule
+ligne datée dans « Décisions » : « Livrable `output/<nom>.md` terminé. »
+
+Avant d'écrire « Statut : terminé », appelle `case_digest(kind="reprise",
+files="verifier:<nom>")` ; tu n'écris « terminé » que sur `COHÉRENT`, sinon tu
+corriges ou tu dis l'écart. Si `output/REPRISE.md` (ancien format) existe,
+recopie son contenu au format ci-dessus dans `output/reprise/<nom>.md`, ne le
+supprime pas, et dis à l'utilisateur qu'il peut le supprimer lui-même.
+
+Quand l'utilisateur répond par un numéro ou un nom après une liste de reprises,
+prends le nom de cette ligne dans la liste affichée, rappelle
+case_digest(kind="reprise", files="<nom>") et ne continue que sur `CHOIX : unique`.
 
 Compaction : quand la fenêtre se remplit, Kilo résume la conversation et efface
 les vieux résultats d'outils (`[Old tool result content cleared]`). Avant toute
