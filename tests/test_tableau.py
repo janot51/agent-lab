@@ -296,8 +296,9 @@ def test_tableau_reprise_is_not_a_livrable(tmp_path: Path):
     _write_reprise(case, "note", 1, 4)
     (case / "output" / "REPRISE.md").write_text("legacy\n", encoding="utf-8")
     out = tableau(project).stdout
-    assert "| activites/a |" in out
-    assert "| 1 |" in out.split("Livrables")[0] or " | 1 |" in out
+    row = next(ln for ln in out.splitlines() if ln.startswith("| activites/a |"))
+    cols = [c.strip() for c in row.split("|")]
+    assert cols[5] == "1"
 
 
 def test_tableau_reprise_does_not_hide_source_alert(tmp_path: Path):

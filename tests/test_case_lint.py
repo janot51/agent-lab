@@ -270,15 +270,16 @@ def test_check_output_links_ignores_conform_reprise(tmp_path: Path):
     rep.mkdir(parents=True)
     (rep / "note.md").write_text(
         "Livrable : output/note.md\n"
-        "![x](../extracts/a.pdf.md)\n",
+        "Statut : en cours\n"
+        "Prochaine étape : suite\n",
         encoding="utf-8",
     )
     (case / "output" / "note.md").write_text("ok\n", encoding="utf-8")
     code, report = lint(case)
     assert code == 0
-    assert "LIEN" not in codes(report, "warning") or all(
-        "reprise" not in f["path"] for f in report["findings"] if f["code"] == "LIEN"
-    )
+    for finding in report["findings"]:
+        path = finding["path"].replace("\\", "/")
+        assert not path.startswith("output/reprise/")
 
 
 def test_inventory_marks_stale_extract(tmp_path: Path):

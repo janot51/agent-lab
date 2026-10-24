@@ -328,6 +328,7 @@ def test_check_reports_gaps(tmp_path: Path):
 
 
 def test_never_writes(tmp_path: Path):
+    assert (HOME / "scripts" / "reprise.py").is_file()
     case = make_case(tmp_path)
     write_livrable(case, "output/w.md", ["A", "B", "C", "D"])
     write_reprise(

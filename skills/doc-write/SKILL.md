@@ -43,9 +43,11 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    Sections :
    - [x] <titre exact du 1er ## du livrable> (AAAA-MM-JJ)
    - [ ] <titre exact du 2e ##>
+   - [ ] <titre exact du 3e ##>
 
    Renvois NOTES.md :
    - Décisions du AAAA-MM-JJ (choix de la valeur retenue)
+   - Valeurs à confirmer : <grandeur>
 
    Décisions de rédaction :
    - AAAA-MM-JJ : <une ligne : plan, ordre, ton, périmètre de la note>
