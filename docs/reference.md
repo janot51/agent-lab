@@ -22,6 +22,7 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. Un espace dans le chemin n'est reconnu qu'entre crochets `[…#page:N]`. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une citation `analysis/<script>.py#calcul` ou `../analysis/<script>.py#calcul` est un avertissement `CALCUL` : le script doit exister, le nombre n'est pas relu sur une page. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI`, `MAIL`, `CALCUL` et `CONCLUSION` n'échouent pas le code. N'écrit pas. Jamais lancé automatiquement. |
 | `doc_open_source` | `cite`, `case_dir?` | Ouvre le PDF derrière une citation à la page citée. SumatraPDF `-reuse-instance -page N` en priorité, sinon Acrobat `/n /A page=N`, sinon lecteur par défaut (page 1). Une citation `.docx` `.xlsx` `.pptx` (et variantes `.doc` `.xls` `.ppt`) ouvre le fichier, sans page. Les liens GoToR des PDF livrables restent réservés aux PDF. Résolution `meta.source`, miroir `extracts/` → `sources/`, puis `canonical_path` pour `extracts/projet/`. Refus hors affaire ou projet. Ne lit pas les octets du fichier |
 | `note_map.py` (CLI / extension VS Code) | `--file output/<note>.md`, `--root`, `--json` | Carte JSON déterministe : sections, paragraphes, listes, lignes de tableau, citations PDF et héritage depuis le dernier paragraphe cité de la section. Agrégats par section : comptage des citations **non héritées** uniquement. `warn: sans_citation` si contenu sans source. Codes `0` ok, `2` hors `output/*.md`, `3` absent. Rendu interactif : extension `agent-lab.cite` commande `agentlab.noteMap` |
+| `cite_render.py` (CLI / extension VS Code) | `--file output/<note>.md`, `--root`, `--json` | Plan de rendu des citations pour l’export : numéros `[n p.N]`, extraits, tableau Sources. Même périmètre que `note_map.py` pour le fichier. Codes `0` ok, `2` usage, `3` absent. |
 | `carte_fts` | `query`, `limit?` (défaut 8), `case_dir?` | FTS5 SQLite sur les `extracts/**/*.md` déjà produits, une ligne par ancre `<!-- page:N`. Requête entre guillemets = identifiant exact d'abord, sinon `bm25`. Hit `method:vlm` marqué « à confirmer ». Liste entière dans le chat |
 | `case_digest` | `kind`, `files?`, `case_dir?` | `suggest` : fin de `/ingest` ; `tableau` : écrit TABLEAU.md ; `reprise` : liste, choix ou `verifier:<nom>` (lecture seule via `reprise.py`). |
 | `wiki_search` | `query`, `space?` (allowlist, défaut `ATHENA-XIFU`), `limit?` (défaut 8, max 25) | Hits **sans corps** : titre en lien markdown `[titre](url)`, date, auteur, noms de PJ. Restituer la liste entière. Lecture seule |
@@ -155,8 +156,10 @@ $py $AGENT_LAB_HOME/scripts/stage_image.py --dest schema.png --kind excerpt --fr
 $py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --pages 4 --root .
 $py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --figure 2 --root .
 $py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx
+$py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx --cite-style chemin
 $py $AGENT_LAB_HOME/scripts/write_office.py xlsx --in data.json --out output/data.xlsx
 $py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf
+$py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf --cite-style chemin
 $py $AGENT_LAB_HOME/scripts/case_lint.py
 $py $AGENT_LAB_HOME/scripts/case_lint.py --strict --json
 $py $AGENT_LAB_HOME/scripts/wiki.py diagnose
@@ -173,7 +176,14 @@ $py $AGENT_LAB_HOME/config/detect_kilo.py --apply
 `extract.py` : `0` succès, `1` partiel, `2` usage, `3` aucune source, `4` dépendance.
 
 `write_office.py` : `0` succès, `2` usage, `4` dépendance, `5` entrée invalide,
-`6` écriture impossible.
+`6` écriture impossible. Option `--cite-style numero` (défaut) ou `chemin` sur
+`docx` et `pdf`.
+
+`cite_render.py` : `0` ok, `2` usage, `3` absent.
+
+Écart de numérotation : une citation dans du code inline, un bloc indenté ou un
+commentaire HTML est prise en compte par `cite_render.py` mais n’apparaît pas
+comme lien cliquable dans le Word généré.
 
 `case_lint.py` : `0` propre, `1` violation, `2` usage, `3` pas une affaire.
 

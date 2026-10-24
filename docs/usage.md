@@ -33,11 +33,15 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
    PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Une citation
    `.docx.md`, `.xlsx.md` ou `.pptx.md` ouvre le fichier source, sans aller à la page
-   (aperçu et Word généré ; un PDF livrable ne lie que les PDF). Le texte du brouillon
-   ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans un livrable
-   Word ou PDF déjà généré, le clic sur la citation fait la même chose. Depuis
-   le chat : tool `doc_open_source` ou script de repli. Cursor ne charge pas
-   cette extension : utilise VS Code / Kilo Code.
+   (aperçu VS Code ; un PDF livrable ne lie que les PDF). Le texte du brouillon
+   ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans le **Word** ou le
+   **PDF** livré, la citation s’affiche `[n p.N]` (même numéro pour `sources/…` et
+   `extracts/…`), le clic ouvre la même page, le survol Word montre un extrait de la
+   page, et un tableau **Sources** en fin de document reprend le chemin complet (texte
+   brut, non cliquable). Les notes sous `output/reprise/` gardent le chemin complet sans
+   numéro ni tableau. Pour retrouver l’ancien affichage : `write_office.py` avec
+   `--cite-style chemin`. Depuis le chat : tool `doc_open_source` ou script de repli.
+   Cursor ne charge pas cette extension : utilise VS Code / Kilo Code.
 6. *(Facultatif, accord DSI — voir [install.md](install.md))* Raccourcis
    AutoHotkey v2 si `.\install.ps1 -InstallAhk` a été lancé et le script
    `tools/agent-lab.ahk` est démarré :
