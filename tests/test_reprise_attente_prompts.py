@@ -89,6 +89,7 @@ def test_reprendre_template_en_attente(lab_single: str, monkeypatch):
     assert "tu ne choisis jamais" in after
     assert "ARRETE-TOI" in after
     assert after.index("tu ne choisis jamais") < after.index("sans ligne En attente")
+    assert after.index("ARRETE-TOI") < after.index("sans ligne En attente")
     assert "todo" in tpl.lower()
 
 

@@ -115,7 +115,7 @@ def test_list_sans_point_en_attente_inchangee(tmp_path: Path):
     os.utime(p2, (t1, t1))
     os.utime(p3, (t2, t2))
     text = run_reprise(case, "--list").stdout
-    assert " en attente" not in text
+    assert "en attente" not in text.lower()
 
 
 def test_select_unique_avec_points(tmp_path: Path):
