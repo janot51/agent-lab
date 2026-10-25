@@ -65,6 +65,14 @@ def test_doc_write_noter():
     assert "/noter <nom> <point>" in flat
 
 
+def test_usage_documente_noter():
+    usage = (HOME / "docs/usage.md").read_text(encoding="utf-8")
+    assert "/noter toto revoir les marges du chapitre 3" in usage
+    assert "Noté dans output/reprise/toto.md (A1)." in usage
+    ref = (HOME / "docs/reference.md").read_text(encoding="utf-8")
+    assert "| `/noter` |" in ref
+
+
 @pytest.mark.parametrize("lab_single", ("1", "0"))
 def test_permissions_inchangees(lab_single: str, monkeypatch):
     monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)

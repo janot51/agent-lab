@@ -556,10 +556,19 @@ nom partiel non ambigu, il reprend directement ; `/reprendre liste` affiche la
 liste puis s’arrête. Ordre de lecture : `NOTES.md`, la reprise, puis le livrable
 nommé. « Statut : terminé » n’est écrit qu’après `verifier:<nom>` = `COHÉRENT`.
 
-Pour garder une modification pour plus tard, dis simplement : note ce point à
-modifier dans la note toto.md. L’agent l’ajoute sous « En attente : » dans
-`output/reprise/toto.md` (un point par ligne), remet la note en cours et te
-demande s’il le traite maintenant ou plus tard.
+Pour garder une modification pour plus tard sans la faire, tape `/noter` suivi
+du nom de la note et du point :
+
+> /noter toto revoir les marges du chapitre 3
+
+Un script ajoute `- [ ] revoir les marges du chapitre 3 (AAAA-MM-JJ)` sous
+« En attente : » dans `output/reprise/toto.md` (il crée la reprise si besoin),
+remet la note « en cours » et répond `Noté dans output/reprise/toto.md (A1).`
+L’agent te demande s’il le traite maintenant ou plus tard, puis s’arrête ; le
+livrable `output/toto.md` n’est pas touché. Sans nom ou avec un nom inconnu,
+`/noter` liste les notes et te demande laquelle. La phrase « note ce point à
+modifier dans la note toto.md » fait la même chose. En revanche, « modifie le
+chapitre 2 » est une demande directe : l’agent la fait tout de suite.
 
 `/reprendre` liste ces points (A1, A2…) et te demande lequel traiter ; il ne
 choisit jamais. Une note ne passe à « terminé » que lorsqu’il n’en reste aucun
