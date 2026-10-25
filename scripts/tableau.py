@@ -20,7 +20,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from carte import CarteError, ROLE_ORDER, find_project, role_of, safe_rel  # noqa: E402
-from reprise import parse_fields_from_text, statut_en_cours_value  # noqa: E402
+from reprise import fields_en_cours, parse_fields_from_text  # noqa: E402
 
 CASE_DIRS = ("sources", "extracts", "output", "analysis")
 SCAN_IGNORE = {
@@ -217,20 +217,22 @@ def last_output_mtime(case: Path) -> float:
     return best
 
 
-def _reprise_progress(text: str) -> tuple[str, int, int] | None:
+def _reprise_progress(text: str) -> tuple[int, int, str] | None:
     fields = parse_fields_from_text(text)
-    if not statut_en_cours_value(fields.statut):
+    if not fields_en_cours(fields):
         return None
     n = len(fields.sections)
     k = sum(1 for checked, _ in fields.sections if checked)
-    return ("", k, n)
+    m = sum(1 for checked, _ in fields.attente if not checked)
+    suffixe = f" ({m} en attente)" if m else ""
+    return (k, n, suffixe)
 
 
-def drafts_in_progress(case: Path) -> list[tuple[str, int, int]]:
+def drafts_in_progress(case: Path) -> list[tuple[str, int, int, str]]:
     rep_dir = case / "output" / "reprise"
     if not rep_dir.is_dir():
         return []
-    out: list[tuple[str, int, int]] = []
+    out: list[tuple[str, int, int, str]] = []
     for path in sorted(rep_dir.glob("*.md")):
         try:
             if not path.is_file():
@@ -241,8 +243,8 @@ def drafts_in_progress(case: Path) -> list[tuple[str, int, int]]:
         prog = _reprise_progress(text)
         if prog is None:
             continue
-        _, k, n = prog
-        out.append((path.stem, k, n))
+        k, n, suffixe = prog
+        out.append((path.stem, k, n, suffixe))
     return out
 
 
@@ -339,7 +341,7 @@ def build_alerts(case: Path) -> str:
     drafts = drafts_in_progress(case)
     if drafts:
         shown = drafts[:3]
-        bits = [f"{name} {k}/{n}" for name, k, n in shown]
+        bits = [f"{name} {k}/{n}{suffixe}" for name, k, n, suffixe in shown]
         extra = len(drafts) - len(shown)
         if extra > 0:
             bits.append(f"+{extra}")
