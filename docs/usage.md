@@ -556,6 +556,15 @@ nom partiel non ambigu, il reprend directement ; `/reprendre liste` affiche la
 liste puis s’arrête. Ordre de lecture : `NOTES.md`, la reprise, puis le livrable
 nommé. « Statut : terminé » n’est écrit qu’après `verifier:<nom>` = `COHÉRENT`.
 
+Pour garder une modification pour plus tard, dis simplement : note ce point à
+modifier dans la note toto.md. L’agent l’ajoute sous « En attente : » dans
+`output/reprise/toto.md` (un point par ligne), remet la note en cours et te
+demande s’il le traite maintenant ou plus tard.
+
+`/reprendre` liste ces points (A1, A2…) et te demande lequel traiter ; il ne
+choisit jamais. Une note ne passe à « terminé » que lorsqu’il n’en reste aucun
+et que la vérification est COHÉRENT.
+
 L’ancien `output/REPRISE.md` est encore listé comme format à migrer ; l’agent
 recopie au nouveau format et tu peux supprimer l’ancien fichier toi-même.
 
