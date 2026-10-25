@@ -30,22 +30,27 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 4. **agent-lab (ouvrir le chat)** lance `kilo -c` dans ce dossier. N'utilise
    pas `kilo run` ni le mode automatique du CLI.
 5. Pendant la relecture, dans l’**aperçu Markdown de VS Code** d’un fichier
-   `output/*.md`, les citations reconnues s’affichent en **`[n p.N]`** cliquables
-   (même numéro pour `sources/…` et `extracts/…`), le clic ouvre le PDF à la page
-   (SumatraPDF en priorité, sinon Acrobat) ou le fichier bureautique sans page. Au
-   survol, l’infobulle native reprend l’extrait calculé par `cite_render.py` (chiffres
-   entre `‹ ›`). Un tableau **Sources** termine l’aperçu. Réglages VS Code :
-   `agentlab.citeStyle` (`numero` ou `chemin`, défaut `numero`) et
-   `agentlab.citeTooltipMax` (défaut 300, minimum 80). Un premier rendu peut encore
-   afficher « Ouvrir la page N » le temps que le cache Python se remplisse ; après
-   enregistrement du fichier, les extraits suivent le disque. Les notes sous
-   `output/reprise/` gardent le chemin complet, sans numéro ni tableau. Le texte du
-   brouillon ne change pas ; `doc_check_citations` lit les mêmes crochets. Dans le
-   **Word** ou le **PDF** livré, même logique `[n p.N]`, infobulle et tableau
-   **Sources** en fin de document. Pour retrouver l’ancien affichage dans l’aperçu ou
-   l’export : `agentlab.citeStyle` = `chemin` ou `write_office.py` avec
-   `--cite-style chemin`. Depuis le chat : tool `doc_open_source` ou script de repli.
-   Cursor ne charge pas cette extension : utilise VS Code / Kilo Code.
+   `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
+   PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Une citation
+   `.docx.md`, `.xlsx.md` ou `.pptx.md` ouvre le fichier source, sans aller à la page
+   (aperçu et Word généré ; un PDF livrable ne lie que les PDF). Les citations
+   reconnues s’affichent aussi en **`[n p.N]`** (même numéro pour `sources/…` et
+   `extracts/…` dans l’aperçu) ; au survol, l’infobulle native reprend l’extrait
+   calculé par `cite_render.py` (chiffres entre `‹ ›`), et un tableau **Sources**
+   termine l’aperçu. Réglages : `agentlab.citeStyle` (`numero` ou `chemin`, défaut
+   `numero`) et `agentlab.citeTooltipMax` (défaut 300, minimum 80). Un premier rendu
+   peut encore afficher « Ouvrir la page N » le temps que le cache Python se remplisse.
+   Les notes sous `output/reprise/` gardent le chemin complet dans l’aperçu, sans
+   numéro ni tableau. Le texte du brouillon ne change pas ; `doc_check_citations` lit
+   les mêmes crochets. Dans le **Word** ou le **PDF** livré, la citation s’affiche
+   `[n p.N]` (même numéro pour `sources/…` et `extracts/…`), le clic ouvre la même
+   page, le survol Word montre un extrait de la page, et un tableau **Sources** en fin
+   de document reprend le chemin complet (texte brut, non cliquable). Les notes sous
+   `output/reprise/` gardent le chemin complet sans numéro ni tableau. Pour retrouver
+   l’ancien affichage : `write_office.py` avec `--cite-style chemin`, ou
+   `agentlab.citeStyle` = `chemin` dans l’aperçu. Depuis le chat : tool
+   `doc_open_source` ou script de repli. Cursor ne charge pas cette extension :
+   utilise VS Code / Kilo Code.
 6. *(Facultatif, accord DSI — voir [install.md](install.md))* Raccourcis
    AutoHotkey v2 si `.\install.ps1 -InstallAhk` a été lancé et le script
    `tools/agent-lab.ahk` est démarré :
