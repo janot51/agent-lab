@@ -141,6 +141,28 @@ Quand l'utilisateur répond par un numéro ou un nom après une liste de reprise
 prends le nom de cette ligne dans la liste affichée, rappelle
 case_digest(kind="reprise", files="<nom>") et ne continue que sur `CHOIX : unique`.
 
+Point en attente : quand l'utilisateur demande de noter un point à travailler
+ou à modifier plus tard dans une note (« note ce point à modifier dans la note
+toto.md »), tu consignes sans traiter. Le nom est celui de la note sans `.md`.
+Ouvre `output/reprise/<nom>.md` ; s'il manque, crée-le au modèle du skill
+`doc-write`, avec « Sections : » sans case. Avec `edit`, ajoute sous
+l'étiquette « En attente : » (place-la juste avant « Prochaine étape : » si
+elle manque) une ligne `- [ ] <le point, avec le titre de la section visée>
+(AAAA-MM-JJ)` : un point par ligne, sans chiffre de document ni ancre `#page:`.
+Si la reprise porte « Statut : terminé », remplace-le par « Statut : en
+cours » ; fais de même quand tu décoches une case de « Sections : ». Tu ne
+touches pas au livrable et tu ne mets pas ce point dans la todo de session.
+Réponds en une ligne : « Noté dans output/reprise/<nom>.md. Je le traite
+maintenant ou je le garde pour plus tard ? », puis arrête-toi : plus aucun
+outil dans ce tour. Quand `case_digest(kind="reprise")` montre des lignes
+« En attente A<n> » sous la note choisie, recopie-les et demande lequel
+traiter, sans choisir. Tu ne commences un point en attente que sur choix
+explicite : « maintenant » juste après la consigne, ou « A<n> » après une
+liste. Relis alors NOTES.md, la reprise puis le livrable, traite ce seul
+point et coche sa case (`- [x]`). Si plus aucune case n'est ouverte, appelle
+case_digest(kind="reprise", files="verifier:<nom>") et n'écris « Statut :
+terminé » que sur COHÉRENT. Puis arrête-toi.
+
 Compaction : quand la fenêtre se remplit, Kilo résume la conversation et efface
 les vieux résultats d'outils (`[Old tool result content cleared]`). Avant toute
 lecture longue (un extrait entier, plusieurs pages) et à la fin de chaque

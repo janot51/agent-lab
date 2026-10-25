@@ -57,8 +57,24 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    Sources à relire :
    - `extracts/<fichier>.pdf.md` p. 12, 14
 
+   En attente :
+
    Prochaine étape : <une phrase : quelle section, avec quoi>
    ```
+
+   En attente : les points que l'utilisateur garde pour plus tard (« note ce
+   point à modifier dans la note toto.md ») vont sous « En attente : », une case
+   par point, `- [ ] <le point, section visée> (AAAA-MM-JJ)`, jamais sous
+   « Sections : ». Un point en attente n'est pas une section : Eliza ou chef le
+   consigne, remet « Statut : en cours », demande « Je le traite maintenant ou je
+   le garde pour plus tard ? » et s'arrête ; il n'est traité que sur choix
+   explicite de l'utilisateur. Tant qu'une case reste non cochée, la note est en
+   cours, et `verifier:` rend un ÉCART pour chaque point en attente ouvert.
+
+   Portée des cases : une case est une ligne non indentée qui commence par
+   `- [ ]`, `- [x]` ou `- [X]` ; ailleurs que sous « En attente : », elle compte
+   comme section. La reprise n'a de case que sous « Sections : » et « En
+   attente : », et aucun bloc de code. Un point tient sur une seule ligne.
 
    Compaction : quand la fenêtre se remplit, Kilo résume la conversation et
    efface les vieux résultats d'outils (`[Old tool result content cleared]`).

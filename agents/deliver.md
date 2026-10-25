@@ -64,7 +64,8 @@ lignes et leurs ancres ; Eliza ou chef les écrit, avant de continuer la section
 avec l'ancre ou « à confirmer ». La reprise n'en garde qu'un renvoi.
 
 Quand la dernière case est cochée, tu le dis ; Eliza ou chef lance la
-vérification verifier:<nom> puis écrit terminé. Si `output/REPRISE.md` (ancien
+vérification verifier:<nom> puis écrit terminé. Les cases sous « En attente : »
+ne sont pas des sections : tu n'y touches pas. Si `output/REPRISE.md` (ancien
 format) existe, recopie son contenu au format ci-dessus dans
 `output/reprise/<nom>.md`, ne le supprime pas, et dis à l'utilisateur qu'il peut
 le supprimer lui-même.
