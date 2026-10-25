@@ -1,0 +1,149 @@
+{
+  "notes": {
+    "output/chiffres.md": {
+      "js_scan": true,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../sources/ECSS-M-ST-10-01C15November2008.pdf#page:13]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:1]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        }
+      ]
+    },
+    "output/prose.md": {
+      "js_scan": true,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:1]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        }
+      ]
+    },
+    "output/tableau.md": {
+      "js_scan": true,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:1]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        },
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:13]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:2]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        }
+      ]
+    },
+    "output/code_inline.md": {
+      "js_scan": false,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:1]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        },
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        }
+      ]
+    },
+    "output/mixte.md": {
+      "js_scan": false,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:99]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:99]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:1]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        },
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:14]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/injection.pdf.md#page:1]",
+          "num": 3,
+          "key": "extracts/injection.pdf.md"
+        },
+        {
+          "raw": "[../extracts/0506-DRE_SRR_organisation_note_v1.1 (1).docx.md#page:1]",
+          "num": 4,
+          "key": "extracts/0506-DRE_SRR_organisation_note_v1.1 (1).docx.md"
+        }
+      ]
+    },
+    "output/reprise/suivi.md": {
+      "js_scan": false,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        },
+        {
+          "raw": "[../extracts/spec_courte.pdf.md#page:1]",
+          "num": 2,
+          "key": "extracts/spec_courte.pdf.md"
+        }
+      ]
+    },
+    "output/REPRISE.md": {
+      "js_scan": false,
+      "cites": [
+        {
+          "raw": "[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]",
+          "num": 1,
+          "key": "extracts/ECSS-M-ST-10-01C15November2008.pdf.md"
+        }
+      ]
+    }
+  }
+}

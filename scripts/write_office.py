@@ -1064,11 +1064,66 @@ def _load_citation_helpers():
     return _CITE_MATCHERS, resolve_pdf, resolve_openable
 
 
+def _load_cite_render():
+    scripts = Path(__file__).resolve().parent
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import cite_render  # noqa: WPS433
+
+    return cite_render
+
+
+def _build_cite_plan(
+    source: Path,
+    case: Path,
+    *,
+    links: bool,
+    cite_style: str,
+) -> dict | None:
+    if not links or cite_style != "numero":
+        return None
+    cite_render = _load_cite_render()
+    plan = cite_render.render_plan(source.resolve(), case, with_title=True)
+    if plan.get("skip") or not plan.get("cites"):
+        return None
+    return plan
+
+
+def _cite_lookup(cite_plan: dict | None) -> tuple[dict[tuple[str, int], dict], dict[str, dict]]:
+    by_raw_rank: dict[tuple[str, int], dict] = {}
+    first_by_raw: dict[str, dict] = {}
+    if not cite_plan:
+        return by_raw_rank, first_by_raw
+    for entry in cite_plan.get("cites", []):
+        key = (entry["raw"], int(entry["rank"]))
+        by_raw_rank[key] = entry
+        first_by_raw.setdefault(entry["raw"], entry)
+    return by_raw_rank, first_by_raw
+
+
 def _relative_link(from_file: Path, target: Path) -> str:
     return os.path.relpath(target.resolve(), start=from_file.parent.resolve()).replace("\\", "/")
 
 
-def _paragraph_hyperlink(paragraph, url: str, text: str) -> None:
+def _docx_cite_target(out_path: Path, target: Path, page: int) -> str:
+    """Cible Word. Une parenthèse ou un espace brut coupe l'adresse au clic,
+    et le lien ouvre un autre fichier. La page d'un PDF est le fragment
+    ``#page=N`` (1-based, la même que l'étiquette ``p.N``). Un document
+    bureautique n'a pas de page."""
+    encoded = (
+        _relative_link(out_path, target)
+        .replace("%", "%25")
+        .replace("#", "%23")
+        .replace(" ", "%20")
+        .replace("(", "%28")
+        .replace(")", "%29")
+    )
+    if target.suffix.lower() == ".pdf":
+        return f"{encoded}#page={page}"
+    return encoded
+
+
+def _paragraph_hyperlink(paragraph, url: str, text: str, tooltip: str | None = None) -> None:
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -1077,6 +1132,8 @@ def _paragraph_hyperlink(paragraph, url: str, text: str) -> None:
     r_id = part.relate_to(url, RT.HYPERLINK, is_external=True)
     hyperlink = OxmlElement("w:hyperlink")
     hyperlink.set(qn("r:id"), r_id)
+    if tooltip:
+        hyperlink.set(qn("w:tooltip"), tooltip[:255])
     run = OxmlElement("w:r")
     t = OxmlElement("w:t")
     t.text = text
@@ -1092,9 +1149,13 @@ def _add_styled_runs(
     links: bool = True,
     case: Path | None = None,
     out_path: Path | None = None,
+    cite_plan: dict | None = None,
+    cite_state: dict[str, int] | None = None,
 ) -> None:
     if links and case is not None and out_path is not None:
         cite_matchers, _resolve_pdf, resolve_openable = _load_citation_helpers()
+        by_raw_rank, first_by_raw = _cite_lookup(cite_plan)
+        state = cite_state if cite_state is not None else {}
         cursor = 0
         matches = sorted(
             [match for pattern in cite_matchers for match in pattern.finditer(text)],
@@ -1103,7 +1164,56 @@ def _add_styled_runs(
         for match in matches:
             if match.start() < cursor:
                 continue
-            before = text[cursor : match.start()]
+            mstart, mend = match.start(), match.end()
+            label = match.group(0)
+            numbered = None
+            raw = None
+            if cite_plan:
+                if (
+                    mstart > 0
+                    and text[mstart - 1] == "["
+                    and mend < len(text)
+                    and text[mend] == "]"
+                ):
+                    raw = text[mstart - 1 : mend + 1]
+                    rank = state.get(raw, 0)
+                    numbered = by_raw_rank.get((raw, rank)) or first_by_raw.get(raw)
+                    if numbered:
+                        state[raw] = rank + 1
+
+            if not numbered:
+                before = text[cursor:mstart]
+                if before:
+                    for style, chunk in inline_tokens(before):
+                        run = paragraph.add_run(chunk)
+                        if style == "b":
+                            run.bold = True
+                        elif style == "i":
+                            run.italic = True
+                        elif style == "code":
+                            run.font.name = "Consolas"
+                if match.group(0).lower().endswith("#calcul"):
+                    paragraph.add_run(label)
+                elif match.groupdict().get("page") is None:
+                    paragraph.add_run(label)
+                else:
+                    cite_path = match.group("path").replace("\\", "/")
+                    if cite_path.startswith("../"):
+                        cite_path = cite_path[3:]
+                    page = int(match.group("page"))
+                    target, err = resolve_openable(case, cite_path, page)
+                    if target is not None:
+                        href = _docx_cite_target(out_path, target, page)
+                        _paragraph_hyperlink(paragraph, href, label)
+                    else:
+                        paragraph.add_run(label)
+                        if err:
+                            log.warning("lien docx ignore : %s", err)
+                cursor = mend
+                continue
+
+            start, end = mstart - 1, mend + 1
+            before = text[cursor:start]
             if before:
                 for style, chunk in inline_tokens(before):
                     run = paragraph.add_run(chunk)
@@ -1113,23 +1223,21 @@ def _add_styled_runs(
                         run.italic = True
                     elif style == "code":
                         run.font.name = "Consolas"
-            label = match.group(0)
-            if match.group(0).lower().endswith("#calcul"):
-                paragraph.add_run(label)
+            cite_path = match.group("path").replace("\\", "/")
+            if cite_path.startswith("../"):
+                cite_path = cite_path[3:]
+            page = int(match.group("page"))
+            target, err = resolve_openable(case, cite_path, page)
+            visible = f"[{numbered['num']} p.{numbered['page']}]"
+            if target is not None:
+                href = _docx_cite_target(out_path, target, page)
+                tooltip = numbered.get("office")
+                _paragraph_hyperlink(paragraph, href, visible, tooltip=tooltip)
             else:
-                cite_path = match.group("path").replace("\\", "/")
-                if cite_path.startswith("../"):
-                    cite_path = cite_path[3:]
-                page = int(match.group("page"))
-                target, err = resolve_openable(case, cite_path, page)
-                if target is not None:
-                    href = _relative_link(out_path, target)
-                    _paragraph_hyperlink(paragraph, href, label)
-                else:
-                    paragraph.add_run(label)
-                    if err:
-                        log.warning("lien docx ignore : %s", err)
-            cursor = match.end()
+                paragraph.add_run(visible)
+                if err:
+                    log.warning("lien docx ignore : %s", err)
+            cursor = end
         tail = text[cursor:]
         if tail:
             for style, chunk in inline_tokens(tail):
@@ -1159,10 +1267,20 @@ def add_runs(
     links: bool = True,
     case: Path | None = None,
     out_path: Path | None = None,
+    cite_plan: dict | None = None,
+    cite_state: dict[str, int] | None = None,
 ) -> None:
     parts = MATH_INLINE_RE.split(text)
     if len(parts) == 1:
-        _add_styled_runs(paragraph, text, links=links, case=case, out_path=out_path)
+        _add_styled_runs(
+            paragraph,
+            text,
+            links=links,
+            case=case,
+            out_path=out_path,
+            cite_plan=cite_plan,
+            cite_state=cite_state,
+        )
         return
     from docx.shared import Inches
 
@@ -1182,7 +1300,13 @@ def add_runs(
                 paragraph.add_run("[formule]")
         elif part:
             _add_styled_runs(
-                paragraph, part, links=links, case=case, out_path=out_path
+                paragraph,
+                part,
+                links=links,
+                case=case,
+                out_path=out_path,
+                cite_plan=cite_plan,
+                cite_state=cite_state,
             )
 
 
@@ -1253,6 +1377,34 @@ def _stamp_citation_links(document, hits: list[tuple[int, str, object]], targets
             )
 
 
+def _append_sources_table(document, cite_plan: dict, table_style: str | None) -> None:
+    sources = cite_plan.get("sources") or []
+    if not sources:
+        return
+    title_style = style_or_none(document, "Heading 2", "Titre 2")
+    document.add_paragraph("Sources", style=title_style) if title_style else document.add_paragraph("Sources")
+    table = document.add_table(rows=len(sources) + 1, cols=5)
+    if table_style:
+        table.style = table_style
+    headers = ("N°", "Document", "Titre / édition / date", "Pages citées", "Chemin")
+    for col, heading in enumerate(headers):
+        table.cell(0, col).text = heading
+        for run in table.cell(0, col).paragraphs[0].runs:
+            run.bold = True
+    for row_index, row in enumerate(sources, start=1):
+        table.cell(row_index, 0).text = str(row["num"])
+        table.cell(row_index, 1).text = str(row["label"])
+        title = row.get("title") or ""
+        edition = row.get("edition") or "—"
+        if title and title != "—":
+            meta = f"{title} · {edition}" if edition != "—" else title
+        else:
+            meta = edition
+        table.cell(row_index, 2).text = meta
+        table.cell(row_index, 3).text = str(row.get("pages") or "")
+        table.cell(row_index, 4).text = str(row.get("path") or "")
+
+
 def write_docx(
     blocks: list[Block],
     out: Path,
@@ -1262,6 +1414,7 @@ def write_docx(
     cwd: Path | None = None,
     math_store: list[bytes] | None = None,
     links: bool = True,
+    cite_plan: dict | None = None,
 ) -> None:
     try:
         import docx
@@ -1296,6 +1449,7 @@ def write_docx(
     table_style = style_or_none(document, "Table Grid", "Grille du tableau")
     bullet_style = style_or_none(document, "List Bullet", "Liste a puces")
     number_style = style_or_none(document, "List Number", "Liste numerotee")
+    cite_state: dict[str, int] = {}
 
     for block in blocks:
         if block.kind == "heading":
@@ -1308,6 +1462,8 @@ def write_docx(
                 links=links,
                 case=case,
                 out_path=out,
+                cite_plan=cite_plan,
+                cite_state=cite_state,
             )
         elif block.kind in ("list", "olist"):
             style = bullet_style if block.kind == "list" else number_style
@@ -1326,6 +1482,8 @@ def write_docx(
                     links=links,
                     case=case,
                     out_path=out,
+                    cite_plan=cite_plan,
+                    cite_state=cite_state,
                 )
         elif block.kind == "table" and block.rows:
             rows = block.rows
@@ -1345,6 +1503,8 @@ def write_docx(
                         links=links,
                         case=case,
                         out_path=out,
+                        cite_plan=cite_plan,
+                        cite_state=cite_state,
                     )
                     if r == 0:
                         for run in cell.paragraphs[0].runs:
@@ -1374,6 +1534,8 @@ def write_docx(
                 links=links,
                 case=case,
                 out_path=out,
+                cite_plan=cite_plan,
+                cite_state=cite_state,
             )
         elif block.kind == "anchor":
             paragraph = document.add_paragraph()
@@ -1417,6 +1579,9 @@ def write_docx(
                 caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
         elif block.kind == "rule":
             document.add_paragraph("_" * 60)
+
+    if cite_plan:
+        _append_sources_table(document, cite_plan, table_style)
 
     document.core_properties.comments = provenance()
     if title:
@@ -1516,16 +1681,27 @@ def _citation_spans(text: str) -> list[tuple[int, int, re.Match[str], str]]:
     return spans
 
 
-def _html_with_cites(text: str, cite_href) -> str:
+def _html_with_cites(
+    text: str,
+    cite_href,
+    cite_plan: dict | None = None,
+    cite_state: dict[str, int] | None = None,
+) -> str:
     spans = _citation_spans(text)
     if not spans:
         return _styled_html(text)
+    by_raw_rank, first_by_raw = _cite_lookup(cite_plan)
+    state = cite_state if cite_state is not None else {}
     out: list[str] = []
     cursor = 0
     for start, end, match, kind in spans:
         if start > cursor:
             out.append(_styled_html(text[cursor:start]))
         visible = text[start:end]
+        raw = visible
+        rank = state.get(raw, 0)
+        state[raw] = rank + 1
+        numbered = by_raw_rank.get((raw, rank)) or first_by_raw.get(raw)
         escaped = _html.escape(visible)
         if kind == "calcul":
             out.append(escaped)
@@ -1536,6 +1712,9 @@ def _html_with_cites(text: str, cite_href) -> str:
             href = None
             if cite_href is not None:
                 href = cite_href(rel, int(match.group("page")))
+            if numbered:
+                label = f"[{numbered['num']} p.{numbered['page']}]"
+                escaped = _html.escape(label)
             if href:
                 out.append(f'<a href="{_html.escape(href, quote=True)}">{escaped}</a>')
             else:
@@ -1550,11 +1729,13 @@ def inline_html(
     text: str,
     math_hrefs: dict[int, StoryImg] | None = None,
     cite_href=None,
+    cite_plan: dict | None = None,
+    cite_state: dict[str, int] | None = None,
 ) -> str:
     hrefs = math_hrefs or {}
     parts = MATH_INLINE_RE.split(text)
     if len(parts) == 1:
-        return _html_with_cites(text, cite_href)
+        return _html_with_cites(text, cite_href, cite_plan, cite_state)
     out: list[str] = []
     for index, part in enumerate(parts):
         if index % 2 == 1:
@@ -1564,8 +1745,78 @@ def inline_html(
             else:
                 out.append("[formule]")
         elif part:
-            out.append(_html_with_cites(part, cite_href))
+            out.append(_html_with_cites(part, cite_href, cite_plan, cite_state))
     return "".join(out)
+
+
+def _sources_table_cell_html(text: str) -> str:
+    """Échappe puis insère <wbr> dans les mots longs (PDF Story)."""
+    escaped = _html.escape(text)
+    out: list[str] = []
+    i = 0
+    while i < len(escaped):
+        if escaped[i].isspace():
+            out.append(escaped[i])
+            i += 1
+            continue
+        tokens: list[str] = []
+        j = i
+        while j < len(escaped) and not escaped[j].isspace():
+            if escaped[j] == "&":
+                end = escaped.find(";", j)
+                if end == -1:
+                    tokens.append(escaped[j:])
+                    j = len(escaped)
+                else:
+                    tokens.append(escaped[j : end + 1])
+                    j = end + 1
+            else:
+                tokens.append(escaped[j])
+                j += 1
+        if len(tokens) > 30:
+            rebuilt: list[str] = []
+            since_wbr = 0
+            for tok in tokens:
+                if since_wbr >= 20:
+                    rebuilt.append("<wbr>")
+                    since_wbr = 0
+                rebuilt.append(tok)
+                since_wbr += 1
+            out.append("".join(rebuilt))
+        else:
+            out.extend(tokens)
+        i = j
+    return "".join(out)
+
+
+def _sources_html_table(cite_plan: dict | None) -> str:
+    sources = (cite_plan or {}).get("sources") or []
+    if not sources:
+        return ""
+    rows = []
+    for row in sources:
+        title = row.get("title") or ""
+        edition = row.get("edition") or "—"
+        if title and title != "—":
+            meta = f"{title} · {edition}" if edition != "—" else title
+        else:
+            meta = edition
+        rows.append(
+            "<tr>"
+            f"<td>{_html.escape(str(row['num']))}</td>"
+            f"<td>{_sources_table_cell_html(str(row['label']))}</td>"
+            f"<td>{_html.escape(meta)}</td>"
+            f"<td>{_html.escape(str(row.get('pages') or ''))}</td>"
+            f"<td>{_sources_table_cell_html(str(row.get('path') or ''))}</td>"
+            "</tr>"
+        )
+    head = (
+        "<h2>Sources</h2><table><thead><tr>"
+        "<th>N°</th><th>Document</th><th>Titre / édition / date</th>"
+        "<th>Pages citées</th><th>Chemin</th>"
+        "</tr></thead><tbody>"
+    )
+    return head + "".join(rows) + "</tbody></table>"
 
 
 def blocks_to_html(
@@ -1574,22 +1825,29 @@ def blocks_to_html(
     image_hrefs: dict[int, StoryImg] | None = None,
     math_hrefs: dict[int, StoryImg] | None = None,
     cite_href=None,
+    cite_plan: dict | None = None,
 ) -> str:
     parts: list[str] = []
     hrefs = image_hrefs or {}
     maths = math_hrefs or {}
+    cite_state: dict[str, int] = {}
     if title:
         parts.append(f"<h1>{_html.escape(title)}</h1>")
     for index, block in enumerate(blocks):
         if block.kind == "heading":
             tag = f"h{min(block.level, 6)}"
-            parts.append(f"<{tag}>{inline_html(block.text, maths, cite_href)}</{tag}>")
+            parts.append(
+                f"<{tag}>{inline_html(block.text, maths, cite_href, cite_plan, cite_state)}</{tag}>"
+            )
         elif block.kind == "para":
-            parts.append(f"<p>{inline_html(block.text, maths, cite_href)}</p>")
+            parts.append(
+                f"<p>{inline_html(block.text, maths, cite_href, cite_plan, cite_state)}</p>"
+            )
         elif block.kind in ("list", "olist"):
             tag = "ul" if block.kind == "list" else "ol"
             items = "".join(
-                f"<li>{inline_html(i, maths, cite_href)}</li>" for i in block.items or []
+                f"<li>{inline_html(i, maths, cite_href, cite_plan, cite_state)}</li>"
+                for i in block.items or []
             )
             parts.append(f"<{tag}>{items}</{tag}>")
         elif block.kind == "table" and block.rows:
@@ -1599,7 +1857,7 @@ def blocks_to_html(
             def cells(row: list[str], tag: str) -> str:
                 padded = list(row) + [""] * (width - len(row))
                 return "".join(
-                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths, cite_href)}</{tag}>"
+                    f"<{tag}>{inline_html(c.replace(chr(92) + '|', '|'), maths, cite_href, cite_plan, cite_state)}</{tag}>"
                     for c in padded
                 )
 
@@ -1610,7 +1868,7 @@ def blocks_to_html(
             parts.append(f"<pre>{_html.escape(block.text)}</pre>")
         elif block.kind == "quote":
             parts.append(
-                f"<blockquote>{inline_html(block.text, maths, cite_href)}</blockquote>"
+                f"<blockquote>{inline_html(block.text, maths, cite_href, cite_plan, cite_state)}</blockquote>"
             )
         elif block.kind == "anchor":
             parts.append(f"<p class='anchor'>{_html.escape(block.text)}</p>")
@@ -1628,6 +1886,7 @@ def blocks_to_html(
                 )
         elif block.kind == "rule":
             parts.append("<hr/>")
+    parts.append(_sources_html_table(cite_plan))
     return "<html><body>" + "".join(parts) + "</body></html>"
 
 
@@ -1641,6 +1900,7 @@ def write_pdf(
     math_store: list[bytes] | None = None,
     links: bool = True,
     markdown_source: str = "",
+    cite_plan: dict | None = None,
 ) -> None:
     try:
         import pymupdf
@@ -1715,6 +1975,7 @@ def write_pdf(
         hrefs,
         math_hrefs,
         cite_href=cite_href if link_cites else None,
+        cite_plan=cite_plan,
     )
     story_kw: dict[str, Any] = {"html": html, "user_css": css or DEFAULT_CSS}
     if embedded:
@@ -1942,6 +2203,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="ne pas ajouter de liens vers les PDF sources",
     )
+    docx_p.add_argument(
+        "--cite-style",
+        choices=("numero", "chemin"),
+        default="numero",
+        help="affichage des citations (numero=[n p.N], chemin=chemin complet)",
+    )
 
     pdf_p = subs.add_parser("pdf", parents=[common], help="Markdown -> PDF")
     pdf_p.add_argument("--title", default="", help="titre du document")
@@ -1951,6 +2218,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-links",
         action="store_true",
         help="ne pas ajouter de liens GoToR vers les PDF sources",
+    )
+    pdf_p.add_argument(
+        "--cite-style",
+        choices=("numero", "chemin"),
+        default="numero",
+        help="affichage des citations (numero=[n p.N], chemin=chemin complet)",
     )
 
     xlsx_p = subs.add_parser("xlsx", parents=[common], help="JSON/CSV -> XLSX")
@@ -1988,6 +2261,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 opts.title = ""
             link_sources = not getattr(opts, "no_links", False)
+            cite_style = getattr(opts, "cite_style", "numero")
+            cite_plan = _build_cite_plan(
+                source,
+                Path.cwd(),
+                links=link_sources,
+                cite_style=cite_style,
+            )
             if opts.format == "docx":
                 reference = Path(opts.reference) if opts.reference else None
                 write_docx(
@@ -1999,6 +2279,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     Path.cwd(),
                     math_store,
                     links=link_sources,
+                    cite_plan=cite_plan,
                 )
             else:
                 css = Path(opts.css).read_text(encoding="utf-8") if opts.css else None
@@ -2012,6 +2293,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     math_store,
                     links=link_sources,
                     markdown_source=raw,
+                    cite_plan=cite_plan,
                 )
         else:
             sheets = load_table_input(source, opts.sheet)
