@@ -5,6 +5,24 @@ a.agentlab-cite {
   cursor: pointer;
 }
 
+a.agentlab-cite-num {
+  text-decoration: none;
+  color: var(--vscode-textLink-foreground);
+}
+
+table.agentlab-sources {
+  font-size: 0.9em;
+  border-collapse: collapse;
+  margin-top: 1.5em;
+}
+
+table.agentlab-sources th,
+table.agentlab-sources td {
+  border: 1px solid var(--vscode-panel-border, #444);
+  padding: 0.25em 0.5em;
+  text-align: left;
+}
+
 a.agentlab-cite:hover {
   text-decoration: underline;
 }
