@@ -181,10 +181,23 @@ $py $AGENT_LAB_HOME/config/detect_kilo.py --apply
 
 `cite_render.py` : `0` ok, `2` usage, `3` absent.
 
-Écart de numérotation (aperçu Markdown VS Code, lot 5b) : une citation dans du
+## Extension VS Code `agent-lab.cite`
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `agentlab.home` | `AGENT_LAB_HOME` | Racine du dépôt agent-lab (scripts Python, `.venv`). |
+| `agentlab.citeStyle` | `numero` | `numero` : aperçu `[n p.N]`, infobulle et tableau Sources. `chemin` : chemins complets entre crochets (comportement d’avant le lot 5b). |
+| `agentlab.citeTooltipMax` | `300` (min. 80) | Longueur maximale de l’infobulle native sur une citation dans l’aperçu. |
+
+L’aperçu appelle `cite_render.py --file … --root … --json` (même plan que l’export).
+Échec silencieux du harness : `[n p.N]` reste cliquable, titre générique.
+
+Écart de numérotation (aperçu Markdown VS Code) : une citation dans du
 code inline, un bloc indenté ou un commentaire HTML est comptée par
-`cite_render.py` mais n’est pas cliquable dans l’aperçu VS Code. Dans le **DOCX**
-exporté, elle est rendue en `[n p.N]` cliquable avec infobulle.
+`cite_render.py` et reçoit un numéro dans le **DOCX** / **PDF** exporté, mais
+n’est pas cliquable dans l’aperçu VS Code (le Markdown-it de l’aperçu ignore ces
+zones). Dans le **DOCX** exporté, elle est quand même rendue en `[n p.N]` cliquable
+avec infobulle.
 
 `case_lint.py` : `0` propre, `1` violation, `2` usage, `3` pas une affaire.
 
