@@ -1569,6 +1569,17 @@ def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
                     "files = verifier:<nom> sans option",
                 )
             args = ["--root", ".", "--check", nom]
+        elif f.lower().startswith("noter:"):
+            rest = f.split(":", 1)[1]
+            if "|" in rest:
+                nom, texte = rest.split("|", 1)
+            else:
+                parts = rest.strip().split(None, 1)
+                nom, texte = (parts + ["", ""])[:2]
+            nom, texte = nom.strip(), texte.strip()
+            if nom.startswith("-"):
+                return fail(2, f"nom refuse : {nom}", "files = noter:<nom> <point>, sans option")
+            args = ["--root", ".", f"--noter={nom}", f"--texte={texte}"]
         else:
             if f.startswith("-"):
                 return fail(2, f"chemin refuse : {f}", "files sans option en tete")

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Lecture seule des reprises ``output/reprise/<nom>.md``.
+"""Reprises ``output/reprise/<nom>.md`` : lecture, plus une seule écriture (--noter).
 
 Rôle : lister les brouillons en cours, proposer un choix sans décider, vérifier
-la cohérence cases / livrable. Aucune écriture.
+la cohérence cases / livrable. Seul ``--noter`` écrit, et seulement dans
+``output/reprise/<nom>.md`` (jamais le livrable).
 
 Commandes (racine d'affaire, dossier ``output/`` requis) :
 
@@ -11,6 +12,10 @@ Commandes (racine d'affaire, dossier ``output/`` requis) :
 - ``--select [texte]`` : liste éventuelle, puis dernière ligne exactement
   ``CHOIX : unique <nom>``, ``CHOIX : question`` ou ``CHOIX : aucune``.
 - ``--check <nom>`` : ``COHÉRENT`` ou une ou plusieurs lignes ``ÉCART : …``.
+- ``--noter <nom> --texte <point>`` : ajoute ``- [ ] <point> (AAAA-MM-JJ)`` sous
+  « En attente : » et remet « Statut : en cours ». Une ligne de réponse :
+  ``Noté dans output/reprise/<nom>.md (A<n>).`` Code 0 ; refus : code 3 ;
+  écriture impossible : code 6.
 
 Format cible (étiquettes nues ; l'agent peut aussi écrire du Markdown riche)::
 
@@ -52,7 +57,7 @@ Portée des cases :
 """
 from __future__ import annotations
 
-import argparse, re, sys, unicodedata
+import argparse, os, re, sys, tempfile, time, unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -397,6 +402,253 @@ def cmd_check(root: Path, nom: str) -> None:
     else:
         emit("COHÉRENT")
 
+NOTER_MAX = 300
+
+def is_attente_label(raw: str) -> bool:
+    return bool(raw.strip()) and not CASE_RE.match(raw) and re.sub(
+        r"[\s:]+$", "", fold(normalize_label_line(raw))
+    ) == "en attente"
+
+def is_prochaine_label(raw: str) -> bool:
+    norm = normalize_label_line(raw)
+    return bool(PROCHAINE_RE.match(norm)) or fold(norm).rstrip(" :") == "prochaine etape"
+
+def known_notes(root: Path) -> list[str]:
+    names: set[str] = set()
+    out = root / "output"
+    if out.is_dir():
+        for p in out.glob("*.md"):
+            if not p.is_file():
+                continue
+            low = p.name.casefold()
+            if low in ("notes.md", "reprise.md"):
+                continue
+            names.add(p.stem)
+    rep = out / "reprise"
+    if rep.is_dir():
+        for p in rep.glob("*.md"):
+            if p.is_file():
+                names.add(p.stem)
+    return sorted(names, key=fold)
+
+def resolve_note(root: Path, nom: str) -> str | None:
+    s = nom.strip().replace("\\", "/")
+    if s.casefold().startswith("output/"):
+        s = s[7:]
+    if s.casefold().endswith(".md"):
+        s = s[:-3]
+    if not s or s.startswith("-") or s.startswith(".") or any(
+        c in s for c in ('/', '..', ':', '*', '?', '"', '<', '>', '|')
+    ):
+        return None
+    notes = known_notes(root)
+    if s in notes:
+        return s
+    hits = [n for n in notes if fold(n) == fold(s)]
+    if len(hits) == 1:
+        return hits[0]
+    return None
+
+def clean_point(texte: str) -> tuple[str | None, str]:
+    t = " ".join(texte.split())
+    if m := CASE_RE.match(t):
+        t = m.group(2).strip()
+    if not t:
+        return None, "Point vide : rien noté. Donne le point : /noter <nom> <point>."
+    if "#page:" in t or ".md#" in t:
+        return (
+            None,
+            "Point refusé : ni ancre #page: ni citation dans la reprise ; décris le point en clair.",
+        )
+    if len(t) > NOTER_MAX:
+        return None, f"Point refusé : {NOTER_MAX} caractères au plus, un point par ligne."
+    return t, ""
+
+def read_text_keep_format(path: Path) -> tuple[str, str, bool, bool]:
+    data = path.read_bytes()
+    bom = data.startswith(b"\xef\xbb\xbf")
+    text = data.decode("utf-8-sig", errors="strict")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    final_nl = text.endswith(("\n", "\r"))
+    return text, nl, bom, final_nl
+
+def write_atomic(path: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".noter-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        last_err: OSError | None = None
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError as e:
+                last_err = e
+                if attempt < 4:
+                    time.sleep(0.2)
+        if last_err:
+            raise last_err
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+def insert_attente(lines: list[str], case_line: str) -> list[str]:
+    out = list(lines)
+    att_i = next((i for i, ln in enumerate(out) if is_attente_label(ln)), None)
+    if att_i is not None:
+        j = att_i
+        for k in range(att_i + 1, len(out)):
+            if out[k].strip() == "":
+                continue
+            if CASE_RE.match(out[k]):
+                j = k
+            else:
+                break
+        out.insert(j + 1, case_line)
+        return out
+    pro_i = next((i for i, ln in enumerate(out) if is_prochaine_label(ln)), None)
+    if pro_i is not None:
+        block = ["En attente :", case_line, ""]
+        if pro_i > 0 and out[pro_i - 1].strip():
+            block = [""] + block
+        for offset, item in enumerate(block):
+            out.insert(pro_i + offset, item)
+        return out
+    while out and not out[-1].strip():
+        out.pop()
+    if out and out[-1].strip():
+        out.append("")
+    out.extend(["En attente :", case_line])
+    return out
+
+def set_statut_en_cours(lines: list[str]) -> list[str]:
+    out = list(lines)
+    for i, raw in enumerate(out):
+        if CASE_RE.match(raw):
+            continue
+        norm = normalize_label_line(raw)
+        if m := STATUT_RE.match(norm):
+            if not statut_en_cours_value(m.group(1)):
+                out[i] = "Statut : en cours"
+            break
+    return out
+
+def new_reprise_lines(nom: str, livrable_rel: str, today: str, case_line: str) -> list[str]:
+    return [
+        f"Reprise — {nom}",
+        f"Livrable : {livrable_rel}",
+        "Statut : en cours",
+        f"Créée : {today}",
+        "",
+        "Sections :",
+        "",
+        "Renvois NOTES.md :",
+        "",
+        "Décisions de rédaction :",
+        "",
+        "Sources à relire :",
+        "",
+        "En attente :",
+        case_line,
+        "",
+        "Prochaine étape : traiter les points en attente, sur choix de l'utilisateur.",
+    ]
+
+def attente_index(text: str, point: str) -> int | None:
+    f = parse_fields_from_text(text)
+    ouverts = [t for c, t in f.attente if not c]
+    want = norm_title(point)
+    last = None
+    for idx, t in enumerate(ouverts):
+        if norm_title(t) == want:
+            last = idx
+    return None if last is None else last + 1
+
+def cmd_noter(root: Path, nom: str, texte: str) -> int:
+    notes = known_notes(root)
+    liste = ", ".join(notes[:20]) + (" …" if len(notes) > 20 else "")
+    nom = nom.strip()
+    if not nom:
+        if notes:
+            emit(f"Nom de note manquant. Notes : {liste}. Laquelle ?")
+        else:
+            emit("Nom de note manquant. Aucune note dans output/.")
+        return 3
+    canon = resolve_note(root, nom)
+    if canon is None:
+        if notes:
+            emit(f"Note inconnue : {nom}. Notes : {liste}. Laquelle ?")
+        else:
+            emit(f"Note inconnue : {nom}. Aucune note dans output/.")
+        return 3
+    point, err = clean_point(texte)
+    if point is None:
+        emit(err)
+        return 3
+    today = datetime.now(PARIS).strftime("%Y-%m-%d")
+    case_line = f"- [ ] {point} ({today})"
+    rep = root / "output" / "reprise" / f"{canon}.md"
+    rel = f"output/reprise/{canon}.md"
+    nl = "\n"
+    bom = False
+    final_nl = True
+    before_open = 0
+    if not rep.is_file():
+        legacy = root / "output" / "REPRISE.md"
+        if legacy.is_file():
+            leg_text = legacy.read_text(encoding="utf-8", errors="replace")
+            for hit in OUTPUT_MD_RE.findall(leg_text):
+                if livrable_nom(f"output/{hit}.md") == canon:
+                    emit(
+                        f"Ancien format : output/REPRISE.md suit {canon}. "
+                        f"Lance /reprendre {canon} pour migrer, puis /noter."
+                    )
+                    return 3
+        liv = root / "output" / f"{canon}.md"
+        if not liv.is_file():
+            if notes:
+                emit(f"Note inconnue : {nom}. Notes : {liste}. Laquelle ?")
+            else:
+                emit(f"Note inconnue : {nom}. Aucune note dans output/.")
+            return 3
+        lines = new_reprise_lines(canon, f"output/{canon}.md", today, case_line)
+        rep.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        try:
+            text, nl, bom, final_nl = read_text_keep_format(rep)
+        except UnicodeDecodeError:
+            emit(f"Reprise illisible en UTF-8 : {rel}. Rien noté.")
+            return 3
+        n_dup = attente_index(text, point)
+        if n_dup is not None:
+            emit(f"Déjà noté dans {rel} (A{n_dup}).")
+            return 0
+        before_open = sum(1 for c, _ in parse_fields_from_text(text).attente if not c)
+        lines = set_statut_en_cours(insert_attente(text.splitlines(), case_line))
+    new_text = nl.join(lines) + (nl if final_nl else "")
+    f = parse_fields_from_text(new_text)
+    open_att = sum(1 for c, _ in f.attente if not c)
+    if open_att != before_open + 1 or not fields_en_cours(f):
+        emit(
+            f"Structure de reprise non reconnue : {rel}. Rien noté ; "
+            f"ajoute le point à la main sous « En attente : »."
+        )
+        return 3
+    data = (b"\xef\xbb\xbf" if bom else b"") + new_text.encode("utf-8")
+    try:
+        write_atomic(rep, data)
+    except OSError:
+        emit(f"Écriture impossible : {rel} (fichier ouvert ou verrouillé ?). Rien noté.")
+        return 6
+    n_out = attente_index(new_text, point)
+    emit(f"Noté dans {rel} (A{n_out}).")
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--root", default=".")
@@ -404,11 +656,15 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--list", action="store_true")
     g.add_argument("--select", metavar="TEXTE", nargs="?", const="")
     g.add_argument("--check", metavar="NOM")
+    g.add_argument("--noter", metavar="NOM")
+    p.add_argument("--texte", default="")
     args = p.parse_args(argv)
     root = Path(args.root).resolve()
     if not root.is_dir() or not (root / "output").is_dir():
         emit("Racine d'affaire invalide : dossier output/ attendu.")
         return 2
+    if args.noter is not None:
+        return cmd_noter(root, args.noter, args.texte)
     if args.list:
         cmd_list(root)
     elif args.check is not None:
