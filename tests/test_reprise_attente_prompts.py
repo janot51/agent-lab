@@ -1,9 +1,15 @@
 """Prompts et modèle /reprendre — points en attente."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
+import pytest
+
 HOME = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HOME / "config"))
+
+import detect_kilo  # noqa: E402
 
 
 def paragraphe(text: str) -> str:
@@ -70,3 +76,26 @@ def test_pas_d_outil_question():
         assert "tool `question`" not in text
         assert "outil `question`" not in text
         assert "outil question" not in text
+
+
+@pytest.mark.parametrize("lab_single", ("1", "0"))
+def test_reprendre_template_en_attente(lab_single: str, monkeypatch):
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    config, _ = detect_kilo.build_config()
+    tpl = config["command"]["reprendre"]["template"]
+    assert "En attente A<n>" in tpl
+    idx = tpl.index("En attente A<n>")
+    after = tpl[idx:]
+    assert "tu ne choisis jamais" in after
+    assert "ARRETE-TOI" in after
+    assert after.index("tu ne choisis jamais") < after.index("sans ligne En attente")
+    assert "todo" in tpl.lower()
+
+
+@pytest.mark.parametrize("lab_single", ("1", "0"))
+def test_reprendre_garde_fou_eliza(monkeypatch, lab_single: str):
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    config, _ = detect_kilo.build_config()
+    cmd = config["command"]["reprendre"]
+    assert cmd.get("subtask") is not True
+    assert cmd["agent"] == "eliza"
