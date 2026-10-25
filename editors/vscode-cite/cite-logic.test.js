@@ -234,3 +234,251 @@ describe('pickOutputMarkdownDoc', () => {
     assert.equal(picked, 'C:/affaire/output/note.md');
   });
 });
+
+describe('numérotation', () => {
+  it('citeKey confond sources/X.pdf et extracts/X.pdf.md', () => {
+    const a = logic.citeKey('[../sources/ECSS-M-ST-10-01C15November2008.pdf#page:13]');
+    const b = logic.citeKey('[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]');
+    const c = logic.citeKey(
+      '[../SOURCES/ECSS-M-ST-10-01C15November2008.PDF#page:3]',
+    );
+    const d = logic.citeKey(
+      '[..\\extracts\\spec_courte.pdf.md#page:5]',
+    );
+    assert.equal(a, 'extracts/ecss-m-st-10-01c15november2008.pdf.md');
+    assert.equal(b, a);
+    assert.equal(c, a);
+    assert.equal(d, 'extracts/spec_courte.pdf.md');
+  });
+
+  it('numberCitations attribue 1, 2 et réutilise le numéro', () => {
+    const raws = [
+      '[../extracts/a.pdf.md#page:1]',
+      '[../extracts/b.pdf.md#page:2]',
+      '[../extracts/a.pdf.md#page:3]',
+      '[../extracts/a.pdf.md#page:1]',
+    ];
+    const numbered = logic.numberCitations(raws);
+    assert.deepEqual(
+      numbered.map((e) => ({ num: e.num, rank: e.rank })),
+      [
+        { num: 1, rank: 0 },
+        { num: 2, rank: 0 },
+        { num: 1, rank: 0 },
+        { num: 1, rank: 1 },
+      ],
+    );
+  });
+
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const expectedPath = path.join(
+    __dirname,
+    '..',
+    '..',
+    'tests',
+    'fixtures',
+    'cite_render',
+    'expected.json',
+  );
+  const fixtureRoot = path.join(
+    __dirname,
+    '..',
+    '..',
+    'tests',
+    'fixtures',
+    'cite_render',
+  );
+  const expected = JSON.parse(fs.readFileSync(expectedPath, 'utf8'));
+
+  function scanCitationsInText(text) {
+    const raws = [];
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) !== 0x5b) {
+        continue;
+      }
+      const hit = logic.matchPdfCitationAt(text.slice(i));
+      if (hit) {
+        raws.push(hit.text);
+      }
+    }
+    return raws;
+  }
+
+  it('même ensemble de citations que cite_render (expected.json)', () => {
+    for (const [rel, note] of Object.entries(expected.notes)) {
+      if (!note.js_scan) {
+        continue;
+      }
+      const filePath = path.join(fixtureRoot, rel);
+      const text = fs.readFileSync(filePath, 'utf8');
+      const scanned = scanCitationsInText(text);
+      const expectedRaws = note.cites.map((c) => c.raw);
+      assert.deepEqual(scanned, expectedRaws, rel);
+    }
+  });
+
+  it('mêmes numéros que cite_render (expected.json)', () => {
+    for (const [rel, note] of Object.entries(expected.notes)) {
+      if (!note.js_scan) {
+        continue;
+      }
+      const filePath = path.join(fixtureRoot, rel);
+      const text = fs.readFileSync(filePath, 'utf8');
+      const scanned = scanCitationsInText(text);
+      const numbered = logic.numberCitations(scanned);
+      assert.deepEqual(
+        numbered.map((e) => ({ raw: e.raw, num: e.num })),
+        note.cites.map((c) => ({ raw: c.raw, num: c.num })),
+        rel,
+      );
+    }
+  });
+
+  function runCoreNumberRule(tokens) {
+    let coreFn;
+    const md = {
+      core: {
+        ruler: {
+          push(_name, fn) {
+            coreFn = fn;
+          },
+        },
+      },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode');
+    assert.equal(typeof coreFn, 'function');
+    coreFn({ tokens });
+    return tokens;
+  }
+
+  it('moteur sans md.core : rendu actuel', () => {
+    const cite = '[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]';
+    const md = {
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode');
+    const html = md.renderer.rules.agentlab_cite(
+      [{ content: cite, meta: { page: 12 } }],
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    const legacy = logic.renderCitationLink(
+      'vscode',
+      'C:/affaire/output/note.md',
+      cite,
+      12,
+    );
+    assert.equal(html, legacy);
+    assert.ok(html.includes(cite));
+  });
+
+  it('jeton sans meta.num : rendu actuel', () => {
+    const cite = ECSS_UNDERSCORE;
+    const md = {
+      core: { ruler: { push() {} } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode');
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 24 } }],
+      },
+    ];
+    runCoreNumberRule(tokens);
+    const child = tokens[0].children[0];
+    delete child.meta.num;
+    const html = md.renderer.rules.agentlab_cite(
+      [child],
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    const legacy = logic.renderCitationLink(
+      'vscode',
+      'C:/affaire/output/note.md',
+      cite,
+      24,
+    );
+    assert.equal(html, legacy);
+  });
+
+  it('citeStyle chemin : rendu actuel octet pour octet', () => {
+    const cite = ECSS;
+    const md = {
+      core: { ruler: { push() {} } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'chemin', citeTooltipMax: 300 }),
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 21 } }],
+      },
+    ];
+    runCoreNumberRule(tokens);
+    const html = md.renderer.rules.agentlab_cite(
+      tokens[0].children,
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    const legacy = logic.renderCitationLink(
+      'vscode',
+      'C:/affaire/output/note.md',
+      cite,
+      21,
+    );
+    assert.equal(html, legacy);
+  });
+
+  it('style numero : texte [n p.N] et href identique', () => {
+    const cite = ECSS;
+    const doc = 'C:/affaire/output/note_livrables_SRR.md';
+    let coreFn;
+    const md = {
+      core: {
+        ruler: {
+          push(_name, fn) {
+            coreFn = fn;
+          },
+        },
+      },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 21 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const html = md.renderer.rules.agentlab_cite(
+      tokens[0].children,
+      0,
+      {},
+      { currentDocument: { fsPath: doc } },
+    );
+    const legacy = logic.renderCitationLink('vscode', doc, cite, 21);
+    const hrefFrom = (fragment) => {
+      const m = fragment.match(/href="([^"]*)"/);
+      return m ? m[1] : '';
+    };
+    assert.match(html, /\[1 p\.21\]/);
+    assert.match(html, /agentlab-cite-num/);
+    assert.equal(hrefFrom(html), hrefFrom(legacy));
+  });
+});

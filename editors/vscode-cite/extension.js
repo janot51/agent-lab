@@ -397,9 +397,18 @@ function activate(context) {
   );
 
   const uriScheme = vscode.env.uriScheme;
+
+  function getCiteSettings() {
+    const cfg = vscode.workspace.getConfiguration('agentlab');
+    return {
+      citeStyle: cfg.get('citeStyle', 'numero'),
+      citeTooltipMax: cfg.get('citeTooltipMax', 300),
+    };
+  }
+
   return {
     extendMarkdownIt(md) {
-      const withCite = logic.installCitePlugin(md, uriScheme) || md;
+      const withCite = logic.installCitePlugin(md, uriScheme, { getSettings: getCiteSettings }) || md;
       return diffLogic.installDiffPlugin(withCite, versions.changesFor) || withCite;
     },
   };

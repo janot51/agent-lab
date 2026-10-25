@@ -132,18 +132,105 @@ function isOfficeCitation(cite) {
   return /\.(?:docx|doc|xlsx|xls|pptx|ppt)(?:\.md)?#page:\d+\]$/i.test(cite);
 }
 
+function defaultCitationTitle(cite, page) {
+  return isOfficeCitation(cite)
+    ? 'Ouvrir le document'
+    : (page ? `Ouvrir la page ${page}` : 'Ouvrir le PDF');
+}
+
 function renderCitationLink(uriScheme, docPath, cite, page) {
   if (!isOutputMarkdownDoc(docPath)) {
     return escapeHtml(cite);
   }
   const href = buildOpenUri(uriScheme, docPath, cite);
-  const title = isOfficeCitation(cite)
-    ? 'Ouvrir le document'
-    : (page ? `Ouvrir la page ${page}` : 'Ouvrir le PDF');
+  const title = defaultCitationTitle(cite, page);
   return (
     `<a class="agentlab-cite" href="${escapeHtml(href)}" title="${escapeHtml(title)}">` +
     `${escapeHtml(cite)}</a>`
   );
+}
+
+/**
+ * @param {string} raw crochet complet
+ * @returns {string} clé canonique alignée sur cite_render.doc_key
+ */
+function citeKey(raw) {
+  let path = String(raw || '');
+  if (path.startsWith('[') && path.endsWith(']')) {
+    path = path.slice(1, -1);
+  }
+  path = normalizePath(path);
+  if (path.startsWith('../')) {
+    path = path.slice(3);
+  }
+  const lower = path.toLowerCase();
+  const pageIdx = lower.lastIndexOf('#page:');
+  if (pageIdx !== -1) {
+    path = path.slice(0, pageIdx);
+  }
+  const lowered = path.toLowerCase();
+  if (lowered.startsWith('sources/')) {
+    return `extracts/${path.slice('sources/'.length)}.md`.toLowerCase();
+  }
+  return lowered;
+}
+
+/**
+ * @param {string[]} raws citations dans l'ordre du document
+ * @returns {Array<{ raw: string, num: number, key: string, rank: number }>}
+ */
+function numberCitations(raws) {
+  const keyToNum = new Map();
+  const rawRank = new Map();
+  let nextNum = 0;
+  const out = [];
+  for (const raw of raws) {
+    const key = citeKey(raw);
+    let num = keyToNum.get(key);
+    if (num === undefined) {
+      nextNum += 1;
+      num = nextNum;
+      keyToNum.set(key, num);
+    }
+    const rank = rawRank.get(raw) || 0;
+    rawRank.set(raw, rank + 1);
+    out.push({ raw, num, key, rank });
+  }
+  return out;
+}
+
+/**
+ * @param {Array<object>} tokens jetons markdown-it
+ */
+function applyCitationNumbering(tokens) {
+  const citeTokens = [];
+  const raws = [];
+  for (const block of tokens) {
+    if (block.type !== 'inline' || !Array.isArray(block.children)) {
+      continue;
+    }
+    for (const child of block.children) {
+      if (child.type === 'agentlab_cite') {
+        citeTokens.push(child);
+        raws.push(child.content);
+      }
+    }
+  }
+  if (!citeTokens.length) {
+    return null;
+  }
+  const numbered = numberCitations(raws);
+  for (let i = 0; i < citeTokens.length; i++) {
+    const entry = numbered[i];
+    const prev = citeTokens[i].meta || {};
+    citeTokens[i].meta = {
+      page: prev.page != null ? prev.page : pageFromCitation(entry.raw),
+      num: entry.num,
+      rank: entry.rank,
+      key: entry.key,
+    };
+  }
+  return numbered;
 }
 
 function documentFsPath(currentDocument) {
@@ -170,10 +257,17 @@ function documentFsPath(currentDocument) {
  * @param {string} uriScheme
  * @returns {object}
  */
-function installCitePlugin(md, uriScheme) {
+function installCitePlugin(md, uriScheme, options) {
   if (!md || !md.inline || !md.inline.ruler || !md.renderer) {
     return md;
   }
+  const getSettings = options && typeof options.getSettings === 'function'
+    ? options.getSettings
+    : () => ({ citeStyle: 'numero', citeTooltipMax: 300 });
+  const tipsFor = options && typeof options.tipsFor === 'function'
+    ? options.tipsFor
+    : () => null;
+
   md.inline.ruler.before('emphasis', 'agentlab_cite', function agentlabCiteRule(state, silent) {
     const hit = matchPdfCitationAt(state.src.slice(state.pos));
     if (!hit) {
@@ -189,6 +283,12 @@ function installCitePlugin(md, uriScheme) {
     return true;
   });
 
+  if (md.core && md.core.ruler) {
+    md.core.ruler.push('agentlab_cite_number', (state) => {
+      applyCitationNumbering(state.tokens);
+    });
+  }
+
   md.renderer.rules.agentlab_cite = (tokens, idx, _options, env) => {
     const token = tokens[idx];
     const cite = token.content;
@@ -196,7 +296,22 @@ function installCitePlugin(md, uriScheme) {
       ? token.meta.page
       : pageFromCitation(cite);
     const docPath = documentFsPath(env && env.currentDocument);
-    return renderCitationLink(uriScheme, docPath, cite, page);
+    const settings = getSettings();
+    const citeStyle = settings.citeStyle || 'numero';
+    const num = token.meta && token.meta.num;
+    if (!num || citeStyle === 'chemin') {
+      return renderCitationLink(uriScheme, docPath, cite, page);
+    }
+    if (!isOutputMarkdownDoc(docPath)) {
+      return escapeHtml(cite);
+    }
+    const href = buildOpenUri(uriScheme, docPath, cite);
+    const title = defaultCitationTitle(cite, page);
+    const label = `[${num} p.${page}]`;
+    return (
+      `<a class="agentlab-cite agentlab-cite-num" href="${escapeHtml(href)}" title="${escapeHtml(title)}">` +
+      `${escapeHtml(label)}</a>`
+    );
   };
   return md;
 }
@@ -243,7 +358,11 @@ module.exports = {
   parseOpenQuery,
   escapeHtml,
   isOfficeCitation,
+  defaultCitationTitle,
   renderCitationLink,
+  citeKey,
+  numberCitations,
+  applyCitationNumbering,
   documentFsPath,
   installCitePlugin,
   isPathInside,

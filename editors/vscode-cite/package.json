@@ -100,6 +100,12 @@
           "type": "string",
           "default": "",
           "description": "Racine du dépôt agent-lab (défaut : variable AGENT_LAB_HOME)."
+        },
+        "agentlab.citeStyle": {
+          "type": "string",
+          "enum": ["numero", "chemin"],
+          "default": "numero",
+          "description": "Aperçu Markdown : citations numérotées [n p.N] (numero) ou chemins complets (chemin)."
         }
       }
     }
