@@ -482,3 +482,236 @@ describe('numérotation', () => {
     assert.equal(hrefFrom(html), hrefFrom(legacy));
   });
 });
+
+describe('infobulle', () => {
+  it('buildCiteTitle entoure le nombre de ‹ › et tronque à citeTooltipMax', () => {
+    const entry = {
+      raw: '[../extracts/x.pdf.md#page:1]',
+      num: 1,
+      label: 'ECSS',
+      page: 12,
+      excerpt: `The nominal ratio is ‹0.612› on this line. ${'mot '.repeat(40)}`,
+      a_confirmer: '',
+    };
+    const full = logic.buildCiteTitle(entry, 300);
+    assert.ok(full.includes('‹0.612›'));
+    const short = logic.buildCiteTitle(entry, 80);
+    assert.ok(short.length <= 81);
+    assert.ok(short.endsWith('…'));
+  });
+
+  it('buildCiteTitle signale à confirmer (vlm)', () => {
+    const entry = {
+      raw: '[../extracts/x.pdf.md#page:2]',
+      num: 2,
+      label: 'spec',
+      page: 2,
+      excerpt: 'texte',
+      a_confirmer: 'à confirmer (vlm)',
+    };
+    const title = logic.buildCiteTitle(entry, 300);
+    assert.match(title, /à confirmer \(vlm\)/);
+  });
+
+  it('sans entrée de cache : title actuel', () => {
+    const cite = ECSS;
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+      tipsFor: () => null,
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 21 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const html = md.renderer.rules.agentlab_cite(
+      tokens[0].children,
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    assert.match(html, /title="Ouvrir la page 21"/);
+  });
+
+  it('title échappé (<script>, ", &)', () => {
+    const entry = {
+      raw: '[../extracts/x.pdf.md#page:1]',
+      num: 1,
+      label: 'x',
+      page: 1,
+      excerpt: '<script>alert("a&b")</script>',
+      a_confirmer: '',
+    };
+    const title = logic.buildCiteTitle(entry, 300);
+    const html = `<a title="${logic.escapeHtml(title)}">`;
+    assert.doesNotMatch(html, /<script>/);
+    assert.ok(html.includes('&quot;'));
+    assert.ok(html.includes('&amp;'));
+  });
+
+  it('document Office : ouvre le document', () => {
+    const entry = {
+      raw: DOCX_SPACES,
+      num: 3,
+      label: 'note',
+      page: 1,
+      excerpt: 'extrait',
+      a_confirmer: '',
+    };
+    const title = logic.buildCiteTitle(entry, 300);
+    assert.match(title, /— ouvre le document$/);
+  });
+
+  it('un changement de réglage est pris au rendu suivant sans recharger la fenêtre', () => {
+    const cite = ECSS;
+    let max = 300;
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    const entry = {
+      raw: cite,
+      rank: 0,
+      num: 1,
+      label: 'ECSS-E-ST-10C',
+      page: 21,
+      excerpt: 'A'.repeat(200),
+      a_confirmer: '',
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: max }),
+      tipsFor: () => ({ cites: [entry], sources: [] }),
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 21 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const env = { currentDocument: { fsPath: 'C:/affaire/output/note.md' } };
+    const longHtml = md.renderer.rules.agentlab_cite(tokens[0].children, 0, {}, env);
+    max = 100;
+    const shortHtml = md.renderer.rules.agentlab_cite(tokens[0].children, 0, {}, env);
+    const titleFrom = (fragment) => {
+      const m = fragment.match(/title="([^"]*)"/);
+      return m ? m[1] : '';
+    };
+    assert.ok(titleFrom(longHtml).length > titleFrom(shortHtml).length);
+  });
+});
+
+describe('sources', () => {
+  function runCore(tokens) {
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+      tipsFor: () => null,
+    });
+    coreFn({ tokens });
+    return { md, tokens };
+  }
+
+  it('jeton agentlab_sources sans map ni extrait', () => {
+    const cite = ECSS;
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 21 } }],
+      },
+    ];
+    runCore(tokens);
+    const sources = tokens.find((t) => t.type === 'agentlab_sources');
+    assert.ok(sources);
+    assert.equal(sources.map, undefined);
+    assert.ok(sources.meta.entries.length >= 1);
+    const html = logic.renderSourcesTable(sources.meta.entries, null);
+    assert.doesNotMatch(html, /‹/);
+    assert.doesNotMatch(html, /«/);
+  });
+
+  it('absent sans citation numérotée', () => {
+    const tokens = [{ type: 'paragraph_open' }, { type: 'paragraph_close' }];
+    runCore(tokens);
+    assert.equal(tokens.some((t) => t.type === 'agentlab_sources'), false);
+  });
+
+  it('ignoré par installDiffPlugin', () => {
+    const diffLogic = require('./diff-logic');
+    const sources = {
+      type: 'agentlab_sources',
+      block: true,
+      meta: { entries: [{ num: 1, key: 'k', pages: [1], path: 'extracts/x.pdf.md' }] },
+    };
+    const tokens = [sources];
+    const md = { renderer: { render() { return ''; } } };
+    diffLogic.installDiffPlugin(md, () => ({
+      added: [],
+      modified: [{ start: 0, end: 1, old: 'a', new: 'b' }],
+      deleted: [],
+    }));
+    md.renderer.render(tokens, {}, { currentDocument: 'C:/affaire/output/n.md' });
+    assert.equal(sources.attrs, undefined);
+  });
+});
+
+describe('reprise', () => {
+  it('isRepriseDoc reconnaît output/reprise/ et output/REPRISE.md seulement', () => {
+    assert.equal(logic.isRepriseDoc('C:/affaire/output/reprise/suivi.md'), true);
+    assert.equal(logic.isRepriseDoc('C:/affaire/output/REPRISE.md'), true);
+    assert.equal(logic.isRepriseDoc('C:/affaire/output/note.md'), false);
+    assert.equal(logic.isRepriseDoc('C:/affaire/NOTES.md'), false);
+  });
+
+  it('output/reprise garde le rendu chemin sans Sources', () => {
+    const cite = ECSS;
+    let coreFn;
+    const doc = 'C:/affaire/output/reprise/suivi.md';
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode');
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 21 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const legacy = logic.renderCitationLink('vscode', doc, cite, 21);
+    const html = md.renderer.rules.agentlab_cite(
+      tokens[0].children,
+      0,
+      {},
+      { currentDocument: { fsPath: doc } },
+    );
+    assert.equal(html, legacy);
+    const sources = tokens.find((t) => t.type === 'agentlab_sources');
+    if (sources) {
+      const table = md.renderer.rules.agentlab_sources(
+        tokens,
+        tokens.indexOf(sources),
+        {},
+        { currentDocument: { fsPath: doc } },
+      );
+      assert.equal(table, '');
+    }
+  });
+});

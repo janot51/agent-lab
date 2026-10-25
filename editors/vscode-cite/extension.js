@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const logic = require('./cite-logic');
 const diffLogic = require('./diff-logic');
@@ -114,6 +115,13 @@ function resolveAgentLabHome() {
 /**
  * @returns {{ home: string, pythonExe: string } | null}
  */
+function pythonExeForHome(home) {
+  if (process.platform === 'win32') {
+    return path.join(home, '.venv', 'Scripts', 'python.exe');
+  }
+  return path.join(home, '.venv', 'bin', 'python');
+}
+
 function resolveHarness() {
   const home = resolveAgentLabHome();
   if (!home) {
@@ -122,12 +130,114 @@ function resolveHarness() {
     );
     return null;
   }
-  const pythonExe = path.join(home, '.venv', 'Scripts', 'python.exe');
+  const pythonExe = pythonExeForHome(home);
   if (!logic.isPathInside(pythonExe, home)) {
     vscode.window.showErrorMessage('agent-lab cite : chemins harness refusés.');
     return null;
   }
   return { home, pythonExe };
+}
+
+/** @type {{ home: string, pythonExe: string } | null | undefined} */
+let harnessQuietCache;
+/** @type {boolean} */
+let harnessQuietFailed = false;
+
+/**
+ * Résolution harness sans message d'erreur (mémorisée).
+ * @returns {{ home: string, pythonExe: string } | null}
+ */
+function resolveHarnessQuiet() {
+  if (harnessQuietCache) {
+    return harnessQuietCache;
+  }
+  if (harnessQuietFailed) {
+    return null;
+  }
+  const home = resolveAgentLabHome();
+  if (!home) {
+    harnessQuietFailed = true;
+    return null;
+  }
+  const pythonExe = pythonExeForHome(home);
+  if (!logic.isPathInside(pythonExe, home)) {
+    harnessQuietFailed = true;
+    return null;
+  }
+  harnessQuietCache = { home, pythonExe };
+  return harnessQuietCache;
+}
+
+/** @type {Map<string, { tips: object }>} */
+const citeTipsCache = new Map();
+/** @type {Map<string, boolean>} */
+const citeTipsPending = new Map();
+
+/**
+ * @param {string} docPath
+ * @param {string} cacheKey
+ */
+async function refreshCiteTips(docPath, cacheKey) {
+  const resolved = path.resolve(docPath);
+  const caseRoot = logic.caseRootFromOutputDoc(resolved);
+  const harness = resolveHarnessQuiet();
+  const empty = { cites: [], sources: [] };
+  if (!caseRoot || !harness) {
+    citeTipsCache.set(cacheKey, { tips: empty });
+    citeTipsPending.delete(resolved);
+    return;
+  }
+  const script = path.join(harness.home, 'scripts', 'cite_render.py');
+  if (!logic.isPathInside(script, harness.home)) {
+    citeTipsCache.set(cacheKey, { tips: empty });
+    citeTipsPending.delete(resolved);
+    return;
+  }
+  const args = [script, '--file', resolved, '--root', caseRoot, '--json'];
+  const { code, stdout } = await runScript(harness.pythonExe, args);
+  let tips = empty;
+  if (code === 0) {
+    try {
+      tips = JSON.parse(stdout);
+    } catch {
+      tips = empty;
+    }
+  }
+  citeTipsCache.set(cacheKey, { tips });
+  citeTipsPending.delete(resolved);
+  try {
+    await vscode.commands.executeCommand('markdown.preview.refresh');
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * @param {unknown} currentDocument
+ * @returns {object | null}
+ */
+function citeTipsFor(currentDocument) {
+  const docPath = logic.documentFsPath(currentDocument);
+  if (!docPath || !logic.isOutputMarkdownDoc(docPath) || logic.isRepriseDoc(docPath)) {
+    return null;
+  }
+  const resolved = path.resolve(docPath);
+  let mtime = 0;
+  try {
+    mtime = fs.statSync(resolved).mtimeMs;
+  } catch {
+    return null;
+  }
+  const cacheKey = `${resolved}\0${mtime}`;
+  const hit = citeTipsCache.get(cacheKey);
+  if (hit) {
+    return hit.tips;
+  }
+  if (!citeTipsPending.has(resolved)) {
+    citeTipsPending.set(resolved, true);
+    refreshCiteTips(resolved, cacheKey);
+  }
+  return null;
 }
 
 /**
@@ -408,7 +518,10 @@ function activate(context) {
 
   return {
     extendMarkdownIt(md) {
-      const withCite = logic.installCitePlugin(md, uriScheme, { getSettings: getCiteSettings }) || md;
+      const withCite = logic.installCitePlugin(md, uriScheme, {
+        getSettings: getCiteSettings,
+        tipsFor: citeTipsFor,
+      }) || md;
       return diffLogic.installDiffPlugin(withCite, versions.changesFor) || withCite;
     },
   };
@@ -416,4 +529,12 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, openCitation, resolveHarness, runScript };
+module.exports = {
+  activate,
+  deactivate,
+  openCitation,
+  resolveHarness,
+  resolveHarnessQuiet,
+  citeTipsFor,
+  runScript,
+};

@@ -106,6 +106,12 @@
           "enum": ["numero", "chemin"],
           "default": "numero",
           "description": "Aperçu Markdown : citations numérotées [n p.N] (numero) ou chemins complets (chemin)."
+        },
+        "agentlab.citeTooltipMax": {
+          "type": "number",
+          "default": 300,
+          "minimum": 80,
+          "description": "Longueur maximale de l'infobulle native sur une citation (aperçu Markdown)."
         }
       }
     }
