@@ -687,7 +687,7 @@ def test_calcul_cite_keeps_underscore_without_link(tmp_path: Path):
     assert not any(".py" in t for t in targets)
 
 
-def test_docx_citation_hyperlink_without_fragment(tmp_path: Path):
+def test_docx_citation_hyperlink_opens_pdf_page(tmp_path: Path):
     from docx import Document
 
     for name in ("sources", "extracts", "output", "analysis"):
@@ -707,13 +707,11 @@ def test_docx_citation_hyperlink_without_fragment(tmp_path: Path):
     document = Document(str(out))
     rels = document.part.rels
     targets = [
-        rels[r_id].target_ref
+        rels[r_id].target_ref.replace("\\", "/")
         for r_id in rels
         if rels[r_id].reltype.endswith("/hyperlink")
     ]
-    assert targets
-    assert "#" not in targets[0]
-    assert "sources/spec.pdf" in targets[0].replace("\\", "/")
+    assert targets == ["../sources/spec.pdf#page=1"]
 
 
 def test_docx_citation_hyperlink_opens_source_docx(tmp_path: Path):
@@ -743,9 +741,42 @@ def test_docx_citation_hyperlink_opens_source_docx(tmp_path: Path):
         for r_id in rels
         if rels[r_id].reltype.endswith("/hyperlink")
     ]
-    assert len(targets) == 1
-    assert "0506-DRE_SRR_organisation_note_v1.1 (1).docx" in targets[0]
-    assert "#" not in targets[0]
+    assert targets == [
+        "../sources/0506-DRE_SRR_organisation_note_v1.1%20%281%29.docx"
+    ]
+
+
+def test_docx_pdf_link_encodes_parentheses_and_keeps_each_page(tmp_path: Path):
+    from docx import Document
+
+    for name in ("sources", "extracts", "output", "analysis"):
+        (tmp_path / name).mkdir()
+    filename = "ECSS-E-ST-10C-Rev.1(15February2017).pdf"
+    (tmp_path / "sources" / filename).write_bytes(b"%PDF-1.4\n")
+    (tmp_path / "extracts" / f"{filename}.md").write_text(
+        "<!-- page:14 method:native -->\n<!-- page:22 method:native -->\n",
+        encoding="utf-8",
+    )
+    md = tmp_path / "output" / "note.md"
+    md.write_text(
+        f"A [../extracts/{filename}.md#page:14].\n\n"
+        f"B [../extracts/{filename}.md#page:22].\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "output" / "note.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], tmp_path).returncode == 0
+    document = Document(str(out))
+    rels = document.part.rels
+    targets = {
+        rels[r_id].target_ref.replace("\\", "/")
+        for r_id in rels
+        if rels[r_id].reltype.endswith("/hyperlink")
+    }
+    stem = "ECSS-E-ST-10C-Rev.1%2815February2017%29.pdf"
+    assert targets == {
+        f"../sources/{stem}#page=14",
+        f"../sources/{stem}#page=22",
+    }
 
 
 def test_align_fallback_does_not_fail(tmp_path: Path):

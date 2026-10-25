@@ -1105,6 +1105,24 @@ def _relative_link(from_file: Path, target: Path) -> str:
     return os.path.relpath(target.resolve(), start=from_file.parent.resolve()).replace("\\", "/")
 
 
+def _docx_cite_target(out_path: Path, target: Path, page: int) -> str:
+    """Cible Word. Une parenthèse ou un espace brut coupe l'adresse au clic,
+    et le lien ouvre un autre fichier. La page d'un PDF est le fragment
+    ``#page=N`` (1-based, la même que l'étiquette ``p.N``). Un document
+    bureautique n'a pas de page."""
+    encoded = (
+        _relative_link(out_path, target)
+        .replace("%", "%25")
+        .replace("#", "%23")
+        .replace(" ", "%20")
+        .replace("(", "%28")
+        .replace(")", "%29")
+    )
+    if target.suffix.lower() == ".pdf":
+        return f"{encoded}#page={page}"
+    return encoded
+
+
 def _paragraph_hyperlink(paragraph, url: str, text: str, tooltip: str | None = None) -> None:
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -1185,7 +1203,7 @@ def _add_styled_runs(
                     page = int(match.group("page"))
                     target, err = resolve_openable(case, cite_path, page)
                     if target is not None:
-                        href = _relative_link(out_path, target)
+                        href = _docx_cite_target(out_path, target, page)
                         _paragraph_hyperlink(paragraph, href, label)
                     else:
                         paragraph.add_run(label)
@@ -1212,7 +1230,7 @@ def _add_styled_runs(
             target, err = resolve_openable(case, cite_path, page)
             visible = f"[{numbered['num']} p.{numbered['page']}]"
             if target is not None:
-                href = _relative_link(out_path, target)
+                href = _docx_cite_target(out_path, target, page)
                 tooltip = numbered.get("office")
                 _paragraph_hyperlink(paragraph, href, visible, tooltip=tooltip)
             else:
