@@ -192,12 +192,12 @@ collègue : on le sélectionne dans le menu, on ne le cache pas.
 
 | Agent | Mode (repli `0`) | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `eliza` | primary | Qwen thinking | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | Siège quotidien. Persona. `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
-| `chef` | primary | Qwen thinking | idem | Doublon de démo, sans persona. Mêmes droits et même carte |
-| `ingest` | all | Flash | `extracts/` seulement | `extract.py` |
-| `deliver` | all | Flash | `output/` seulement (pas `extracts/**`) | `write_office.py` |
-| `qa` | all | Qwen thinking | **rien** | **rien** |
-| `vision` | all | `MODEL_VISION` | **rien** | **rien** ; lit un PNG déjà là |
+| `eliza` | primary | Albert DeepSeek V4 Flash | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | Siège quotidien. Persona. `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `chef` | primary | Albert DeepSeek V4 Flash | idem | Doublon de démo, sans persona. Mêmes droits et même carte |
+| `ingest` | all | Albert DeepSeek V4 Flash | `extracts/` seulement | `extract.py` |
+| `deliver` | all | Albert DeepSeek V4 Flash | `output/` seulement (pas `extracts/**`) | `write_office.py` |
+| `qa` | all | Albert DeepSeek V4 Flash | **rien** | **rien** |
+| `vision` | all | Albert Gemma 4 31B (entrée image) | **rien** | **rien** ; lit un PNG déjà là |
 
 `qa` appelle d'abord `doc_check_citations` sur `output/*.md` ou `NOTES.md`, puis
 instruit le reste. Il émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`.
@@ -216,12 +216,10 @@ liste. Le reste du prompt est figé dans `scripts/describe_image.py`.
 le brief est du texte libre et le fils y recopie les étiquettes du père.
 `general`, `code` et `explore` restent interdits.
 
-`MODEL_VISION` suit le même frontmatter que les autres agents :
-`sidonie/{{MODEL_VISION}}`. Un ID nu (`qwen-vl`) devient `sidonie/qwen-vl`.
-Un ID déjà qualifié (`albert/gemma-4-31b-it`) n'est pas préfixé une seconde
-fois. Le provider `albert` déjà dans `kilo.jsonc` est conservé ; le catalogue
-Albert n'est pas dupliqué dans `kilo.base.jsonc`. Après `--apply`, Gemma est
-`agent.vision.model`, pas la clé `model` de l'ancienne commande `/vision`.
+Les modèles sont écrits dans `agents/*.md` (`23079f6`). `kilo.base.jsonc`
+déclare `albert` (2 modèles, Gemma en entrée image, sans fenêtre) et
+`sidonie`, tous deux dans `enabled_providers`. Le mécanisme `{{MODEL_*}}`
+reste disponible ; un ID qualifié n'est pas préfixé une seconde fois.
 
 ## Config Kilo, deux dialectes, un schéma
 

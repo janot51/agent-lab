@@ -68,7 +68,8 @@ ou le wiki interne) avec ce gabarit :
 - Si blocage : passage à `LAB_SINGLE_AGENT=0`, `install.ps1 -ApplyConfig`, et
   nouvelle séance notée
 - **Pellicule** est la caméra. Un terminal à part lance `pellicule`. Kilo
-  ne parle plus au gateway en direct : le `baseURL` du provider `sidonie`
+  ne parle plus au gateway en direct : le `baseURL` du provider de l'agent
+  filmé (`albert` par défaut, `sidonie` si tu as choisi un modèle Sidonie)
   vaut `http://127.0.0.1:8765/v1` le temps de la mesure. Chaque événement
   devient une ligne JSON.
 - **L'enquêteur** est le spectateur, dans Cursor, plus tard. Il vit dans
@@ -186,8 +187,9 @@ Le marqueur collé est alors le seul signet du fichier.
    `%USERPROFILE%\.config\kilo\kilo.jsonc`, `agents_dir` est le dossier
    `agents` de ce dépôt. Laisser le terminal ouvert.
 3. Le temps de la mesure seulement, dans
-   `%USERPROFILE%\.config\kilo\kilo.jsonc`,
-   `provider.sidonie.options.baseURL` vaut `http://127.0.0.1:8765/v1`.
+   `%USERPROFILE%\.config\kilo\kilo.jsonc`, le `baseURL` du provider de
+   l'agent filmé (`albert` par défaut, `sidonie` si modèle Sidonie) vaut
+   `http://127.0.0.1:8765/v1`.
    Fermer VS Code, le rouvrir sur l'affaire jouet, pas sur le dépôt
    agent-lab. Kilo montre l'agent `chef` et le serveur MCP `lab`.
    Ce `baseURL` n'est pas gravé dans `config/kilo.base.jsonc` : le prochain

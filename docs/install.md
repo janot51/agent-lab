@@ -59,22 +59,23 @@ Hors-ligne :
 Copier `.env.example` vers `.env` (ce fichier n'est pas commité) :
 
 ```
+LAB_ALBERT_URL=https://albert.example/v1
+# setx ALBERT_API_KEY <ta clé>   (variable utilisateur, pas dans .env)
 LAB_GATEWAY_URL=https://llm.intra.corp/v1
 LAB_LLM_API_KEY=...
 MODEL_FLASH=<id DeepSeek Flash, tool-calling, sans thinking>
 MODEL_QWEN=<id Qwen, vision et Q&A, thinking éteint>
 MODEL_QWEN_THINK=<id Qwen DISTINCT, thinking allumé>
-# Sidonie : ID nu (souvent le même que MODEL_QWEN)
-# MODEL_VISION=<id Qwen vision>
-# Albert : ID déjà qualifié, le provider albert déjà présent est conservé
-# MODEL_VISION=albert/gemma-4-31b-it
-MODEL_VISION=
+MODEL_VISION=albert/gemma-4-31b-it
 ```
 
 `MODEL_QWEN_THINK` n'est pas un drapeau Kilo. Sur vLLM / SGLang, `enable_thinking`
 se règle dans le template de chat. Demande à l'administrateur **deux Model IDs**.
-`MODEL_VISION` est l'agent qui décrit les images. Un ID Albert déjà préfixé
-(`albert/gemma-4-31b-it`) ne reçoit pas un second préfixe `sidonie/`. Détail :
+`LAB_GATEWAY_URL` et `LAB_LLM_API_KEY` restent requis pour l'extraction VLM et
+`doc_describe_image` sur un `MODEL_VISION` nu. `MODEL_*` Sidonie peuvent rester
+vides : `doctor` affiche alors « à renseigner » (non bloquant). Changer le modèle
+d'un agent, c'est modifier `model:` dans `agents/<nom>.md` (les 7 lignes pour
+revenir à Sidonie), puis `.\install.ps1 -ApplyConfig`. Détail :
 [.env.example](../.env.example).
 
 ### Qui lit `.env` ?
@@ -85,7 +86,7 @@ se règle dans le template de chat. Demande à l'administrateur **deux Model IDs
 | `doctor.py` | Non pour le gateway ; `.env` via `wiki.py diagnose` pour Confluence | `setx` / profil shell |
 | `extract.py` (tier VLM) | **Oui** pour `LAB_*` (env processus d'abord) | variables utilisateur si tu veux surcharger sans toucher `.env` |
 | `wiki.py` | **Oui** (env processus d'abord, puis `$AGENT_LAB_HOME/.env`) | le token n'est **jamais** cuit dans `kilo.jsonc` |
-| Kilo, après `--apply` | Non | les Model IDs sont **cuits** dans `kilo.jsonc` |
+| Kilo, après `--apply` | Non | les Model IDs sont **cuits** dans `kilo.jsonc`. `{env:ALBERT_API_KEY}` est lu par Kilo dans l'environnement Windows, pas dans `.env` |
 
 Conséquence : remplir `.env` **puis** `.\install.ps1 -ApplyConfig` pour le
 gateway. Un `.env` édité plus tard ne change pas `kilo.jsonc` tant que tu ne
@@ -106,8 +107,11 @@ l'état de `compaction.auto`, `KILO_DISABLE_AUTOCOMPACT` et le modèle de résum
 
 Dans `.env`, renseigne **uniquement** les modèles de providers personnalisés qui
 n'ont **pas** encore de bloc `limit` dans ton `kilo.jsonc`, par exemple
-`LAB_MODEL_CONTEXT=sidonie/GLM-5.3-Flash=200000`. Un modèle qui déclare déjà sa
-fenêtre (Albert DeepSeek V4 Flash : 131072 / 16384) n'est **jamais** modifié par
+`LAB_MODEL_CONTEXT=sidonie/GLM-5.3-Flash=200000` ou
+`LAB_MODEL_CONTEXT=albert/deepseek-v4-flash=<valeur>` et
+`LAB_MODEL_OUTPUT=albert/deepseek-v4-flash=<valeur>`. La base ne déclare pas de
+fenêtre pour Albert ; un `limit` déjà présent dans ton `kilo.jsonc` est conservé.
+Un modèle qui déclare déjà sa fenêtre n'est **jamais** modifié par
 `install.ps1 -ApplyConfig`. `LAB_MODEL_OUTPUT` est facultatif ; vide signifie
 sortie inconnue (`limit.output` = 0, défaut Kilo). `LAB_COMPACTION_MODEL` :
 laisse vide pour que le **modèle de la session** rédige les résumés ; mets
@@ -190,7 +194,10 @@ Effet :
 - sauvegarde horodatée de la config existante
 - fusionne : tes clés perso sont conservées ; `agent`, `mcp`, `skills`,
   `command`, `permission` sont les nôtres. Un provider déjà nommé (ex.
-  `sidonie`) n'est pas écrasé ; on n'ajoute que les IDs absents.
+  `sidonie`, `albert`) n'est pas écrasé ; on n'ajoute que les IDs absents,
+  et `modalities` si ton entrée n'en a pas. `enabled_providers` : on ajoute
+  `sidonie` et `albert` à ta liste. Pour couper un provider, mets-le dans
+  `disabled_providers`.
 - n'écrase rien si la fusion viole le schéma officiel
 
 Puis **fermer et rouvrir VS Code**. `AGENT_LAB_HOME` et le serveur MCP ne se

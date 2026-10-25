@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: detect_kilo.py  v2.0.1
+agent-lab :: detect_kilo.py  v2.1.0
 
 Ni un modele ni une reponse de chat ne peuvent deviner la forme exacte de TA
 configuration Kilo Code. Ce script ne devine pas : il lit ta machine, construit
@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any
 
 HOME = Path(__file__).resolve().parent.parent
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 MCP_SERVER = "lab"
 MCP_SERVER_LEGACY = "agent-lab-doc"
 SCHEMA = HOME / "config" / "kilo.schema.json"
@@ -366,6 +366,9 @@ def substitutions() -> dict[str, str]:
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
         "{{PYTHON}}": python.as_posix(),
         "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
+        "{{ALBERT_URL}}": env_value(
+            "LAB_ALBERT_URL", "https://A-RENSEIGNER-albert/v1"
+        ),
         "{{LAB_LLM_API_KEY}}": env_value("LAB_LLM_API_KEY", "A-RENSEIGNER"),
         "{{MODEL_FLASH}}": env_value("MODEL_FLASH", "A-RENSEIGNER-flash"),
         "{{MODEL_QWEN}}": env_value("MODEL_QWEN", "A-RENSEIGNER-qwen"),
@@ -381,12 +384,10 @@ def substitutions() -> dict[str, str]:
 def render_agents(agents: dict[str, Any], subs: dict[str, str]) -> dict[str, Any]:
     """Substitue les Model IDs des agents.
 
-    Le frontmatter porte `sidonie/{{MODEL_*}}`, comme les autres agents.
-    Exception : si `MODEL_VISION` contient deja un provider
-    (`albert/gemma-4-31b-it`), ne pas laisser le prefixe `sidonie/`.
-    `sidonie/albert/…` ne resout ni chez Sidonie ni chez Albert. Le catalogue
-    Albert n'est pas recopié ici : `deep_merge` conserve le provider deja
-    declare par l'utilisateur.
+    Le frontmatter peut porter sidonie/{{MODEL_*}} ; depuis 23079f6 les agents
+    ont un ID albert/... ecrit en dur. Un MODEL_VISION deja qualifie ne recoit
+    pas le prefixe sidonie/. Le catalogue albert est declare dans kilo.base.jsonc ;
+    deep_merge garde le bloc de l'utilisateur.
     """
     rendered = json.dumps(agents, ensure_ascii=False)
     vision_id = subs.get("{{MODEL_VISION}}", "")
@@ -505,7 +506,9 @@ def merge_provider_catalog(
     user: dict[str, Any], patch: dict[str, Any]
 ) -> dict[str, Any]:
     """Fusionne les blocs provider : reglages utilisateur gagnent, mais les
-    Model IDs du patch (agent-lab) sont ajoutes s'ils manquent au catalogue."""
+    Model IDs du patch (agent-lab) sont ajoutes s'ils manquent au catalogue.
+    Si l'entree utilisateur n'a pas de cle modalities, celle du patch est
+    ajoutee ; une modalities utilisateur existante n'est jamais modifiee."""
     merged: dict[str, Any] = {}
     for name in set(user) | set(patch):
         user_p = user.get(name) if isinstance(user.get(name), dict) else {}
@@ -525,7 +528,19 @@ def merge_provider_catalog(
             if isinstance(patch_models, dict):
                 models.update(patch_models)
             if isinstance(user_models, dict):
-                models.update(user_models)
+                for mid, user_entry in user_models.items():
+                    if (
+                        mid in models
+                        and isinstance(user_entry, dict)
+                        and isinstance(models[mid], dict)
+                        and "modalities" in models[mid]
+                        and "modalities" not in user_entry
+                    ):
+                        merged_entry = dict(user_entry)
+                        merged_entry["modalities"] = models[mid]["modalities"]
+                        models[mid] = merged_entry
+                    else:
+                        models[mid] = user_entry
             combined["models"] = models
         merged[name] = combined
     return merged
@@ -537,7 +552,8 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     permission). `provider` est special : on ajoute les IDs absents, mais un
     catalogue deja declare (sidonie, albert) n'est pas ecrase. Sans
     `permission` dans ce jeu, un `task: allow` personnel survivait au --apply
-    et laissait le chef d'affaire lancer `general`."""
+    et laissait le chef d'affaire lancer `general`. Un ancien ["sidonie"]
+    masquait albert ; pour retirer un provider, utiliser disabled_providers."""
     ours = {"agent", "mcp", "skills", "command", "provider", "permission"}
     result = dict(base)
     for key, value in patch.items():
@@ -545,6 +561,17 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
         # siege `chef` cede a `eliza`. Une autre valeur personnelle reste.
         if key == "default_agent" and result.get(key) in {"code", "plan", "chef"}:
             result[key] = value
+            continue
+        if (
+            key == "enabled_providers"
+            and isinstance(result.get(key), list)
+            and isinstance(value, list)
+        ):
+            merged_ep = list(result[key])
+            for item in value:
+                if item not in merged_ep:
+                    merged_ep.append(item)
+            result[key] = merged_ep
             continue
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):
             if key in ours:
@@ -784,6 +811,98 @@ def context_report(merged: dict[str, Any]) -> list[str]:
     return lines
 
 
+def provider_report(merged: dict[str, Any]) -> list[str]:
+    """Rapport non bloquant sur les providers utilises par la config fusionnee."""
+    lines: list[str] = []
+    used: set[str] = set()
+    for key in ("model", "small_model"):
+        val = merged.get(key)
+        if isinstance(val, str) and val.strip():
+            used.add(val.strip())
+    agents = merged.get("agent")
+    vision_tag: str | None = None
+    if isinstance(agents, dict):
+        for name, spec in agents.items():
+            if not isinstance(spec, dict) or spec.get("disable") is True:
+                continue
+            model = spec.get("model")
+            if isinstance(model, str) and model.strip():
+                tag = model.strip()
+                used.add(tag)
+                if name == "vision":
+                    vision_tag = tag
+        comp = agents.get("compaction")
+        if isinstance(comp, dict):
+            cm = comp.get("model")
+            if isinstance(cm, str) and cm.strip():
+                used.add(cm.strip())
+    enabled = merged.get("enabled_providers")
+    enabled_list = enabled if isinstance(enabled, list) else None
+    disabled = merged.get("disabled_providers")
+    disabled_list = disabled if isinstance(disabled, list) else []
+    providers = merged.get("provider")
+    if not isinstance(providers, dict):
+        providers = {}
+
+    def model_entry(provider: str, model_id: str) -> dict[str, Any] | None:
+        block = providers.get(provider)
+        if not isinstance(block, dict):
+            return None
+        models = block.get("models")
+        if not isinstance(models, dict):
+            return None
+        entry = models.get(model_id)
+        return entry if isinstance(entry, dict) else None
+
+    for tag in sorted(used):
+        if tag.count("/") != 1:
+            lines.append(f"ATTENTION {tag} : forme provider/id attendue")
+            continue
+        prov, mid = tag.split("/", 1)
+        if prov not in providers:
+            lines.append(f"ATTENTION {tag} : provider {prov} non declare")
+            continue
+        if enabled_list is not None and prov not in enabled_list:
+            lines.append(
+                f"ATTENTION {tag} : {prov} absent de enabled_providers, Kilo l'ignore"
+            )
+            continue
+        if prov in disabled_list:
+            lines.append(
+                f"ATTENTION {tag} : {prov} dans disabled_providers, Kilo l'ignore"
+            )
+            continue
+        block = providers[prov]
+        options = block.get("options") if isinstance(block, dict) else None
+        base_url = ""
+        if isinstance(options, dict):
+            base_url = str(options.get("baseURL") or "")
+        if not base_url or "A-RENSEIGNER" in base_url:
+            lines.append(
+                f"ATTENTION {tag} : {prov} baseURL vide ou A-RENSEIGNER "
+                f"(renseigne LAB_ALBERT_URL ou ton bloc provider)"
+            )
+            continue
+        entry = model_entry(prov, mid)
+        if entry is None:
+            lines.append(f"ATTENTION {tag} : {mid} absent du catalogue de {prov}")
+            continue
+        if tag == vision_tag:
+            mods = entry.get("modalities")
+            inputs: list[str] = []
+            if isinstance(mods, dict) and isinstance(mods.get("input"), list):
+                inputs = [str(x) for x in mods["input"]]
+            if "image" not in inputs:
+                lines.append(
+                    f"ATTENTION {tag} : pas d'entree image (modalities.input), "
+                    f"Kilo remplacera l'image par une erreur"
+                )
+                continue
+        lines.append(f"{tag} : declare et active")
+
+    return lines
+
+
 def retire_legacy_mcp_server(container: dict[str, Any], servers_key: str) -> bool:
     """Retire l'ancienne cle MCP apres renommage agent-lab-doc -> lab."""
     servers = container.get(servers_key)
@@ -907,6 +1026,11 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     if report_lines:
         print("compaction :")
         for line in report_lines:
+            print(f"  {line}")
+    prov_lines = provider_report(merged)
+    if prov_lines:
+        print("providers :")
+        for line in prov_lines:
             print(f"  {line}")
     kept = sorted(set(existing or {}) - set(config))
     if kept:
@@ -1067,6 +1191,9 @@ def main(argv: list[str] | None = None) -> int:
                 if merged_diag:
                     print("\ncompaction :")
                     for line in context_report(merged_diag):
+                        print(f"  {line}")
+                    print("providers :")
+                    for line in provider_report(merged_diag):
                         print(f"  {line}")
             except Exception:
                 pass

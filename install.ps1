@@ -331,7 +331,7 @@ if ($doctor -eq 0) {
 Write-Host @"
 
 Etapes suivantes, dans l'ordre :
-  1. Copier .env.example vers .env et renseigner gateway + 3 Model IDs.
+  1. Copier .env.example vers .env et renseigner LAB_ALBERT_URL (+ setx ALBERT_API_KEY), gateway Sidonie, MODEL_VISION.
      detect_kilo.py lit .env au --apply ; un .env edite plus tard ne suffit pas.
   2. .\install.ps1 -ApplyConfig     (sauvegarde automatique de kilo.jsonc)
   3. FERMER et rouvrir VS Code. Verifier 28 tools MCP 'lab'.

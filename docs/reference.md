@@ -62,7 +62,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/mail` | `chef` | Chercher dans les PST locaux. Défaut `scope=recent` : `Courrier-recent.pst`, archive de l'année en cours, archive de l'année précédente. Une année nommée passe `year`. `scope=all` seulement sur demande de toutes les archives. Consigne personne + jour + sujet : un seul hit est lu avec `mail_get`, ancré seulement après un oui. Plusieurs hits : liste, pas de lecture. Question ouverte : lecture après choix, ancrage après un oui. Aucun hit : la portée est nommée, elle n'est pas élargie. `mail_unstage` seulement après un oui : l'extrait, le journal, les PJ exportées |
 | `/carte` | `chef` | Chercher dans la carte du projet (`projet.json` au-dessus de l'affaire). Liste complète dans le chat. `carte_get` / `carte_stage` seulement après un choix. Au-delà de 8 pages, `pages` est obligatoire. `pages=all` seulement après « ancre tout », y compris un PDF long : le plafond de 180 s vaut pour un lot. Canonique en lecture seule. `carte_report` seulement après un second oui |
 | `/cherche` | `chef` | Recherche FTS5 dans les extraits de l'affaire (`carte_fts`). Guillemets pour un identifiant exact. Liste complète dans le chat |
-| `/vision` | `vision` | Décrire l'image **déjà jointe à ce chat** (`@`) ou le PNG cité dans `$ARGUMENTS`. Agent `mode: all`, pas de `subtask`. Le modèle est `MODEL_VISION` (Gemma Albert si l'ID est `albert/gemma-4-31b-it`). `--apply` **écrase** une ancienne commande `/vision` qui n'avait que `model` |
+| `/vision` | `vision` | Décrire l'image **déjà jointe à ce chat** (`@`) ou le PNG cité dans `$ARGUMENTS`. Agent `mode: all`, pas de `subtask`. Le modèle est celui de `agents/vision.md` (`albert/gemma-4-31b-it`). `--apply` **écrase** une ancienne commande `/vision` qui n'avait que `model` |
 
 ## Skills
 
@@ -85,13 +85,15 @@ pas chargée. Ne pas l'adoucir.
 | Variable | Rôle | Lue par |
 |---|---|---|
 | `AGENT_LAB_HOME` | Racine de la toolbox | installeur (setx), MCP `environment`, scripts de repli |
-| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo` et `extract.py` VLM (env puis `.env`) |
-| `LAB_LLM_API_KEY` | Clé | idem |
+| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo`, `extract.py` VLM (env puis `.env`), `doc_describe_image` (ID nu) |
+| `LAB_LLM_API_KEY` | Clé Sidonie | idem |
+| `LAB_ALBERT_URL` | Base OpenAI-compatible Albert, ex. `https://host/v1` | `detect_kilo` → `provider.albert.options.baseURL` |
+| `ALBERT_API_KEY` | Clé Albert (variable Windows, jamais dans le dépôt) | Kilo via `{env:ALBERT_API_KEY}`, `doc_describe_image` pour un ID `albert/…` |
 | `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées (tier VLM) | `extract.py` (env puis `.env`) |
-| `MODEL_FLASH` | ID Flash (ingest, deliver) | `detect_kilo` → cuit dans `kilo.jsonc` |
-| `MODEL_QWEN` | ID Qwen sans thinking | idem |
-| `MODEL_QWEN_THINK` | ID Qwen avec thinking | idem |
-| `MODEL_VISION` | ID multimodal de l'agent `vision` et de `doc_describe_image` | `detect_kilo` → `agent.vision.model`. ID nu : préfixe `sidonie/`, appel HTTP vers `LAB_GATEWAY_URL`. ID `albert/gemma-4-31b-it` : pas de second préfixe, et l'appel HTTP part vers le provider `albert` de `kilo.jsonc` |
+| `MODEL_FLASH` | ID Flash catalogue `sidonie` | `detect_kilo` → catalogue `sidonie` |
+| `MODEL_QWEN` | ID Qwen sans thinking catalogue `sidonie` | idem |
+| `MODEL_QWEN_THINK` | ID Qwen avec thinking catalogue `sidonie` | idem |
+| `MODEL_VISION` | ID pour `doc_describe_image` | `describe_image.py`. Le modèle de l'agent `vision` est dans `agents/vision.md` |
 | `CONFLUENCE_USER` / `CONFLUENCE_TOKEN` | Compte personnel, lecture seule | `wiki.py` (env puis `.env`) |
 | `CONFLUENCE_BASE_URL` | Défaut `https://confluence.cnes.fr` | `wiki.py` |
 | `CONFLUENCE_SPACES` | Allowlist, défaut `ATHENA-XIFU` | `wiki.py` refuse tout autre espace |
