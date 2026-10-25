@@ -214,11 +214,7 @@ dépendance, `6` pages hors bornes. Un PNG existant, PDF pas plus récent, est r
 L’aperçu appelle `cite_render.py --file … --root … --json` (même plan que l’export).
 Échec silencieux du harness : `[n p.N]` reste cliquable, titre générique.
 
-Écart de numérotation (aperçu Markdown VS Code) : une citation dans du code inline,
-un bloc indenté ou un commentaire HTML est comptée par `cite_render.py` mais n’est
-pas cliquable dans l’aperçu VS Code (le Markdown-it de l’aperçu ignore ces zones).
-Dans le **DOCX** exporté, elle est rendue en `[n p.N]` cliquable avec infobulle ;
-les numéros de l’aperçu peuvent alors différer de ceux du DOCX.
+Les numéros de l’aperçu peuvent différer de ceux du DOCX (voir l’écart de numérotation plus haut).
 
 ## Codes `case_lint`
 
