@@ -354,7 +354,7 @@ function renderSourcesTable(entries, tips) {
   const rows = entries.map((entry) => {
     let label = '';
     if (tips && Array.isArray(tips.sources)) {
-      const hit = tips.sources.find((s) => s.num === entry.num);
+      const hit = tips.sources.find((s) => citeKey(s.path) === entry.key);
       if (hit && hit.label) {
         label = hit.label;
       }
@@ -465,7 +465,7 @@ function installCitePlugin(md, uriScheme, options) {
     const rank = token.meta && token.meta.rank != null ? token.meta.rank : 0;
     const tipEntry = findCiteTipEntry(tips, cite, rank);
     const title = tipEntry
-      ? buildCiteTitle(tipEntry, maxTip)
+      ? buildCiteTitle({ ...tipEntry, num }, maxTip)
       : defaultCitationTitle(cite, page);
     const label = `[${num} p.${page}]`;
     return (

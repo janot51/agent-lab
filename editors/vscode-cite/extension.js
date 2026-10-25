@@ -115,13 +115,6 @@ function resolveAgentLabHome() {
 /**
  * @returns {{ home: string, pythonExe: string } | null}
  */
-function pythonExeForHome(home) {
-  if (process.platform === 'win32') {
-    return path.join(home, '.venv', 'Scripts', 'python.exe');
-  }
-  return path.join(home, '.venv', 'bin', 'python');
-}
-
 function resolveHarness() {
   const home = resolveAgentLabHome();
   if (!home) {
@@ -130,7 +123,7 @@ function resolveHarness() {
     );
     return null;
   }
-  const pythonExe = pythonExeForHome(home);
+  const pythonExe = path.join(home, '.venv', 'Scripts', 'python.exe');
   if (!logic.isPathInside(pythonExe, home)) {
     vscode.window.showErrorMessage('agent-lab cite : chemins harness refusés.');
     return null;
@@ -159,7 +152,7 @@ function resolveHarnessQuiet() {
     harnessQuietFailed = true;
     return null;
   }
-  const pythonExe = pythonExeForHome(home);
+  const pythonExe = path.join(home, '.venv', 'Scripts', 'python.exe');
   if (!logic.isPathInside(pythonExe, home)) {
     harnessQuietFailed = true;
     return null;

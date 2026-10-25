@@ -609,6 +609,117 @@ describe('infobulle', () => {
     };
     assert.ok(titleFrom(longHtml).length > titleFrom(shortHtml).length);
   });
+
+  it('jointure tips par clé : title et Sources suivent le numéro JS', () => {
+    const cite = '[../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12]';
+    const tips = {
+      cites: [
+        {
+          raw: cite,
+          rank: 0,
+          num: 2,
+          label: 'ECSS-M-ST-10-01C',
+          page: 12,
+          excerpt: 'extrait ECSS',
+          a_confirmer: '',
+        },
+      ],
+      sources: [
+        {
+          num: 1,
+          label: 'spec courte',
+          path: 'extracts/spec_courte.pdf.md',
+        },
+        {
+          num: 2,
+          label: 'ECSS-M-ST-10-01C',
+          path: 'extracts/ECSS-M-ST-10-01C15November2008.pdf.md',
+        },
+      ],
+    };
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+      tipsFor: () => tips,
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 12 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const env = { currentDocument: { fsPath: 'C:/affaire/output/chiffres.md' } };
+    const citeHtml = md.renderer.rules.agentlab_cite(
+      tokens[0].children,
+      0,
+      {},
+      env,
+    );
+    assert.match(citeHtml, /title="\[1\] ECSS-M-ST-10-01C/);
+    const sourcesTok = tokens.find((t) => t.type === 'agentlab_sources');
+    assert.ok(sourcesTok);
+    const tableHtml = md.renderer.rules.agentlab_sources(
+      tokens,
+      tokens.indexOf(sourcesTok),
+      {},
+      env,
+    );
+    const firstRow = tableHtml.match(/<tbody><tr>(.*?)<\/tr>/);
+    assert.ok(firstRow);
+    assert.match(firstRow[1], /<td>1<\/td><td>ECSS-M-ST-10-01C<\/td>/);
+  });
+
+  it('agentlab_cite échappe excerpt et label dans le HTML rendu', () => {
+    const cite = '[../extracts/injection.pdf.md#page:1]';
+    const payload = '<script>alert("a&b")</script>';
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+      tipsFor: () => ({
+        cites: [
+          {
+            raw: cite,
+            rank: 0,
+            num: 9,
+            label: payload,
+            page: 1,
+            excerpt: payload,
+            a_confirmer: '',
+          },
+        ],
+        sources: [],
+      }),
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 1 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const html = md.renderer.rules.agentlab_cite(
+      tokens[0].children,
+      0,
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    assert.doesNotMatch(html, /<script>/);
+    assert.doesNotMatch(html, /alert\("a&b"\)/);
+    assert.ok(html.includes('&lt;script&gt;'));
+    assert.ok(html.includes('&quot;'));
+    assert.ok(html.includes('&amp;'));
+  });
 });
 
 describe('sources', () => {
@@ -667,6 +778,49 @@ describe('sources', () => {
     }));
     md.renderer.render(tokens, {}, { currentDocument: 'C:/affaire/output/n.md' });
     assert.equal(sources.attrs, undefined);
+  });
+
+  it('agentlab_sources échappe le label dans le HTML rendu', () => {
+    const payload = '<script>alert("a&b")</script>';
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    const cite = '[../extracts/injection.pdf.md#page:1]';
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+      tipsFor: () => ({
+        cites: [],
+        sources: [
+          {
+            num: 99,
+            label: payload,
+            path: 'extracts/injection.pdf.md',
+          },
+        ],
+      }),
+    });
+    const tokens = [
+      {
+        type: 'inline',
+        children: [{ type: 'agentlab_cite', content: cite, meta: { page: 1 } }],
+      },
+    ];
+    coreFn({ tokens });
+    const sourcesTok = tokens.find((t) => t.type === 'agentlab_sources');
+    const html = md.renderer.rules.agentlab_sources(
+      tokens,
+      tokens.indexOf(sourcesTok),
+      {},
+      { currentDocument: { fsPath: 'C:/affaire/output/note.md' } },
+    );
+    assert.doesNotMatch(html, /<script>/);
+    assert.doesNotMatch(html, /alert\("a&b"\)/);
+    assert.ok(html.includes('&lt;script&gt;'));
+    assert.ok(html.includes('&quot;'));
+    assert.ok(html.includes('&amp;'));
   });
 });
 
