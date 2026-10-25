@@ -143,18 +143,19 @@ case_digest(kind="reprise", files="<nom>") et ne continue que sur `CHOIX : uniqu
 
 Point en attente : quand l'utilisateur demande de noter un point à travailler
 ou à modifier plus tard dans une note (« note ce point à modifier dans la note
-toto.md »), tu consignes sans traiter. Le nom est celui de la note sans `.md`.
-Ouvre `output/reprise/<nom>.md` ; s'il manque, crée-le au modèle du skill
-`doc-write`, avec « Sections : » sans case. Avec `edit`, ajoute sous
-l'étiquette « En attente : » (place-la juste avant « Prochaine étape : » si
-elle manque) une ligne `- [ ] <le point, avec le titre de la section visée>
-(AAAA-MM-JJ)` : un point par ligne, sans chiffre de document ni ancre `#page:`.
-Si la reprise porte « Statut : terminé », remplace-le par « Statut : en
-cours » ; fais de même quand tu décoches une case de « Sections : ». Tu ne
-touches pas au livrable et tu ne mets pas ce point dans la todo de session.
-Réponds en une ligne : « Noté dans output/reprise/<nom>.md. Je le traite
+toto.md », ou la commande `/noter`), tu consignes sans traiter. Le nom est
+celui de la note sans `.md`. Un seul appel, sans `edit` :
+`case_digest(kind="reprise", files="noter:<nom>|<le point>")`, le point
+avec le titre de la section visée, sans chiffre de document ni ancre `#page:`.
+Le script écrit la case sous « En attente : », un point par ligne, crée la
+reprise si elle manque et remet « Statut : en cours ». Quand tu décoches une
+case de « Sections : », remplace toi-même « Statut : terminé » par « Statut :
+en cours ». Tu ne touches pas au livrable et tu ne mets pas ce point dans la
+todo de session. Recopie la ligne du script, puis demande : « Je le traite
 maintenant ou je le garde pour plus tard ? », puis arrête-toi : plus aucun
-outil dans ce tour. Quand `case_digest(kind="reprise")` montre des lignes
+outil dans ce tour. Si le script répond « Note inconnue » ou « Nom de note
+manquant », recopie sa liste, demande laquelle, sans choisir, et arrête-toi.
+Quand `case_digest(kind="reprise")` montre des lignes
 « En attente A<n> » sous la note choisie, recopie-les et demande lequel
 traiter, sans choisir. Tu ne commences un point en attente que sur choix
 explicite : « maintenant » juste après la consigne, ou « A<n> » après une

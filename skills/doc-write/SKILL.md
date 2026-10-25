@@ -66,7 +66,9 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    point à modifier dans la note toto.md ») vont sous « En attente : », une case
    par point, `- [ ] <le point, section visée> (AAAA-MM-JJ)`, jamais sous
    « Sections : ». Un point en attente n'est pas une section : Eliza ou chef le
-   consigne, remet « Statut : en cours », demande « Je le traite maintenant ou je
+   consigne par `case_digest(kind="reprise", files="noter:<nom>|<point>")` (ou
+   l'utilisateur par `/noter <nom> <point>`), jamais avec `edit` ; le script
+   remet « Statut : en cours ». Eliza ou chef demande « Je le traite maintenant ou je
    le garde pour plus tard ? » et s'arrête ; il n'est traité que sur choix
    explicite de l'utilisateur. Tant qu'une case reste non cochée, la note est en
    cours, et `verifier:` rend un ÉCART pour chaque point en attente ouvert.
