@@ -3,6 +3,9 @@
 import fs from "node:fs"
 import path from "node:path"
 
+// jumeau de reprise.py CASE_RE
+const CASE_LINE_RE = /^-\s*\[(x| )\]\s*(.+?)(?:\s*\(\d{4}-\d{2}-\d{2}\))?\s*$/i
+
 export const DRAFT_BLOCK_MESSAGE =
   "Brouillon long : cree output/reprise/<nom>.md (une case par section), pose une seule section (## ), coche dans la reprise, puis arrete-toi."
 
@@ -190,7 +193,7 @@ function followingStatutValue(lines, i) {
   return null
 }
 
-export function repriseStatutEnCours(text) {
+function statutSeulEnCours(text) {
   const lines = String(text ?? "").split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     const norm = normalizeLabelLine(lines[i])
@@ -203,6 +206,47 @@ export function repriseStatutEnCours(text) {
     }
   }
   return false
+}
+
+/** @returns {{ sections: { k: number, n: number }, attenteOuverts: string[] }} */
+export function repriseCases(text) {
+  const lines = String(text ?? "").split(/\r?\n/)
+  let zone = "sections"
+  const sections = []
+  const attenteOuverts = []
+  for (const raw of lines) {
+    const m = raw.match(CASE_LINE_RE)
+    if (m) {
+      const checked = m[1].toLowerCase() === "x"
+      const title = m[2].trim()
+      if (zone === "attente") {
+        if (!checked) attenteOuverts.push(title)
+      } else {
+        sections.push(checked)
+      }
+      continue
+    }
+    if (raw.trim()) {
+      const normLine = normalizeLabelLine(raw)
+      zone =
+        foldStatut(normLine).replace(/[\s:]+$/u, "") === "en attente"
+          ? "attente"
+          : "sections"
+    }
+  }
+  const n = sections.length
+  const k = sections.filter(Boolean).length
+  return { sections: { k, n }, attenteOuverts }
+}
+
+/** Règle unique, identique à reprise.py fields_en_cours / in_progress. */
+export function repriseStatutEnCours(text) {
+  const c = repriseCases(text)
+  return (
+    statutSeulEnCours(text) ||
+    c.sections.n > c.sections.k ||
+    c.attenteOuverts.length > 0
+  )
 }
 
 /** Contexte ajouté au résumé de compaction Kilo (reprises en cours). */
@@ -221,25 +265,26 @@ export function compactionContext(directory) {
         continue
       }
       if (!repriseStatutEnCours(text)) continue
-      let k = 0
-      let n = 0
-      for (const line of text.split(/\r?\n/)) {
-        if (/^-\s*\[x\]/i.test(line)) {
-          k++
-          n++
-        } else if (/^-\s*\[\s\]/i.test(line)) {
-          n++
-        }
-      }
-      active.push({ rel: `output/reprise/${name}`, k, n })
+      const c = repriseCases(text)
+      const m = c.attenteOuverts.length
+      const suffix = m ? `, ${m} en attente` : ""
+      active.push({
+        rel: `output/reprise/${name}`,
+        k: c.sections.k,
+        n: c.sections.n,
+        suffix,
+      })
     }
     if (!active.length) return []
     active.sort((a, b) => a.rel.localeCompare(b.rel))
-    const listing = active.map((x) => `${x.rel} (${x.k}/${x.n})`).join(", ")
+    const listing = active
+      .map((x) => `${x.rel} (${x.k}/${x.n}${x.suffix})`)
+      .join(", ")
     return [
       `Reprises en cours dans cette affaire : ${listing}. ` +
         "Après ce résumé, relis NOTES.md puis la reprise de la note en cours " +
-        "(sinon demande laquelle à l'utilisateur) avant tout edit.",
+        "(sinon demande laquelle à l'utilisateur) avant tout edit." +
+        " Un point « En attente » ne se traite que sur choix de l'utilisateur.",
     ]
   } catch {
     return []

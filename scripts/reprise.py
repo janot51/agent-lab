@@ -12,8 +12,43 @@ Commandes (racine d'affaire, dossier ``output/`` requis) :
   ``CHOIX : unique <nom>``, ``CHOIX : question`` ou ``CHOIX : aucune``.
 - ``--check <nom>`` : ``COHÉRENT`` ou une ou plusieurs lignes ``ÉCART : …``.
 
-Format cible §2.1 (étiquettes nues ; l'agent peut aussi écrire du Markdown
-riche — puces, titres, gras — avec la même sémantique d'étiquette).
+Format cible (étiquettes nues ; l'agent peut aussi écrire du Markdown riche)::
+
+    Reprise — <nom>
+    Livrable : output/<chemin>.md
+    Statut : en cours
+    Créée : AAAA-MM-JJ
+
+    Sections :
+    - [x] <titre exact d'un ## du livrable> (AAAA-MM-JJ)
+    - [ ] <titre exact>
+
+    …
+
+    En attente :
+    - [ ] <point noté par l'utilisateur, avec le titre de la section visée> (AAAA-MM-JJ)
+    - [x] <point déjà traité> (AAAA-MM-JJ)
+
+    Prochaine étape : <une phrase>
+
+En cours = Statut « en cours » (première étiquette Statut) ou au moins une case
+``- [ ]`` (Sections ou En attente).
+
+Les cases qui suivent l'étiquette « En attente » (seule sur sa ligne ; titre,
+gras, puce et espaces insécables admis) sont des points en attente. Toute autre
+ligne non vide qui n'est pas une case ferme cette zone.
+
+Portée des cases :
+
+- Une case est une ligne **non indentée** qui commence par ``- [ ]``, ``- [x]`` ou
+  ``- [X]``. Une ligne indentée (``  - [ ] …``) n'est pas une case : elle est
+  ignorée et ferme la zone « En attente ».
+- Une case qui n'est pas dans la zone « En attente » compte comme Section, où
+  qu'elle soit.
+- La reprise n'a de case que sous « Sections : » et « En attente : », et ne
+  contient aucun bloc de code.
+- Un point tient sur **une seule ligne**. Une suite de point coupée sur la ligne
+  suivante ferme la zone, et les cases qui suivent comptent alors comme Sections.
 """
 from __future__ import annotations
 
@@ -37,6 +72,7 @@ class FieldParse:
     statut: str = "?"
     prochaine: str = "?"
     sections: list[tuple[bool, str]] = field(default_factory=list)
+    attente: list[tuple[bool, str]] = field(default_factory=list)
 
 @dataclass
 class Reprise:
@@ -45,6 +81,7 @@ class Reprise:
     livrable: str | None
     statut: str
     sections: list[tuple[bool, str]] = field(default_factory=list)
+    attente: list[tuple[bool, str]] = field(default_factory=list)
     prochaine: str = "?"
     legacy: bool = False
     mtime: float = 0.0
@@ -127,9 +164,15 @@ def parse_fields_from_text(text: str) -> FieldParse:
     out = FieldParse()
     lines = text.splitlines()
     got_liv, got_st, got_pro = False, False, False
+    zone = "sections"
     for i, raw in enumerate(lines):
         if m := CASE_RE.match(raw):
-            out.sections.append((m.group(1).lower() == "x", m.group(2).strip()))
+            checked = m.group(1).lower() == "x"
+            title = m.group(2).strip()
+            if zone == "attente":
+                out.attente.append((checked, title))
+            else:
+                out.sections.append((checked, title))
             continue
         norm = normalize_label_line(raw)
         low = fold(norm)
@@ -154,6 +197,12 @@ def parse_fields_from_text(text: str) -> FieldParse:
             if v := following_content(lines, i):
                 out.prochaine = v
                 got_pro = True
+        if raw.strip():
+            zone = (
+                "attente"
+                if re.sub(r"[\s:]+$", "", fold(normalize_label_line(raw))) == "en attente"
+                else "sections"
+            )
     return out
 
 def paris_mtime(path: Path) -> str:
@@ -168,8 +217,12 @@ def parse_reprise(path: Path, root: Path) -> Reprise:
     legacy = rel == "output/REPRISE.md"
     nom = path.stem if not legacy else "?"
     fields = parse_fields_from_text(text)
-    livrable, statut, prochaine, sections = (
-        fields.livrable, fields.statut, fields.prochaine, fields.sections,
+    livrable, statut, prochaine, sections, attente = (
+        fields.livrable,
+        fields.statut,
+        fields.prochaine,
+        fields.sections,
+        fields.attente,
     )
     if legacy and livrable:
         nom = livrable_nom(livrable)
@@ -179,8 +232,16 @@ def parse_reprise(path: Path, root: Path) -> Reprise:
             nom = livrable_nom(livrable)
             break
     return Reprise(
-        nom=nom, path=path, livrable=livrable, statut=statut, sections=sections,
-        prochaine=prochaine, legacy=legacy, mtime=path.stat().st_mtime, raw=text,
+        nom=nom,
+        path=path,
+        livrable=livrable,
+        statut=statut,
+        sections=sections,
+        attente=attente,
+        prochaine=prochaine,
+        legacy=legacy,
+        mtime=path.stat().st_mtime,
+        raw=text,
     )
 
 def collect(root: Path) -> list[Reprise]:
@@ -219,17 +280,36 @@ def collect(root: Path) -> list[Reprise]:
                     r.collision = True
     return items
 
+def fields_en_cours(f) -> bool:
+    return (
+        statut_en_cours_value(f.statut)
+        or any(not c for c, _ in f.sections)
+        or any(not c for c, _ in f.attente)
+    )
+
 def in_progress(r: Reprise) -> bool:
     if r.legacy:
         return True
-    return statut_en_cours_value(r.statut)
+    return fields_en_cours(r)
 
 def state_line(r: Reprise) -> str:
     n, k = len(r.sections), sum(1 for c, _ in r.sections if c)
+    m = sum(1 for c, _ in r.attente if not c)
     step = (r.prochaine or "?")[:80]
     if r.prochaine and len(r.prochaine) > 80:
         step = r.prochaine[:77] + "..."
-    return f"{k}/{n} sections — Prochaine étape : {step}"
+    mid = f"{k}/{n} sections"
+    if m:
+        mid += f", {m} en attente"
+    return f"{mid} — Prochaine étape : {step}"
+
+def emit_attente_lines(r: Reprise) -> None:
+    open_pts = [title for checked, title in r.attente if not checked]
+    m = len(open_pts)
+    for j, title in enumerate(open_pts[:5], 1):
+        emit(f"   En attente A{j} : {title}")
+    if m > 5:
+        emit(f"   … {m - 5} autres en attente")
 
 def list_line(i: int, r: Reprise) -> str:
     when = paris_mtime(r.path)
@@ -245,6 +325,7 @@ def cmd_list(root: Path) -> None:
     emit(f"Reprises en cours : {len(active)}")
     for i, r in enumerate(active[:5], 1):
         emit(list_line(i, r))
+        emit_attente_lines(r)
     if len(active) > 5:
         emit(f"… {len(active) - 5} autres : précise le nom.")
 
@@ -299,6 +380,9 @@ def check_gaps(root: Path, r: Reprise) -> list[str]:
             gaps.append(f"ÉCART : section non cochée ({title})")
         if norm_title(title) not in h2:
             gaps.append(f"ÉCART : titre absent du livrable ({title})")
+    for checked, title in r.attente:
+        if not checked:
+            gaps.append(f"ÉCART : point en attente non traité ({title})")
     return gaps
 
 def cmd_check(root: Path, nom: str) -> None:

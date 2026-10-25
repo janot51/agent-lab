@@ -68,5 +68,103 @@
     "id": "heading_statut_puce_termine",
     "body": "## Statut\n\n- terminé\n",
     "en_cours": false
+  },
+  {
+    "id": "bug_termine_case_decochee",
+    "body": "Statut : terminé\n\nSections :\n- [x] A (2026-10-01)\n- [ ] B\n",
+    "en_cours": true,
+    "attente_ouverts": 0,
+    "sections_kn": "1/2"
+  },
+  {
+    "id": "termine_point_en_attente",
+    "body": "Statut : terminé\n\nSections :\n- [x] A (2026-10-01)\n\nEn attente :\n- [ ] Revoir les marges du chapitre A (2026-10-24)\n\nProchaine étape : rien\n",
+    "en_cours": true,
+    "attente_ouverts": 1,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "termine_tout_coche",
+    "body": "Statut : terminé\n\nSections :\n- [x] A (2026-10-01)\n\nEn attente :\n- [x] Revoir A (2026-10-24)\n",
+    "en_cours": false,
+    "attente_ouverts": 0,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "en_attente_titre_riche",
+    "body": "- Statut : terminé\n\n## Sections\n\n- [x] 1. A\n\n## En attente\n\n- [ ] Ajouter un schéma en 1. A (2026-10-24)\n\n## Prochaine étape\n\nRien.\n",
+    "en_cours": true,
+    "attente_ouverts": 1,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "en_attente_gras",
+    "body": "Statut : en cours\n\n**En attente :**\n- [ ] x (2026-10-24)\n- [ ] y (2026-10-24)\n",
+    "en_cours": true,
+    "attente_ouverts": 2,
+    "sections_kn": "0/0"
+  },
+  {
+    "id": "en_attente_ferme_par_etiquette",
+    "body": "Statut : terminé\nEn attente :\n- [ ] a (2026-10-24)\nProchaine étape : suite\n- [ ] b\n",
+    "en_cours": true,
+    "attente_ouverts": 1,
+    "sections_kn": "0/1"
+  },
+  {
+    "id": "en_attente_avec_valeur_nest_pas_zone",
+    "body": "Statut : terminé\nEn attente : rien\n- [x] c\n",
+    "en_cours": false,
+    "attente_ouverts": 0,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "en_attente_puis_sections",
+    "body": "Statut : en cours\nEn attente :\n- [ ] p (2026-10-24)\n\nSections :\n- [ ] s\n",
+    "en_cours": true,
+    "attente_ouverts": 1,
+    "sections_kn": "0/1"
+  },
+  {
+    "id": "en_attente_nbsp",
+    "body": "Statut : terminé\n\nEn attente\u202f:\u00a0\n- [ ] p (2026-10-24)\n",
+    "en_cours": true,
+    "attente_ouverts": 1,
+    "sections_kn": "0/0"
+  },
+  {
+    "id": "case_majuscule_X",
+    "body": "Statut : terminé\n\nSections :\n- [X] A (2026-10-01)\n\nEn attente :\n- [X] p (2026-10-24)\n",
+    "en_cours": false,
+    "attente_ouverts": 0,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "case_indentee_ignoree",
+    "body": "Statut : terminé\n\nSections :\n- [x] A (2026-10-01)\n  - [ ] sous-point\n",
+    "en_cours": false,
+    "attente_ouverts": 0,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "premier_label_avec_cases",
+    "body": "Statut : terminé\nStatut : en cours\n\nSections :\n- [x] A (2026-10-01)\n",
+    "en_cours": false,
+    "attente_ouverts": 0,
+    "sections_kn": "1/1"
+  },
+  {
+    "id": "case_hors_zone_compte",
+    "body": "Statut : terminé\n\nDécisions de rédaction :\n- [ ] garder le ton neutre\n",
+    "en_cours": true,
+    "attente_ouverts": 0,
+    "sections_kn": "0/1"
+  },
+  {
+    "id": "en_attente_ligne_coupee",
+    "body": "Statut : terminé\n\nEn attente :\n- [ ] revoir les marges\n  du chapitre 3 (2026-10-24)\n- [ ] ajouter une figure (2026-10-24)\n",
+    "en_cours": true,
+    "attente_ouverts": 1,
+    "sections_kn": "0/1"
   }
 ]
