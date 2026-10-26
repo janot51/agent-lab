@@ -19,6 +19,10 @@ description: >-
 Premier contact avec une affaire. Ton travail est de rendre le dossier
 exploitable et de dire ce qu'il contient, sans rien interpréter.
 
+## Quand ne pas utiliser
+- L'affaire est déjà inventoriée et structurée → passe directement à doc-read ou lab-qa.
+- L'utilisateur demande d'extraire ou d'analyser un document → doc-read.
+
 ## Règles dures
 
 1. L'outillage est global. Tu ne crées ni script, ni `.venv`, ni
