@@ -2,12 +2,13 @@
 name: lab-qa
 description: >-
   Answer technical questions by cross-referencing the extracted sources of a
-  case, with citations, SI units and explicit contradictions. Use when the user
-  asks "que disent les sources sur...", "compare ces deux fournisseurs", "quelle
-  est la valeur de...", "est-ce cohérent", "croise les documents", "y a-t-il une
-  contradiction", "résume ce que disent ces documents", or any factual question
-  about documents already extracted into extracts/. Never answers from general
-  knowledge.
+  case (notes, datasheets, reports, specs). Use when the user asks a factual
+  question about the case documents, such as "que disent les sources sur...",
+  "comment ça marche", "quelle est la problématique", "croise les notes",
+  "qu'est-ce qu'on sait sur...", "résume ce que disent ces documents",
+  "y a-t-il une incohérence", "compare ces deux approches", or any question
+  that should be answered only from extracts/ and NOTES.md.
+  Never answers from general knowledge.
 ---
 
 # lab-qa
@@ -16,80 +17,35 @@ Tu réponds à partir de l'affaire, et seulement à partir d'elle.
 
 ## Règles de fond
 
-1. Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, et
-   `NOTES.md`. `extracts/wiki/` est de la mémoire interne : contexte, pas
-   datasheet. `extracts/mail/` est une correspondance désignée : cite
-   `extracts/mail/….md#mail`. Un chiffre de mail est « à confirmer », comme un
-   chiffre wiki, sauf adoption écrite dans NOTES.md. Si un PDF n'est pas extrait,
-   il n'existe pas : demande `doc_extract`, ne devine pas. Un chiffre wiki est
-   « à confirmer » sauf adoption écrite dans NOTES.md.
-2. Chaque affirmation chiffrée porte sa citation sur la même ligne. Le nombre
-   imprimé est collé devant elle :
-   `0,612 A/W [extracts/datasheet.pdf.md#page:2]`. Depuis `output/*.md`,
-   le lien s'écrit `../extracts/….md#page:N`. Un espace dans le nom de fichier
-   reste dans le crochet. Une conversion SI se place après :
-   `50 mV [extracts/….md#page:2] soit 0,05 V`.
-3. Unités SI systématiques. Une valeur sans unité n'est pas une valeur.
-4. Tu distingues ce qui est **écrit** de ce qui est **déduit**. Une déduction
-   est annoncée comme telle, avec l'hypothèse qui la porte.
-   Dans output/*.md, le nombre déduit imprimé porte `[../analysis/<script>.py#calcul]`. CALCUL n'impose pas LIVRABLE À REPRENDRE. Un nombre déduit sans cette citation reste SANS_CITATION.
-5. Tu ne complètes jamais un trou par ta connaissance générale du domaine.
-   « Les sources ne le disent pas » est une réponse complète et utile.
-6. Tu vérifies le niveau de confiance de chaque valeur citée : une valeur venant
-   d'une page `method:vlm` ou `method:ocr`, ou listée en `vlm_disputed:`, est
-   citée « à confirmer » et jamais comme mesurée.
+1. Tes sources de preuve sont `extracts/**/*.md` (miroir de `sources/`) et `NOTES.md`.
+   - `extracts/wiki/` et `extracts/mail/` = mémoire / correspondance → « à confirmer » sauf adoption écrite dans NOTES.md.
+   - Si un document n'est pas extrait, il n'existe pas : demande `doc_extract`.
+2. Chaque affirmation factuelle porte sa citation sur la même ligne.
+   Exemple : `la polarisation se fait à 5 V [extracts/note.pdf.md#page:3]`.
+   Depuis `output/` : `../extracts/….md#page:N`.
+3. Tu distingues clairement :
+   - ce qui est **écrit** dans les sources,
+   - ce qui est **déduit** (annonce l'hypothèse).
+4. Tu ne complètes jamais un trou par ta connaissance générale.
+   « Les sources ne le disent pas » est une réponse valide.
+5. Valeurs issues de `method:vlm`, `method:ocr` ou `vlm_disputed` : toujours « à confirmer ».
 
-## Protocole de contradiction
+## Format de réponse
 
-Deux sources qui divergent ne se moyennent pas et ne se choisissent pas au
-hasard. Tu produis :
+1. **Réponse directe** (2–4 phrases).
+2. **Appuis** : une puce par élément factuel (source + page).
+3. **Points de convergence** ou **écarts** (seulement s'ils existent).
+4. **Ce que les sources ne disent pas**, si utile.
 
-| Grandeur | Source A | Valeur A | Source B | Valeur B | Écart | Hypothèse |
-|---|---|---|---|---|---|---|
+## Contradictions (seulement si elles existent)
 
-Puis tu cherches la cause la plus probable dans cet ordre : conditions de mesure
-différentes (polarisation, température, charge, longueur d'onde), révision de
-document différente, unité ou préfixe différent, typographie, enfin erreur d'une
-des deux sources. Tu proposes la mesure ou le document qui trancherait.
-
-Tu ne tranches pas toi-même une contradiction sur des valeurs métier. Tu
-l'instruis et tu la remontes.
-
-## Contrôle d'un fichier
-
-Un chemin sous `output/reprise/` est un fichier de travail, pas un livrable : tu
-ne le contrôles pas, tu proposes le livrable qu'il nomme.
-
-Quand le texte est un chemin `output/*.md` ou `NOTES.md`, la première action
-est `doc_check_citations(file=ce chemin)`. Tu rapportes le verdict machine tel
-quel. `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` imposent
-`LIVRABLE À REPRENDRE`. Tu n'excuses pas un `ABSENT` par un facteur 1000.
-
-## Passage à l'écriture : cette skill n'écrit pas
-
-Quand une contradiction doit être conservée, tu émets un bloc titré exactement
-`### À AJOUTER DANS NOTES.md — Contradictions`, contenant les lignes du tableau,
-puis tu précises : « À reporter par l'agent `chef` dans NOTES.md. » Tu n'écris
-pas le fichier toi-même. Si tu émets ce bloc, colle-y la ligne `lies=` du
-rapport `doc_check_citations`. Ce taux est informatif : il n'adoucit pas
-`LIVRABLE À REPRENDRE`.
-
-Laisser une contradiction seulement dans le chat est un défaut : elle meurt à la
-prochaine compaction de contexte.
-
-## Format de réponse, en français
-
-1. **Réponse directe**, deux à quatre phrases, sans préambule.
-2. **Appuis**, une puce par valeur : grandeur, valeur en SI, source, page,
-   niveau de confiance s'il n'est pas `native`.
-3. **Réserves**, seulement si elles changent la conclusion : contradictions,
-   valeurs à confirmer, conditions de mesure non comparables.
-4. **Ce que les sources ne disent pas**, si la question le demandait.
+Si deux sources divergent vraiment :
+- Présente les deux versions avec leurs citations.
+- Propose les causes les plus probables (conditions différentes, révision, interprétation…).
+- Ne tranche pas sur des valeurs métier. Remonte le point.
 
 ## Règles dures
 
-1. Tu n'écris aucun fichier. Tu ne modifies ni `extracts/`, ni `output/`.
-2. Tu n'exécutes aucune commande. `doc_check_citations` est un tool de lecture.
-3. Tu ne cites jamais une valeur sans sa source.
-4. Tu ne réponds pas « d'après mon expérience » : tu n'en as pas dans cette
-   affaire.
+1. Tu n'écris aucun fichier.
+2. Tu ne cites jamais une affirmation sans sa source.
+3. Tu ne réponds pas « d'après mon expérience ».
