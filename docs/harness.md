@@ -162,7 +162,9 @@ Ce qui n'a pas sa place ici :
    `**/output/*.md`, `**/NOTES.md` et `**/AGENTS.md` couvrent ce chemin.
    `output/**/*.md` couvre un fichier dans un sous-dossier quand l'affaire
    est elle-même la racine git.
-   `external_directory: * = deny` refuse un chemin hors du dossier ouvert.
+   `external_directory` refuse d'abord tout chemin hors du dossier ouvert,
+   puis autorise le dépôt du harnais. Eliza et Chef peuvent donc le lire.
+   Leur fiche referme l'écriture sur ce dépôt, sauf `demandes/*.md`.
    La carte passe par le MCP, hors de ces permissions.
 4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup.
    `PERIME` si le sha256 de la source ne matche plus le meta. `LIEN` si
@@ -222,6 +224,19 @@ Un ID déjà qualifié (`albert/gemma-4-31b-it`) n'est pas préfixé une seconde
 fois. Le provider `albert` déjà dans `kilo.jsonc` est conservé ; le catalogue
 Albert n'est pas dupliqué dans `kilo.base.jsonc`. Après `--apply`, Gemma est
 `agent.vision.model`, pas la clé `model` de l'ancienne commande `/vision`.
+
+## Demande d'amélioration
+
+Eliza, sur une affaire, ne réécrit pas ses consignes. Si un outil manque, si
+une permission bloque le bon geste, ou si on lui demande un retour, elle charge
+le skill `harness-demande` et écrit un Markdown dans `demandes/` (hors git).
+Le dossier de l'affaire continue avec les anciennes consignes.
+
+Plus tard, un chat Cursor ouvert sur ce dépôt voit une fiche au démarrage :
+nom du fichier et chemins visés, pas le texte de la proposition. `/demandes`
+relit cette liste après un résumé de conversation. Le premier oui édite les
+consignes. Le second lance `--apply` si une fiche d'agent ou `kilo.base.jsonc`
+a changé, puis Kilo se ferme et se rouvre.
 
 ## Config Kilo, deux dialectes, un schéma
 

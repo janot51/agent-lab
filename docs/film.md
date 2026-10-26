@@ -105,7 +105,7 @@ sequenceDiagram
 Le skill d'enquête n'est pas dans `skills/`. Ce dossier est chargé par Kilo
 via `skills.paths`. L'enquêteur se réveillerait au milieu de l'affaire
 filmée. Il n'est pas non plus un tool MCP : le harness n'a pas de second
-serveur, et `chef` ne lit pas un fichier hors du dossier ouvert.
+serveur. `chef` ne lit hors du dossier ouvert que le dépôt du harnais, pour y déposer une demande dans `demandes/`.
 
 ## Ce que l'enquêteur ingurgite
 

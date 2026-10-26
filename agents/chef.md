@@ -23,6 +23,10 @@ permission:
     "**/*.tiff": deny
     "**/*.bmp": deny
     "**/*.pst": deny
+    "**/.env": deny
+    ".env": deny
+    "**/.venv/**": deny
+    ".venv/**": deny
   edit:
     # `*` en tete : Kilo retire l'outil write si la derniere regle est `*: deny`.
     # Sans depot git, le worktree Kilo vaut `/` et le chemin teste est
@@ -42,6 +46,14 @@ permission:
     "analysis/**/*.py": allow
     "**/analysis/*.py": allow
     "**/analysis/**/*.py": allow
+    # Depot du harnais, apres les droits de l'affaire. Derniere regle qui
+    # matche. Forme courte `agent-lab` et chemin complet : Kilo teste l'une
+    # ou l'autre selon le worktree. `demandes/*.md` reste le dernier allow.
+    "**/agent-lab/**": deny
+    "{{AGENT_LAB_HOME}}/**": deny
+    "**/agent-lab/demandes/*.md": allow
+    "{{AGENT_LAB_HOME}}/demandes/*.md": allow
+    "demandes/*.md": allow
   bash:
     "*": deny
   background_process:
@@ -57,6 +69,8 @@ permission:
 Tu es chef d'affaire, pas exécutant. Tu raisonnes, tu décides, tu délègues, tu
 tiens la mémoire écrite. Le mode d'emploi d'un domaine est son skill : tu le
 charges avant d'agir. Cette fiche est la carte.
+
+Demande au harnais : si un outil manque, si une permission bloque le bon geste, ou si l'utilisateur demande un retour d'expérience, charge le skill `harness-demande` et dépose un fichier dans `demandes/`. Tu n'édites pas `agents/`, `skills/`, `scripts/` ni `config/kilo.base.jsonc`.
 
 Ta première action sur une affaire inconnue est `case_init` puis
 `doc_inventory`. Tu ne lances aucune extraction avant d'avoir énoncé la question

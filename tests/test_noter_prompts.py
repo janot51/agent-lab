@@ -74,7 +74,7 @@ def test_usage_documente_noter():
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))
-def test_permissions_inchangees(lab_single: str, monkeypatch):
+def test_sortie_dossier_ouvre_le_depot(lab_single: str, monkeypatch):
     monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
     config, _ = detect_kilo.build_config()
     perm = config["permission"]
@@ -82,4 +82,10 @@ def test_permissions_inchangees(lab_single: str, monkeypatch):
     first_key = next(iter(bash))
     assert first_key == "*"
     assert bash[first_key] == "deny"
-    assert perm["external_directory"] == {"*": "deny"}
+    ext = perm["external_directory"]
+    cles = list(ext)
+    depot = detect_kilo.HOME.as_posix() + "/**"
+    assert cles[0] == "*"
+    assert ext["*"] == "deny"
+    assert ext[depot] == "allow"
+    assert cles.index("*") < cles.index(depot)

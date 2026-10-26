@@ -23,6 +23,17 @@ Dès que le tour modifie une surface figée dans la config :
 Pas d'`--apply` pour un skill (`skills/**/SKILL.md`), une doc, un test ou un script
 qui ne change pas le fichier généré.
 
+## Exception : une demande venue de `demandes/`
+
+Le travail direct sur le harnais garde la règle ci-dessus : `--apply` part dans
+le même tour, sans confirmation.
+
+Quand le chat traite un fichier de `demandes/`, cette règle se tait. Le premier
+oui édite les consignes. Le second oui lance `--apply`, et seulement si le diff
+touche `agents/` ou `config/kilo.base.jsonc`. Un skill seul est lu en direct :
+pas de `--apply`. Après un apply, donner le chemin du `.bak-*` et demander de
+fermer puis rouvrir Kilo.
+
 ## Comment
 
 Depuis la racine du dépôt, une fois l'édition terminée (pas à chaque frappe) :

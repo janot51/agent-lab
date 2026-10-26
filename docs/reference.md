@@ -55,6 +55,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
 | `/reprendre` | `eliza` | Reprise via `case_digest(kind="reprise")` : liste, choix utilisateur, puis NOTES → reprise → livrable ; `$ARGUMENTS` = nom partiel ou `liste` |
 | `/noter` | `eliza` | `case_digest(kind="reprise", files="noter:…")` : consigne un point sous « En attente : » de la reprise, sans le traiter ni toucher au livrable ; `$ARGUMENTS` = `<nom> <point>` ; sans nom valide, liste les notes |
+| `/retour` | `eliza` | Dépose une demande d'amélioration dans `demandes/` via le skill `harness-demande`, puis s'arrête. N'édite pas le harnais |
 | `/tableau` | `chef` | Tableau de bord projet (`TABLEAU.md`), `$ARGUMENTS` = consigne |
 | `/lint` | `lint` | `case_lint` seul (Flash), verdict non adouci |
 | `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
@@ -77,6 +78,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `mail` | « mail », « PST », « Outlook », « analyser le mail de Pierre », « carte EP » |
 | `carte` | « cherche dans le projet », « carte du projet », « spec hors dossier », « campagne d'essais » |
 | `vision` | « décris cette image », « analyse le schéma », capture / figure / screenshot, « vision », DeepSeek sans vision. Corps : `doc_describe_image(file=chemin)`, prompt figé. `task` agent `vision` est refusé. Repli : `/vision` dans le même chat |
+| `harness-demande` | Outil manquant, permission qui bloque le bon geste, « retour d'expérience », `/retour`. Écrit seulement `demandes/*.md` |
 
 Le routeur ne lit que le `description` du frontmatter tant que la skill n'est
 pas chargée. Ne pas l'adoucir.

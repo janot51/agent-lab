@@ -148,6 +148,11 @@
       "agent": "eliza",
       "template": "Appelle case_digest(kind=\"tableau\"), recopie le tableau dans le chat tel quel, annonce le chemin de TABLEAU.md. N'ecris rien d'autre. $ARGUMENTS"
     },
+    "retour": {
+      "description": "Déposer une demande d'amélioration du harnais",
+      "agent": "eliza",
+      "template": "Utilise la skill harness-demande. Déclencheur : retour. Lis seulement le fichier de consigne visé, écris un seul demandes/AAAA-MM-JJ-<mot>.md, annonce le nom du fichier, et ARRETE-TOI. Interdit : éditer agents/, skills/, scripts/, config/kilo.base.jsonc, lancer detect_kilo.py.\n\n$ARGUMENTS"
+    },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",
       "agent": "vision",
@@ -222,8 +227,12 @@
       "*agent-lab*open_source.py*": "allow",
       "python analysis/*": "allow"
     },
+    // `*` refuse de sortir du dossier ouvert. Le dépôt du harnais vient
+    // après : Eliza peut le lire. L'écriture y est re-fermée dans sa fiche,
+    // sauf demandes/*.md. La dernière règle qui matche gagne.
     "external_directory": {
-      "*": "deny"
+      "*": "deny",
+      "{{AGENT_LAB_HOME}}/**": "allow"
     },
     "task": {
       "ingest": "allow",

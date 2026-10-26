@@ -345,6 +345,48 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert "Interdit : `task`" in text
 
 
+@pytest.mark.parametrize("primary", ("eliza", "chef"))
+def test_demande_harnais_ecriture_bornee(primary: str, built: dict):
+    """Le dépôt est lisible. L'écriture n'y passe que pour demandes/*.md.
+    La dernière règle qui matche gagne, y compris sur les fixtures output/."""
+    home = detect_kilo.HOME.as_posix()
+    edit = built["agent"][primary]["permission"]["edit"]
+    read = built["agent"][primary]["permission"]["read"]
+    cles = list(edit)
+    assert cles.index("**/agent-lab/**") < cles.index("**/agent-lab/demandes/*.md")
+    assert cles.index(f"{home}/**") < cles.index(f"{home}/demandes/*.md")
+    assert cles[-1] == "demandes/*.md"
+    assert last_edit(f"{home}/tests/fixtures/cite_render/output/tableau.md", edit) == "deny"
+    assert last_edit(f"{home}/demandes/2026-10-26-essai.md", edit) == "allow"
+    assert last_edit("demandes/2026-10-26-essai.md", edit) == "allow"
+    assert last_edit("Users/bernardv/Documents/affaire/output/note.md", edit) == "allow"
+    assert last_edit(f"{home}/agents/eliza.md", edit) == "deny"
+    assert last_edit(f"{home}/.env", read) == "deny"
+    assert last_edit(f"{home}/.venv/Scripts/python.exe", read) == "deny"
+    assert last_edit(f"{home}/agents/eliza.md", read) == "allow"
+    text = (HOME / "agents" / f"{primary}.md").read_text(encoding="utf-8")
+    assert "harness-demande" in text
+    assert "n'édites pas" in text
+
+
+def test_external_directory_ouvre_le_depot_apres_le_refus(built: dict):
+    ext = built["permission"]["external_directory"]
+    cles = list(ext)
+    depot = detect_kilo.HOME.as_posix() + "/**"
+    assert cles[0] == "*"
+    assert ext["*"] == "deny"
+    assert ext[depot] == "allow"
+    assert cles.index("*") < cles.index(depot)
+
+
+def test_retour_pointe_le_skill(built: dict):
+    cmd = built["command"]["retour"]
+    assert cmd["agent"] == "eliza"
+    assert "harness-demande" in cmd["template"]
+    assert "ARRETE-TOI" in cmd["template"]
+    assert "detect_kilo.py" in cmd["template"]
+
+
 def test_doc_write_skill_keeps_drafts_out_of_extracts():
     """Un brouillon dans extracts/ fait echouer plan (edit deny) puis lancer
     general. La skill ne doit proposer que output/."""
