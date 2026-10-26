@@ -15,6 +15,10 @@ description: >-
 
 La carte dit où aller voir. Elle ne répond pas à la place de l'affaire ouverte.
 
+## Quand ne pas utiliser
+- Recherche limitée à l'affaire courante → lab-qa.
+- Recherche dans Confluence → wiki.
+
 Quatre rôles, déclarés dans `projet.json` à la racine du projet. Les chemins
 sont ceux du projet. Le code n'en connaît aucun.
 
