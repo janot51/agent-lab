@@ -15,6 +15,10 @@ description: >-
 Le PST reste hors de l'affaire. L'index est un fichier SQLite sur le poste.
 Ce n'est pas une base vectorielle. Aucun appel réseau depuis `mail.py`.
 
+## Quand ne pas utiliser
+- Question portant uniquement sur les sources déjà dans l'affaire → lab-qa.
+- Demande d'extraire une pièce jointe déjà dans sources/ → doc-read.
+
 | Couche | Où | Statut |
 |---|---|---|
 | Index | `%LOCALAPPDATA%\agent-lab\mail-index\` | recherche, pas une preuve |
