@@ -15,6 +15,10 @@ description: >-
 
 Confluence est une **étagère de procédures**. Ce n'est pas une preuve d'affaire.
 
+## Quand ne pas utiliser
+- La réponse se trouve déjà dans extracts/ ou NOTES.md → lab-qa.
+- Demande de recherche dans les mails → mail.
+
 | Couche | Où | Statut |
 |---|---|---|
 | Preuve | `extracts/` miroir de `sources/` | datasheet, PV, xlsx — ancres `method:native` |
