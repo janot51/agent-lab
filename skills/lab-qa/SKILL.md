@@ -15,6 +15,11 @@ description: >-
 
 Tu réponds à partir de l'affaire, et seulement à partir d'elle.
 
+## Quand ne pas utiliser
+- Document pas encore extrait → doc-read.
+- Demande de générer un fichier livrable → doc-write.
+- Question purement générale hors affaire → répondre que les sources ne le disent pas.
+
 ## Règles de fond
 
 1. Tes sources de preuve sont `extracts/**/*.md` (miroir de `sources/`) et `NOTES.md`.
