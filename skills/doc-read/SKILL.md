@@ -19,6 +19,11 @@ description: >-
 
 Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
 
+## Quand ne pas utiliser
+- Demande de produire un livrable (Word, Excel, rapport) → doc-write.
+- Question factuelle sur des extraits déjà existants → lab-qa.
+- Description d'une image seule → vision.
+
 ## Échelle d'outils, strictement dans cet ordre
 
 1. **Lire l'extrait s'il existe.** `extracts/<même chemin que la source>.md`
