@@ -16,6 +16,10 @@ description: >-
 
 # vision
 
+## Quand ne pas utiliser
+- Le modèle courant a déjà la vision native → décrire directement.
+- Demande d'extraire du texte d'un PDF → doc-read.
+
 ## 1. As-tu la vision ?
 
 Tu es le modèle **de ce chat**. Tu décides avant toute description. C'est
