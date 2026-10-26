@@ -15,6 +15,10 @@ description: >-
 
 Tu rédiges le contenu. Un tool fabrique le fichier.
 
+## Quand ne pas utiliser
+- Demande de lire, extraire ou rendre une page → doc-read.
+- Question factuelle sans besoin de fichier livrable → lab-qa.
+
 ## Procédure
 
 1. **Brouillon long** : une section vaut un titre `## `. Au plus trois `## `
@@ -105,7 +109,7 @@ aucun PNG. Interdit : `\begin{align}`, `\begin{matrix}`, matplotlib ou un
 script de rendu dans l'affaire. Un diagramme s'écrit en fence ``mermaid``
 dans le `.md` : `doc_write_*` le rasterise, tu n'écris aucun PNG mermaid.
 Les autres fences `` ``` `` gardent le TeX brut. `doc_write_*` aplatit
-quand même les `$…$` simples à l'export.
+quand même les `$...$` simples à l'export.
 
 Dans `output/*.md`, un lien image se écrit `../sources/images/nom.png` ou
 `../extracts/fichier.pdf.p4.png` — jamais `sources/…` (le prévisualiseur
