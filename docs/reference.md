@@ -10,8 +10,8 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 
 | Tool | Arguments | Fait |
 |---|---|---|
-| `case_init` | `case_name?` | Crée `sources/ sources/images/ extracts/ output/ analysis/`, pose `AGENTS.md` et `NOTES.md` s'ils manquent. Ne déplace rien. Signale les binaires égarés à la racine |
-| `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. État `A EXTRAIRE`, `DEJA EXTRAIT` ou `PERIME` (sha256 source ≠ meta). Un fichier muet au-delà de 20 s est `LOURD` : le lot continue, pas d'extraction groupée. N'extrait pas |
+| `case_init` | `case_name?` | Crée `sources/ sources/images/ extracts/ output/ analysis/`, pose `AGENTS.md` et `NOTES.md` s'ils manquent. Ne déplace rien. S'il nomme des binaires à la racine, attendre le mot `rangé` avant `doc_inventory` |
+| `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. État `A EXTRAIRE`, `DEJA EXTRAIT` ou `PERIME` (sha256 source ≠ meta). Un fichier muet au-delà de 20 s est `LOURD` : le lot continue, pas d'extraction groupée. `sources/` vide et fichiers à la racine : attendre `rangé`, ne pas relancer. Ligne « Encore a la racine » : hors inventaire. N'extrait pas |
 | `doc_extract` | `subdir?`, `file?` (`sources/a.pdf` ou nom seul dans `subdir`), `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20`, `section?`, `allow_heavy?` | Miroir Markdown + `.meta.json`. Si le `.md` existe, le lire, sauf inventaire `PERIME` : `force=true` sur ce seul fichier. Sans `force`, des octets inchangés ne sont pas réécrits, même si `layout` ou `vlm` changent. `force` ne répare pas un chemin faux. Plafond 180 s par fichier : au-delà, statut `heavy`, le lot continue. `allow_heavy=true` retire ce plafond, seulement après un oui, sur ce fichier. Réécrit `extracts/_quality.json` à chaque passe, y compris si le fichier est inchangé. `section` lit le TOC du meta et nomme les pages couvertes ; ça ne découpe pas l'extrait |
 | `doc_extract_annot` | `subdir?`, `file` (`sources/a.pdf` ou nom seul), `force?` | Annotations Acrobat vers `extracts/<même chemin>.annot.md` + `.annot.meta.json`. Ne réécrit pas le `.pdf.md` des pages. Seulement si on demande les commentaires. Idempotent sur le sha256 de la source. Revue, rien n'est tranché. Citation `[extracts/….annot.md]` sans `#page` et sans `#annot`. Un nombre collé à ce lien est un avertissement `ANNOT`, pas une mesure |
 | `doc_stage_image` | `dest` (`sources/images/nom.png` ou nom seul), `kind?` (`original` \| `excerpt`), `from_file?`, `from_page?`, `from_figure?`, `src_path?`, `force?` | Pose dans `sources/images/` la dernière image collée dans le chat Kilo (`kilo.db`) et écrit `<nom>.png.meta.json`. `kind=excerpt` exige `from_file` vers un binaire déjà sous `sources/`. Sans `kind`, sidecar `unspecified` (le PNG est quand même écrit). Un second appel `dest`+`kind` met à jour le sidecar sans relire `kilo.db`. Rend `markdown` (`sources/images/…` pour `NOTES.md`), `markdown_from_output` (`../sources/images/…` pour `output/`) et `provenance_line`. `src_path` seulement si le fichier est déjà sur disque. Pas de base64 |
@@ -50,7 +50,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 
 | Commande | Agent | Effet |
 |---|---|---|
-| `/intake` | `chef` | Normaliser + inventorier, **sans** extraire |
+| `/intake` | `chef` | Normaliser + inventorier, **sans** extraire. Fichiers à la racine : s'arrêter jusqu'au mot `rangé`, ne rien déplacer |
 | `/ingest` | `ingest` | Extraire `sources/` → `extracts/` |
 | `/qa` | `qa` | Contrôle factuel. `$ARGUMENTS` = chemin `output/*.md` ou `NOTES.md` (texte collé : la grille seule, sans contrôle mécanique) |
 | `/deliver` | `deliver` | Livrable dans `output/`, `$ARGUMENTS` = consigne |
@@ -71,7 +71,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 
 | Skill | Déclenchée par |
 |---|---|
-| `case-intake` | « nouvelle affaire », « inventaire », dossier sans layout, « sauvegarde cette image » |
+| `case-intake` | « nouvelle affaire », « inventaire », `/intake`. Pas une salutation, même avec un PDF à la racine. « sauvegarde cette image » |
 | `doc-read` | « lis ce PDF », extensions binaires, `read_file` qui a renvoyé du bruit |
 | `doc-write` | « sors un Word », « génère un Excel », « exporte en PDF », « brouillon long », « output/reprise/ », « une section par tour » |
 | `lab-qa` | « que disent les sources », « contradiction », « compare » |

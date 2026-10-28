@@ -109,7 +109,7 @@
     "intake": {
       "description": "Normaliser une nouvelle affaire et l'inventorier",
       "agent": "eliza",
-      "template": "Utilise la skill case-intake sur ce dossier. Appelle case_init puis doc_inventory, rapporte les comptages reels, ecris la section Inventaire de NOTES.md, demande-moi la question technique de l'affaire, et NE lance aucune extraction avant mon accord."
+      "template": "Utilise la skill case-intake. Appelle case_init. S'il nomme des fichiers a la racine, nomme-les dans le chat. Tu ne copies pas ces fichiers et tu ne les deplaces pas. Dis a Vivian de ranger dans sources/ ce qu'il veut inventorier, images dans sources/images/, de laisser le reste, puis d'ecrire range. ARRETE-TOI dans ce tour. Interdit : copier, deplacer, bash, Copy-Item, doc_inventory. Seul le mot range, avec ou sans accent, debloque. ranger, oui, ok et deplace ne comptent pas. Alors appelle doc_inventory. Si case_init ne nomme rien, appelle doc_inventory tout de suite. sources/ vide : redis la liste et ARRETE-TOI, sans ecrire NOTES.md. Sinon rapporte les comptages reels, une ligne pour ce qui reste a la racine, ecris la section Inventaire de NOTES.md, demande la question technique, et NE lance aucune extraction avant accord."
     },
     "ingest": {
       "description": "Extraire toutes les sources vers extracts/",

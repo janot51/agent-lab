@@ -831,8 +831,7 @@ def test_skill_describes_the_designation():
     assert "Plusieurs hits" in text
     assert "Aucun hit" in text
     assert "n'élargit pas" in text
-    assert "tu montres les hits" in text
     assert "16" in text
-    assert "sans scheme" in text
-    assert "extracts/mail/_preview/" in text
-    assert "code span" in text
+    assert "dans la réponse du tool" in text
+    assert "Tu ne lances pas l'index" in text
+    assert "pas à lancer" in text

@@ -4,8 +4,8 @@ description: >-
   Produire des livrables Office et PDF : rapports DOCX, classeurs XLSX,
   documents PDF. À utiliser quand l'utilisateur dit "sors un Word", "génère
   un rapport", "fais-moi un Excel", "produis le PV", "exporte en PDF",
-  "rédige le compte rendu", "mets ça dans un tableau Excel", "brouillon
-  long", "output/reprise/", "reprise", "une section par tour", ou demande un
+  "rédige le compte rendu", "mets ça dans un tableau Excel", "brouillon long",
+  "output/reprise/", "reprise", "une section par tour", ou demande un
   .docx .xlsx .pdf. Ne jamais construire le fichier soi-même avec python-docx,
   openpyxl, python-pptx, reportlab ou une ligne de commande LibreOffice.
 ---
@@ -101,14 +101,11 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    Une valeur calculée dans analysis/ se cite `[../analysis/<script>.py#calcul]` depuis output/, et `[analysis/<script>.py#calcul]` depuis NOTES.md. Le nombre n'a pas à figurer dans l'extrait. Le contrôle rend un avertissement CALCUL. Citer ce nombre vers l'extrait qui ne le contient pas reste ABSENT.
 4. Le contrôle des citations n'est pas lancé de toi-même ; il se fait sur demande explicite (`/qa`). Montre le Markdown et attends la validation de l'utilisateur.
 5. Génère, **après** cette validation :
-   - `doc_write_docx(markdown=<texte validé>, out_path="output/x.docx")`
-     (`markdown_path="output/x.md"` si le `.md` existe déjà : il fait foi,
-     `markdown=` ne l'écrase pas),
+   - `doc_write_docx(out_path="output/x.docx")`,
    - `doc_write_xlsx(data_path, out_path)` pour un classeur, depuis un `.json`
      ou un `.csv` déjà dans `output/`,
-   - `doc_write_pdf(markdown=<texte validé>, out_path="output/x.pdf")`.
-   Ne cherche jamais `extracts/pv.md`. Si tu n'as pas l'outil write, `markdown=`
-   suffit : le MCP pose le fichier dans `output/`.
+   - `doc_write_pdf(out_path="output/x.pdf")`.
+   Le choix entre `markdown_path` et `markdown=` est dans le schéma de ces tools.
 6. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.
 7. Annonce le chemin produit et sa taille. Ne réécris pas le fichier à la main.
 
@@ -180,11 +177,10 @@ dis-le à l'utilisateur.
 
 ## Contrat d'échec
 
-Tool d'écriture indisponible → repli CLI unique :
-`python "$AGENT_LAB_HOME/scripts/write_office.py" docx --in <md> --out output/<x>.docx`
-Si ça échoue aussi :
+Tool d'écriture indisponible :
 
-`OUTIL MANQUANT: écriture <format> — <erreur> — correctif: <commande>`
+`OUTIL MANQUANT: écriture <format> — <erreur> — MCP lab hors service`
 
-Tu remets alors le Markdown à l'utilisateur et tu t'arrêtes. Un Markdown livré
-est un résultat ; un `.docx` bricolé à la main est une dette.
+Tu remets alors le Markdown à l'utilisateur et tu t'arrêtes. Tu ne lances pas
+de python. Un Markdown livré est un résultat ; un `.docx` bricolé à la main
+est une dette.

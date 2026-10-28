@@ -12,6 +12,7 @@ des livrables. L'outillage est global et vit hors d'ici.
 - `output/reprise/<nom>.md` état de rédaction d'un livrable long (cases, prochaine étape), ni pièce ni livrable ; les faits restent dans `NOTES.md`
 - `analysis/` scripts de calcul numérique uniquement
 - `NOTES.md` question, décisions, contradictions, points à confirmer
+- Un fichier à la racine n'est pas une source. Tu ne le copies pas, tu ne le déplaces pas. Le mot « rangé » ne se demande que pendant l'inventaire, jamais sur une salutation.
 
 ## Outillage
 Lecture et écriture de tout format binaire : tools MCP `lab`.

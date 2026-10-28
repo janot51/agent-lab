@@ -56,7 +56,7 @@ Cette page gagne si un futur correctif recolle un mode d'emploi dans la carte.
 | Corps de `skills/*/SKILL.md` | Seulement si le modèle charge le skill | La procédure |
 | `templates/AGENTS.case.md` | Chaque tour, tant que le fichier est à la racine de l'affaire | Le rangement du dossier, la confiance `method:vlm`, la phrase `OUTIL MANQUANT` |
 | Champ `instructions` du MCP | Chaque tour, tant que le serveur est connecté | Un paragraphe : à quoi sert le serveur |
-| Docstring d'un tool | Chaque tour, dans le schéma | Une ligne : ce que l'argument fait |
+| `description=` d'un tool MCP | Chaque tour, dans le schéma | Contrat français : fait, voisin, discriminateur d'argument. Pas le mode d'emploi du skill |
 | Texte renvoyé par un tool qui refuse | Seulement au tour de l'appel faux | Le correctif de cet argument |
 | `scripts/*.py` | Jamais, tant qu'aucun tool ne les nomme | L'implémentation. Invisible pour le modèle |
 

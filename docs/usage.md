@@ -327,12 +327,19 @@ Noms des tools et variables : [reference.md](reference.md). Si ça casse :
 
 ### Première fois dans ce dossier
 
+Un bonjour ne lance rien. Elle demande d'abord si tu veux normaliser.
+
 Dis :
 
 > Normalise cette affaire. Inventaire chiffré. Pose la question. N’extrais rien.
 
+S'il reste des fichiers à la racine, elle les nomme et s'arrête. Tu ranges
+dans `sources/` ceux que tu veux inventorier, les images dans
+`sources/images/`, tu laisses les autres, puis tu écris : `rangé`.
+
 Tu dois voir `sources/`, `extracts/`, `output/`, `analysis/`, `NOTES.md`,
 `AGENTS.md`, et un **tableau** : types, nombres, pages, fichiers sans texte.
+Ce que tu as laissé à la racine est nommé, et n'entre pas dans le tableau.
 
 **Arrêt.** Écris la question dans `NOTES.md`. Puis : « oui, extrais. »
 

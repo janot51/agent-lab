@@ -484,6 +484,26 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     assert "Liaisons" in commands["vision"]["template"]
     assert "où regarder" in commands["vision"]["template"]
     assert commands["intake"]["agent"] == "eliza"
+    intake = commands["intake"]["template"]
+    assert "case_init puis doc_inventory" not in intake
+    assert "ecrire range" in intake
+    assert "Tu ne copies pas" in intake
+    assert "ARRETE-TOI" in intake
+    assert "deplace ne comptent pas" in intake
+    assert "recopie les noms" not in intake
+    for rel in ("agents/eliza.md", "agents/chef.md"):
+        card = (HOME / rel).read_text(encoding="utf-8")
+        assert "Une salutation ne lance aucun outil." in card
+        assert "première action sur une affaire inconnue est `case_init`" not in card
+    for rel in (
+        "agents/eliza.md",
+        "agents/chef.md",
+        "skills/case-intake/SKILL.md",
+        "templates/AGENTS.case.md",
+    ):
+        body = (HOME / rel).read_text(encoding="utf-8")
+        assert "rangé" in body, rel
+        assert "case_init` puis" not in body, rel
     assert commands["stage-image"]["agent"] == "eliza"
     assert "SANS kind" in commands["stage-image"]["template"]
     assert commands["render-pages"]["agent"] == "eliza"
@@ -527,7 +547,9 @@ def test_plan_renders_named_pdf_pages_via_mcp():
     assert "doc_render_pages" in skill
     assert "rends la page 4" in skill
     assert "figure=" in skill
-    assert "analyse la figure 2" in skill
+    assert "analyse la figure 2" not in skill
+    assert "vision sur cette page" not in skill
+    assert "skill vision" in skill
     assert "extracts/*.pdf.md" in skill
     assert "ne rappelles pas" in skill
     bash = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
@@ -1280,23 +1302,27 @@ def test_missing_model_vision_is_a_todo(monkeypatch):
 def test_vision_skill_delegates_instead_of_seeing():
     text = (HOME / "skills" / "vision" / "SKILL.md").read_text(encoding="utf-8")
     assert "name: vision" in text
+    front = text.split("---", 2)[1]
     for phrase in (
         "décris cette image",
-        "analyse le schéma",
         "vision",
-        "DeepSeek",
         "Gemma",
-        "load the vision skill",
+        "case-intake",
+        "doc-read",
     ):
         assert phrase in text, phrase
+    assert "load the vision skill" not in text
+    assert "I need vision" not in text
+    assert "albert/" not in front
     body = text.split("---", 2)[-1]
     assert "task" in body
     assert "`vision`" in body
     assert "general" in body
     assert "doc_render_pages" in body
     assert "doc_stage_image" in body
-    assert "kind=original" in body
-    assert "kind=excerpt" in body
+    assert "kind=original" not in body
+    assert "kind=excerpt" not in body
+    assert "case-intake" in body
     assert "/vision" in body
     assert "Copy-Item" in body
     assert "As-tu la vision" in body

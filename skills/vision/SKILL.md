@@ -1,17 +1,15 @@
 ---
 name: vision
 description: >-
-  Décrire une image collée, une figure, une capture, un schéma, un graphique
-  ou un PNG quand le modèle du chat ne voit pas. Déclencheurs : coller une
-  image, "décris cette image", "analyse le schéma", "analyse cette figure",
-  "que montre ce graphique", "vision", "regarde cette capture", "load the
-  vision skill", "I need vision", DeepSeek sans vision,
-  albert/deepseek-v4-flash, déléguer à Gemma, albert/gemma-4-31b-it. Aussi
-  sources/images/*.png et extracts/*.pdf.pN.png. Le modèle de ce chat tranche
-  d'abord : s'il a la vision (Gemma, Qwen), il décrit les pixels lui-même.
-  Un modèle texte (DeepSeek, albert/deepseek-v4-flash) appelle
-  doc_describe_image. Il n'appelle pas task agent vision. Ne pas inventer de
-  pixels. Ne pas déléguer si tu vois.
+  Décrire un PNG déjà sur disque, ou les pixels qu'un modèle voyant (Gemma,
+  Qwen) a sous les yeux. À utiliser quand l'utilisateur dit "décris cette image",
+  "que montre ce graphique", "regarde cette capture", "vision", ou
+  désigne sources/images/*.png ou extracts/*.pdf.pN.png. Pas pour rasteriser
+  une page ou une figure encore dans un PDF : skill doc-read. Pas pour
+  enregistrer une image du chat : skill case-intake. Le modèle de ce chat
+  tranche : s'il voit les pixels, il décrit. Un modèle texte appelle
+  doc_describe_image. Il n'appelle pas task agent vision. Ne pas inventer
+  de pixels. Ne pas déléguer si tu vois.
 ---
 
 # vision
@@ -62,21 +60,14 @@ pas `task` agent `vision`.
 
 ## 2. Image encore dans un PDF
 
-Si les pixels sont encore dans un binaire PDF, d'abord `doc_render_pages`
-(règle page vs figure de la skill `doc-read`). Une page PDF citée va dans
-`pages`. Une figure, un tableau, un schéma, un diagramme ou un graphique
-sans numéro de page va dans `figure`. « Figure 2 » n'est pas la page 2.
-Ensuite seulement, la description porte sur le PNG `extracts/….pdf.pN.png`.
+Si les pixels sont encore dans un PDF, skill `doc-read` d'abord
+(`doc_render_pages`). Ensuite seulement, la description porte sur le PNG
+`extracts/….pdf.pN.png`.
 
-## 3. Image du chat à persister
+## 3. Image du chat à poser
 
-Image collée à ranger : `doc_stage_image` vers `sources/images/`. Une image
-du chat n'est pas une pièce neuve.
-
-- L'utilisateur a nommé le PDF ou la figure : `kind=excerpt` et `from_file` dès ce tour.
-- Sinon : appel sans `kind`. Le tool refuse `kind=original` sur ce collage. Colle le Markdown, demande l'origine, attends la réponse. Au tour suivant, le même `dest` avec `kind=original` ou `kind=excerpt`. N'invente pas un parent.
-
-Ensuite seulement, la description porte sur ce PNG.
+Image collée qui n'est pas encore un fichier : skill `case-intake`
+(`doc_stage_image`). Ensuite seulement, la description porte sur ce PNG.
 
 ## 4. Délégation, seulement sans vision
 

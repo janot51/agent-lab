@@ -7,7 +7,8 @@ description: >-
   fournisseurs", "quelle est la valeur de...", "est-ce cohérent", "croise les
   documents", "y a-t-il une contradiction", "résume ce que disent ces
   documents", ou toute question de fait sur des documents déjà extraits dans
-  extracts/. Jamais de réponse tirée de la culture générale.
+  extracts/. Aussi "contrôle les citations", "vérifie les nombres",
+  "/qa". Jamais de réponse tirée de la culture générale.
 ---
 
 # lab-qa

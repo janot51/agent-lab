@@ -59,12 +59,13 @@ PYTHON = sys.executable
 server = MCPServer(
     name="lab",
     instructions=(
-        "Document I/O for engineering case folders. Start with doc_inventory. "
-        "Read extracts/ when it mirrors the source; PERIME means doc_extract "
-        "on that file only. Never write a parser. Chat images: doc_stage_image. "
-        "Named PDF page or figure: doc_render_pages. PNG description: "
-        "doc_describe_image. Wiki, mail and carte are context, staged only "
-        "after an explicit yes."
+        "I/O documentaire des dossiers d'affaire. On n'appelle ces outils que si "
+        "Vivian demande de lire, d'inventorier ou de normaliser. Pas sur une "
+        "salutation. Lire extracts/ quand le miroir de la source est là ; PERIME veut "
+        "doc_extract sur ce seul fichier. Jamais de parseur. Image du chat : "
+        "doc_stage_image. Page ou figure PDF nommée : doc_render_pages. "
+        "Description d'un PNG : doc_describe_image. Wiki, mail et carte sont "
+        "du contexte, ancrés seulement après un oui explicite."
     ),
 )
 
@@ -253,6 +254,62 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+_STRAY_DOCS = {".pdf", ".docx", ".xlsx", ".pptx", ".xls", ".doc"}
+_STRAY_IMAGES = {
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp",
+}
+
+
+def stray_root_files(root: Path) -> tuple[list[str], list[str]]:
+    """Binaires et images poses a la racine de l'affaire, pas dans sources/."""
+    docs: list[str] = []
+    images: list[str] = []
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return docs, images
+    for path in entries:
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        if suffix in _STRAY_DOCS:
+            docs.append(path.name)
+        elif suffix in _STRAY_IMAGES:
+            images.append(path.name)
+    docs.sort()
+    images.sort()
+    return docs, images
+
+
+def root_hold_lines(docs: list[str], images: list[str]) -> list[str]:
+    """Le rangement est le geste de l'utilisateur. Pas d'inventaire avant range."""
+    lines: list[str] = []
+    if docs:
+        lines.append("A la racine, pour sources/ : " + ", ".join(docs))
+    if images:
+        lines.append("A la racine, pour sources/images/ : " + ", ".join(images))
+    lines.append(
+        "Tu ne copies pas ces fichiers et tu ne les deplaces pas. "
+        "Dis a Vivian de ranger dans sources/ ce qu'il veut inventorier, "
+        "les images dans sources/images/. Il peut en laisser a la racine. "
+        "Puis il ecrit : range."
+    )
+    lines.append("Pas de doc_inventory dans ce tour.")
+    return lines
+
+
+def root_left_line(docs: list[str], images: list[str]) -> str:
+    names = docs + images
+    return (
+        "Encore a la racine (hors inventaire, ne pas redemander) : "
+        + ", ".join(names)
+    )
+
+
+def _inventory_sources(subdir: str) -> bool:
+    return subdir.strip().strip("/\\") in ("", "sources")
+
+
 def mirror_state(root: Path, subdir: str, source: str) -> str:
     """A EXTRAIRE, DEJA EXTRAIT, ou PERIME si le sha256 du meta ne matche plus."""
     md_path = root / "extracts" / f"{source}.md"
@@ -274,17 +331,14 @@ def mirror_state(root: Path, subdir: str, source: str) -> str:
 
 @server.tool(
     description=(
-        "Inventory a case folder without extracting anything. Returns, per file: "
-        "relative path, extension, size, real page/sheet/slide count, and whether "
-        "it needs OCR, and whether the mirrored extract is fresh or PERIME. "
-        "Cheap, O(1). Use this FIRST on any new case folder, before "
-        "deciding what to extract. PERIME means the source bytes changed: "
-        "do not read that extract, doc_extract(file=..., force=true) on that "
-        "file only. A file that does not answer in time is LOURD: it stays in "
-        "the list and is excluded from a batch extract. "
-        "doc_extract(file=..., allow_heavy=true) only after the user agrees, "
-        "on that one file. Inventaire d'un dossier d'affaire : pages, "
-        "feuilles, diapositives, fichiers scannes, extraits perimes."
+        "Inventorie un dossier d'affaire sans rien extraire. Par fichier : "
+        "chemin relatif, extension, taille, nombre réel de pages, feuilles ou "
+        "diapositives, besoin d'OCR, extrait frais ou PERIME. Peu coûteux. "
+        "À appeler avant de décider un doc_extract. Un fichier qui ne répond "
+        "pas à temps reste dans la liste comme LOURD et sort du lot. "
+        "sources/ vide et fichiers à la racine : attendre le mot range, "
+        "ne pas relancer. Ligne « Encore a la racine » : hors inventaire. "
+        "subdir défaut : sources/."
     )
 )
 def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
@@ -296,33 +350,16 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         root,
     )
     if code == 3:
-        stray_docs = [
-            p.name
-            for p in root.iterdir()
-            if p.is_file()
-            and p.suffix.lower() in {".pdf", ".docx", ".xlsx", ".pptx", ".xls", ".doc"}
-        ]
-        stray_images = [
-            p.name
-            for p in root.iterdir()
-            if p.is_file()
-            and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-        ]
-        lines = [
-            f"Aucune source trouvee dans {root / subdir}.",
-            "Les documents doivent etre dans `sources/` avant l'inventaire.",
-        ]
-        if stray_docs:
-            lines.append("A ranger dans sources/ : " + ", ".join(stray_docs))
-        if stray_images:
-            lines.append("A ranger dans sources/images/ : " + ", ".join(stray_images))
-        if stray_docs or stray_images:
-            lines.append(
-                "Je ne deplace rien sans accord. Apres deplacement, relancer "
-                "doc_inventory (tool name: doc_inventory, not lab_doc_inventory)."
-            )
-        else:
-            lines.append("subdir='.' seulement si les originaux sont deja a la racine.")
+        lines = [f"Aucune source trouvee dans {root / subdir}."]
+        if _inventory_sources(subdir):
+            docs, images = stray_root_files(root)
+            if docs or images:
+                lines.extend(root_hold_lines(docs, images))
+            else:
+                lines.append(
+                    "Rien a la racine. Depose les pieces dans sources/, "
+                    "puis ecris : range."
+                )
         return "\n".join(lines)
     if code != 0 or not stdout.strip():
         return fail(code, stderr, "verifier le chemin, puis relancer doc_inventory")
@@ -394,32 +431,25 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         )
     elif pending:
         lines.append("Prochaine etape : doc_extract, sans force.")
+    if _inventory_sources(subdir):
+        left_docs, left_images = stray_root_files(root)
+        if left_docs or left_images:
+            lines.append(root_left_line(left_docs, left_images))
     return "\n".join(lines)
 
 
 @server.tool(
     description=(
-        "Extract PDF, DOCX, XLSX, XLS, XLSB, ODS, PPTX, CSV and text files into "
-        "readable Markdown in extracts/, one mirrored file per source, with the "
-        "extraction method recorded per page. Call this ONLY when extracts/ has "
-        "no mirrored .md for that source. If the .md exists, READ IT and do not "
-        "call this tool, unless doc_inventory says PERIME: then force=true on "
-        "that file only, and do not read the old extract. Idempotent: same bytes "
-        "are skipped even if layout or vlm differ. A real second pass needs "
-        "force=true on that one file. "
-        "Optional section= is a TOC title already in the PDF outline. It does not "
-        "limit extraction and does not split the markdown. The reply names the "
-        "pages covered by that entry. No outline: pas de toc. A figure number is "
-        "not a page: use doc_render_pages figure=. "
-        "Lire un PDF, un Word, un Excel, un PowerPoint deja extrait = ouvrir "
-        "extracts/, pas rappeler cet outil. "
-        "file is optional. Prefer a path from the case root: sources/foo.pdf. "
-        "A bare name foo.pdf is looked up in subdir (default sources/). "
-        "Do not retry with force=true when the error is 'fichier absent'. "
-        "allow_heavy=true removes the per-file time budget. Use it only after "
-        "the user agrees, on one LOURD file. Do not retry a heavy file "
-        "automatically. A batch without allow_heavy leaves a file that exceeds "
-        "the budget and continues with the others."
+        "Extrait PDF, DOCX, XLSX, XLS, XLSB, ODS, PPTX, CSV ou texte vers "
+        "extracts/, un miroir par source, méthode par page. N'appelle pas cet "
+        "outil si extracts/ a déjà le .md : lis ce fichier. PERIME à "
+        "l'inventaire, ou contenu faux : force=true sur ce seul fichier. "
+        "LOURD : allow_heavy=true seulement après un oui, sur ce fichier. "
+        "Laisse layout et vlm à leur défaut. section= est un titre du sommaire "
+        "PDF : il ne limite pas l'extraction et ne découpe pas le markdown. "
+        "Un numéro de figure n'est pas une page : doc_render_pages avec figure=. "
+        "file=sources/nom.ext, ou le nom seul dans subdir (défaut sources/). "
+        "Pas de parseur."
     )
 )
 def doc_extract(
@@ -570,14 +600,13 @@ def doc_extract(
 
 @server.tool(
     description=(
-        "Extract PDF annotations (sticky notes, highlights, FreeText) into "
-        "extracts/<same path>.annot.md. Does not rewrite the page extract "
-        "extracts/<same path>.md. Call only when the user asks for comments "
-        "or review annotations. file is required: sources/foo.pdf or a bare "
-        "name in subdir. Idempotent on the source sha256; force=true rewrites "
-        "that one file. The sidecar is a review, nothing is decided. Cite it "
-        "as [extracts/<file>.annot.md] with no #page and no #annot. "
-        "Annotations Acrobat vers un fichier a part. Pas une mesure."
+        "Extrait les annotations PDF (notes, surlignages, FreeText) vers "
+        "extracts/<même chemin>.annot.md. Ne réécrit pas l'extrait de pages "
+        "extracts/<même chemin>.md. Seulement si l'on demande les commentaires "
+        "ou la revue. file obligatoire : sources/nom.pdf ou le nom seul. "
+        "force=true réécrit ce seul fichier. Le sidecar est une revue, rien "
+        "n'est tranché. Citation [extracts/<fichier>.annot.md], sans #page et "
+        "sans #annot. Pas une mesure."
     )
 )
 def doc_extract_annot(
@@ -789,12 +818,10 @@ def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
 
 @server.tool(
     description=(
-        "Write a Word .docx deliverable from a Markdown file. Supports headings, "
-        "lists, pipe tables, code blocks, quotes and a corporate style template. "
-        "THIS IS THE ONLY WAY to produce a .docx. After the user validates the "
-        "Markdown in chat, call this tool with markdown=<that text> and "
-        "out_path=output/<name>.docx. Do not read extracts/pv.md. Do not mkdir. "
-        "markdown_path is optional if markdown is provided."
+        "Produit un .docx depuis un Markdown de l'affaire. Seule porte vers un "
+        ".docx. out_path sous output/. Si markdown_path désigne un fichier déjà "
+        "là, ce fichier fait foi : markdown= ne l'écrase pas. markdown= ne sert "
+        "que si le .md est absent. Pas extracts/pv.md. Pas de mkdir."
     )
 )
 def doc_write_docx(
@@ -828,10 +855,10 @@ def doc_write_docx(
 
 @server.tool(
     description=(
-        "Write an Excel .xlsx deliverable from a JSON spec or a CSV file. Numbers "
-        "stored as text are converted back to real numbers, headers are frozen. "
-        "THIS IS THE ONLY WAY to produce a .xlsx. Produire un classeur Excel "
-        "dans output/ (jamais extracts/). Do not mkdir."
+        "Produit un .xlsx depuis un JSON ou un CSV de l'affaire. Seule porte vers "
+        "un .xlsx. data_path relatif à l'affaire, out_path sous output/. Les "
+        "nombres stockés en texte redeviennent des nombres, les en-têtes sont "
+        "figés. Pas de mkdir."
     )
 )
 def doc_write_xlsx(
@@ -863,10 +890,10 @@ def doc_write_xlsx(
 
 @server.tool(
     description=(
-        "Write a PDF deliverable from a Markdown file, fully locally, without "
-        "LibreOffice or any external service. After the user validates Markdown "
-        "in chat, pass it as markdown= with out_path under output/. "
-        "Do not use extracts/pv.md."
+        "Produit un PDF local depuis un Markdown, sans LibreOffice ni service "
+        "externe. out_path sous output/. Si markdown_path désigne un fichier "
+        "déjà là, ce fichier fait foi : markdown= ne l'écrase pas. "
+        "Pas extracts/pv.md."
     )
 )
 def doc_write_pdf(
@@ -898,23 +925,15 @@ def doc_write_pdf(
 # --------------------------------------------------------------------------- #
 @server.tool(
     description=(
-        "Save the latest image pasted in the Kilo chat into sources/ so it can be "
-        "referenced from NOTES.md. THIS IS THE ONLY WAY to persist a chat image: "
-        "the bytes live in kilo.db, not on a disk path the agent can copy. Use when "
-        "the user says 'sauvegarde cette image', 'enregistre la capture', 'mets "
-        "l'image du chat dans sources', 'save this screenshot to sources', or wants "
-        "a Markdown image link. dest is required (sources/images/nom.png or just "
-        "nom.png; a bare name or sources/nom.png lands in sources/images/). "
-        "A pasted image is not a new source. Omit kind unless the user already named "
-        "the file in sources/: then kind=excerpt and from_file=sources/<binary> "
-        "(from_page, from_figure optional) on this call. kind=original is rejected "
-        "while the bytes are read from kilo.db. Stage without kind, ask whether it "
-        "is a new piece or an excerpt of which file, wait for the answer. A later "
-        "call with the same dest and kind updates the sidecar without re-pasting. "
-        "Never invent a parent. Do not pass base64. Do not use Copy-Item, bash, or "
-        "write_file. "
-        "src_path only if the file already exists on disk. "
-        "Sauver une image du chat Kilo dans sources/images/ avec provenance."
+        "Enregistre la dernière image collée dans le chat Kilo sous sources/. "
+        "Seule porte : les octets sont dans kilo.db, pas sur un chemin copiable. "
+        "dest obligatoire (sources/images/nom.png, ou le nom seul : il atterrit "
+        "dans sources/images/). Une image collée n'est pas une pièce neuve. "
+        "Omettre kind, sauf si le fichier sous sources/ est déjà nommé : alors "
+        "kind=excerpt et from_file=sources/<binaire> (from_page, from_figure "
+        "optionnels). kind=original est refusé tant que les octets viennent de "
+        "kilo.db. src_path seulement si le fichier est déjà sur disque. "
+        "Pas de base64."
     )
 )
 def doc_stage_image(
@@ -993,25 +1012,17 @@ def doc_stage_image(
 # --------------------------------------------------------------------------- #
 @server.tool(
     description=(
-        "Rasterize named PDF pages to PNG under extracts/ "
-        "(sources/spec.pdf page 4 -> extracts/spec.pdf.p4.png). "
-        "THIS IS NOT a second ingest: pymupdf4llm extracts stay the citable Markdown. "
-        "pages = PDF sheet index only ('4' or '3-5,8'), NEVER a figure/table number. "
-        "figure = caption to locate in the extract/PDF then rasterize that sheet "
-        "('2', 'Fig. 2', 'tableau 3', 'schema 1', 'diagramme 4', 'graphique 5'). "
-        "If the user said 'figure 2' / 'fig. 2' / 'tableau 3' / 'schema 1' / "
-        "'diagramme 4' / 'graphique 5' without "
-        "'page N': MUST pass figure='2' or figure='tableau 3', NOT pages='2'. "
-        "Give pages OR figure. Never all, never *, never a whole PDF. Max 8 pages. "
-        "If extracts/<pdf>.pN.png already exists and the PDF is not newer, "
-        "DO NOT call this tool again: use that PNG. Do not pass dpi or force "
-        "unless the user asked to replace the file. A different dpi does not "
-        "overwrite. "
-        "After success, insert the returned Markdown image links into NOTES.md. "
-        "Do NOT rewrite extracts/*.pdf.md. Do not Copy-Item, do not write_file. "
-        "Use when the user says 'rends la page 4', 'analyse la figure 2', "
-        "'schema page 12', 'vision sur cette page'. "
-        "Rasteriser des pages PDF, ou une figure dont la page n'est pas donnee."
+        "Rasterise des pages PDF nommées en PNG sous extracts/ "
+        "(sources/spec.pdf page 4 → extracts/spec.pdf.p4.png). "
+        "Pas une seconde extraction : le Markdown pymupdf4llm reste citable. "
+        "pages = index de feuille ('4' ou '3-5,8'), jamais un numéro de figure. "
+        "figure = légende à localiser ('2', 'Fig. 2', 'tableau 3', 'schéma 1', "
+        "'diagramme 4', 'graphique 5'). « figure 2 » sans « page N » : "
+        "figure='2', pas pages='2'. pages ou figure, pas les deux vides. "
+        "Jamais all, jamais *, jamais un PDF entier. Max 8 pages. "
+        "PNG déjà là et PDF pas plus récent : ne pas rappeler, ne passer ni dpi "
+        "ni force. Ne réécrit pas extracts/*.pdf.md. "
+        "Voisin : doc_describe_image sur le PNG."
     )
 )
 def doc_render_pages(
@@ -1091,12 +1102,12 @@ def doc_render_pages(
 # --------------------------------------------------------------------------- #
 @server.tool(
     description=(
-        "Describe a PNG, JPEG, WEBP or GIF already on disk. "
-        "file is a path (extracts/*.png or sources/images/*.png). "
-        "focus is optional: one short question, no digit, no comma, no example list. "
-        "The script rejects a list of part names or voltages. "
-        "Do not pass a chat summary. Do not call task agent vision. "
-        "Decrire une image deja enregistree. La question oriente le regard, elle ne liste pas le contenu."
+        "Décrit un PNG, JPEG, WEBP ou GIF déjà sur disque. "
+        "file est un chemin (extracts/*.png ou sources/images/*.png). "
+        "focus, optionnel : une question courte, sans chiffre, sans virgule, "
+        "sans liste d'exemples. Le script rejette une liste de noms de pièces "
+        "ou de tensions. Pas le résumé du chat. Pas task agent vision. "
+        "Voisin : doc_render_pages ou doc_stage_image si le fichier n'est pas encore là."
     )
 )
 def doc_describe_image(file: str, focus: str = "", case_dir: str = "") -> str:
@@ -1126,10 +1137,10 @@ def doc_describe_image(file: str, focus: str = "", case_dir: str = "") -> str:
 # --------------------------------------------------------------------------- #
 @server.tool(
     description=(
-        "Check a case folder for pollution: document parsers written locally, a "
-        "duplicated toolbox or virtualenv, untraceable extracts, misplaced files. "
-        "Numerical analysis scripts in analysis/ are legitimate. Run this before "
-        "closing a case. Verifier qu'aucun parser n'a ete ecrit dans l'affaire."
+        "Contrôle la pollution d'une affaire : parseur écrit sur place, toolbox "
+        "ou venv dupliqués, extraits sans trace, fichiers mal rangés. Les "
+        "scripts numériques dans analysis/ sont légitimes. À lancer avant de "
+        "clore. strict=true durcit le contrôle."
     )
 )
 def case_lint(case_dir: str = "", strict: bool = False) -> str:
@@ -1147,10 +1158,11 @@ def case_lint(case_dir: str = "", strict: bool = False) -> str:
 
 @server.tool(
     description=(
-        "Normalise a case folder: create sources/, sources/images/, extracts/, "
-        "output/, analysis/ and drop the AGENTS.md and NOTES.md context templates "
-        "and drop the AGENTS.md and NOTES.md context templates if missing. Run "
-        "once when opening a new case. Normaliser un nouveau dossier d'affaire."
+        "Normalise une affaire : crée sources/, sources/images/, extracts/, "
+        "output/, analysis/, et pose AGENTS.md et NOTES.md s'ils manquent. "
+        "Une fois, à l'ouverture. Ne déplace aucun fichier. "
+        "S'il nomme des fichiers à la racine : attendre le mot range, "
+        "pas doc_inventory. Sinon voisin : doc_inventory, pas doc_extract."
     )
 )
 def case_init(case_dir: str = "", case_name: str = "") -> str:
@@ -1187,14 +1199,6 @@ def case_init(case_dir: str = "", case_name: str = "") -> str:
         )
         created.append(destination)
 
-    image_ext = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
-    doc_ext = {".pdf", ".docx", ".xlsx", ".pptx", ".xls", ".doc"}
-    stray_docs = [
-        p.name for p in root.iterdir() if p.is_file() and p.suffix.lower() in doc_ext
-    ]
-    stray_images = [
-        p.name for p in root.iterdir() if p.is_file() and p.suffix.lower() in image_ext
-    ]
     lines = [f"Affaire '{name}' normalisee dans {root}."]
     if created:
         lines.append("Cree : " + ", ".join(created))
@@ -1202,23 +1206,9 @@ def case_init(case_dir: str = "", case_name: str = "") -> str:
         lines.append("Deja present : " + ", ".join(skipped))
     for problem in problems:
         lines.append("ATTENTION : " + problem)
-    if stray_docs or stray_images:
-        if stray_docs:
-            lines.append(
-                "A ranger dans sources/ : "
-                + ", ".join(stray_docs)
-                + " (je ne deplace rien sans ton accord)."
-            )
-        if stray_images:
-            lines.append(
-                "A ranger dans sources/images/ : "
-                + ", ".join(stray_images)
-                + " (je ne deplace rien sans ton accord)."
-            )
-        lines.append(
-            "Prochaine etape : attendre le feu vert pour deplacer, "
-            "puis doc_inventory. Ne pas inventorier une sources/ vide."
-        )
+    docs, images = stray_root_files(root)
+    if docs or images:
+        lines.extend(root_hold_lines(docs, images))
     else:
         lines.append("Prochaine etape : doc_inventory.")
     return "\n".join(lines)
@@ -1235,15 +1225,11 @@ WIKI_REMEDY = (
 
 @server.tool(
     description=(
-        "Search the company Confluence wiki (read-only, allowlisted spaces, "
-        "default ATHENA-XIFU). Returns a numbered list of hits WITHOUT body: "
-        "each title is a markdown link [title](url), plus date, author, "
-        "attachment names. Paste that list into the chat message before any "
-        "question-tool call: that widget shows plain text only, no clickable "
-        "URL. Default limit=8, max 25. If the user asks for more "
-        "results, raise limit (do not filter the list). NEVER summarize down "
-        "to 1-2 pages. NEVER call wiki_get until the user picks a page. "
-        "Not a datasheet. Recherche wiki CNES / Confluence / ATHENA-XIFU / X-IFU."
+        "Cherche le wiki Confluence, lecture seule, espaces allowlist, défaut "
+        "ATHENA-XIFU. Hits sans corps : titre en lien markdown, date, auteur, "
+        "noms de pièces jointes. Défaut limit=8, max 25. Plus de résultats : "
+        "relever limit, pas filtrer. Pas une datasheet. Pas de téléchargement "
+        "de PJ. Voisin : wiki_get seulement après qu'une page a été désignée."
     )
 )
 def wiki_search(query: str, space: str = "", limit: str = "8", case_dir: str = "") -> str:
@@ -1264,12 +1250,12 @@ def wiki_search(query: str, space: str = "", limit: str = "8", case_dir: str = "
 
 @server.tool(
     description=(
-        "Read one Confluence wiki page (truncated). Header has produced_by, "
-        "title, space, version, date, author, URL, attachment names. Body is "
-        "context, not a measurement. If extracts/wiki/_index.json already lists "
-        "this page_id, this tool returns that local path and does not call "
-        "Confluence: read the file, do not call wiki_get or wiki_stage again. "
-        "Lire une page wiki CNES par id ou URL. Pas de telechargement de PJ."
+        "Lit une page wiki Confluence, tronquée. En-tête : produced_by, titre, "
+        "espace, version, date, auteur, URL, pièces jointes. Le corps est du "
+        "contexte, pas une mesure. page_id numérique ou URL. Déjà listée dans "
+        "extracts/wiki/_index.json : la réponse donne le chemin local, sans "
+        "nouvel appel Confluence. Pas de téléchargement de PJ. "
+        "Voisin : wiki_stage seulement après un oui."
     )
 )
 def wiki_get(page_id: str, max_chars: str = "4000", case_dir: str = "") -> str:
@@ -1288,12 +1274,11 @@ def wiki_get(page_id: str, max_chars: str = "4000", case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Save a Confluence wiki page into extracts/wiki/<space>/ as dated "
-        "Markdown (layer: wiki). Journal: extracts/wiki/_index.json. Then cite "
-        "it as house memory, not as a datasheet, unless NOTES.md adopts it. "
-        "If the page is already in extracts/wiki/_index.json, the tool returns "
-        "that path and does not call Confluence. Read the file. Do not call again. "
-        "Ancrer une page wiki dans l'affaire. Lecture seule, pas d'ecriture wiki."
+        "Ancre une page Confluence dans extracts/wiki/<espace>/ en Markdown daté "
+        "(couche wiki). Journal : extracts/wiki/_index.json. Mémoire maison, "
+        "pas une datasheet, sauf adoption dans NOTES.md. Seulement après un "
+        "oui explicite. Déjà ancrée : la réponse donne le chemin, sans nouvel "
+        "appel. Pas d'écriture sur le wiki."
     )
 )
 def wiki_stage(page_id: str, case_dir: str = "") -> str:
@@ -1313,12 +1298,10 @@ def wiki_stage(page_id: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Remove one staged wiki page from the case. Deletes the Markdown under "
-        "extracts/wiki/ and its row in extracts/wiki/_index.json. Does not call "
-        "Confluence. Only after an explicit yes: retire, desancre, unstage, or "
-        "enleve-le de l'affaire. A change of subject is not a yes. Lists leftover "
-        "citations in NOTES.md, output/ and analysis/ and does not rewrite them. "
-        "Retirer une page wiki ancree. Pas d'ecriture sur le wiki."
+        "Retire une page wiki ancrée : le Markdown sous extracts/wiki/ et sa "
+        "ligne dans extracts/wiki/_index.json. N'appelle pas Confluence. "
+        "Seulement après un oui explicite (retire, désancre, unstage). "
+        "Un changement de sujet n'est pas un oui. Pas d'écriture sur le wiki."
     )
 )
 def wiki_unstage(page_id: str, case_dir: str = "") -> str:
@@ -1347,33 +1330,16 @@ MAIL_REMEDY = (
 
 @server.tool(
     description=(
-        "Search the local PST index (read-only, allowlisted files, no network). "
-        "Returns hits WITHOUT the full body: id, date, sender, subject, folder, "
-        "pst file name, attachment names, and a one-line excerpt. sender is a "
-        "case-insensitive substring of the name or address. after and before are "
-        "UTC instants, or YYYY-MM-DD civil days in Europe/Paris (start of that "
-        "local day). Default limit=8, max 25. Paste every hit into the chat with "
-        "one summary line each. The subject is a markdown link whose href is a "
-        "case-relative path extracts/mail/_preview/<id>.txt, with no scheme and "
-        "no drive letter. Keep that href. C:/, /C:/, file:///, vscode://, "
-        "outlook: and a bare code span do not open. The preview txt is not an "
-        "anchor and is not cited. Paste that list into the chat before any "
-        "question-tool call. "
-        "A designation such as mail de Pierre aujourd'hui "
-        "sur la carte EP: one hit then mail_get and ask before mail_stage; several "
-        "hits, wait, no mail_get yet; zero hits, say so and do not widen the query. "
-        "An open question does not get or stage before the user picks a message. "
-        "Stage only after an explicit yes. scope=recent (default) searches "
-        "Courrier-recent.pst, Archive of the current civil year, and Archive of "
-        "the previous year. A named year passes year=YYYY (current year also "
-        "includes Courrier-recent.pst). scope=all only when the user asks for "
-        "every archive. Do not widen scope, year, date, or sender on zero hits. "
-        "The reply names the files searched. A trailing INDEX PERIME notice "
-        "means Outlook likely touched the file: the hits from SQLite are still "
-        "included. Paste them, name the warning, give the index command, do not "
-        "run it. INDEX ABSENT means that file has no rows and was excluded. "
-        "A PST outside the scope is not a late file. "
-        "Recherche mail Outlook / PST."
+        "Cherche l'index PST local, lecture seule, sans réseau. Renvoie des hits "
+        "sans corps : id, date, expéditeur, sujet, dossier, pst, pièces jointes, "
+        "extrait d'une ligne. sender est une sous-chaîne du nom ou de l'adresse. "
+        "after et before : instant UTC, ou jour civil YYYY-MM-DD en Europe/Paris. "
+        "Défaut scope=recent, limit=8, max 25. Une année nommée passe par "
+        "year=YYYY. scope=all seulement si l'on demande toutes les archives. "
+        "Zéro hit : le dire, ne pas relancer plus large. Voisins : message "
+        "désigné → mail_get ; ancrage → mail_stage après un oui explicite. "
+        "Pas un parseur PST. Un chiffre de mail n'est pas une mesure. "
+        "La forme des liens d'aperçu est dans la réponse : la restituer telle quelle."
     )
 )
 def mail_search(
@@ -1407,9 +1373,9 @@ def mail_search(
 
 @server.tool(
     description=(
-        "Read one indexed mail (truncated). If extracts/mail/_index.json already "
-        "lists this id, the header says so: read that file. Does not write. "
-        "Not a measurement. Lire un mail indexe par id, sans le stager."
+        "Lit un mail indexé, tronqué, sans l'écrire. id rendu par mail_search. "
+        "Déjà listé dans extracts/mail/_index.json : l'en-tête le dit, lis ce "
+        "fichier. Pas une mesure."
     )
 )
 def mail_get(id: str, max_chars: str = "4000", case_dir: str = "") -> str:
@@ -1428,12 +1394,11 @@ def mail_get(id: str, max_chars: str = "4000", case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Save one indexed mail into extracts/mail/ as Markdown. layer is memoire "
-        "or piece (required). Journal: extracts/mail/_index.json. Cap 100 messages "
-        "per case. Already staged: returns the local path and does not reread the "
-        "PST. Only after the user agrees (ancre, stage, garde-le, or yes). Then one "
-        "line in NOTES.md (date, sender, subject, memoire or piece). "
-        "A mail number is not a measurement. Ancrer un mail dans l'affaire."
+        "Ancre un mail indexé dans extracts/mail/ en Markdown. layer obligatoire : "
+        "memoire ou piece. Journal extracts/mail/_index.json. Plafond 100 "
+        "messages. Seulement après un oui explicite (ancre, stage, garde-le). "
+        "Déjà ancré : la réponse donne le chemin, sans relire le PST. "
+        "Un chiffre de mail n'est pas une mesure."
     )
 )
 def mail_stage(id: str, layer: str, case_dir: str = "") -> str:
@@ -1455,14 +1420,12 @@ def mail_stage(id: str, layer: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Remove one staged mail from the case. Deletes the Markdown under "
-        "extracts/mail/, its row in extracts/mail/_index.json, any sources/ files "
-        "this message exported, and their extracts (md, meta, page PNG). Does not "
-        "open the PST. A source also linked from another staged mail is left, and "
-        "named. Excerpt images in sources/images/ whose parent is that file stay, "
-        "and are named. Only after an explicit yes: retire, desancre, unstage, or "
-        "enleve-le de l'affaire. Lists leftover citations in NOTES.md, output/ and "
-        "analysis/ and does not rewrite them. Retirer un mail ancre."
+        "Retire un mail ancré : le Markdown sous extracts/mail/, sa ligne de "
+        "journal, les pièces jointes que ce message a exportées et leurs extraits "
+        "(md, meta, PNG de pages). N'ouvre pas le PST. Un fichier aussi lié à un "
+        "autre mail ancré reste, et est nommé. Une image sources/images/ dont le "
+        "parent est ce fichier reste, et est nommée. Seulement après un oui "
+        "explicite (retire, désancre, unstage)."
     )
 )
 def mail_unstage(id: str, case_dir: str = "") -> str:
@@ -1482,10 +1445,10 @@ def mail_unstage(id: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Copy one attachment of an already staged mail into sources/ and link it "
-        "from the mail extract (fichier: sources/...). Refuses if the mail is not "
-        "staged. Does not parse the attachment: doc_extract afterwards if it is "
-        "evidence. Exporter une piece jointe de mail deja ancre."
+        "Copie une pièce jointe d'un mail déjà ancré vers sources/ et la relie "
+        "depuis l'extrait (fichier: sources/...). Refusé si le mail n'est pas "
+        "ancré. N'analyse pas la pièce : doc_extract ensuite si c'est une pièce "
+        "à lire. name = nom exact."
     )
 )
 def mail_export_attachment(id: str, name: str, case_dir: str = "") -> str:
@@ -1511,14 +1474,13 @@ CARTE_REMEDY = (
 
 @server.tool(
     description=(
-        "Search the project map above the open case. Hits have no body: role, "
-        "path, kind, and a description only after an extract exists. Reference "
-        "first. focus=sujet puts technical subjects next, focus=activite puts "
-        "dated campaigns next, focus=pilotage is contract only. Output and "
-        "NOTES of another case are labeled conclusion datee. Cap 8 per role. "
-        "Paste the list in chat. Do not call carte_get or carte_stage until "
-        "the user picks a path. No embeddings. Chercher dans la carte du projet, "
-        "sans corps, sans ancrer."
+        "Cherche dans la carte du projet au-dessus de l'affaire. Hits sans corps : "
+        "rôle, chemin, kind, description seulement si un extrait existe. La "
+        "référence d'abord. focus=sujet rapproche les sujets techniques, "
+        "focus=activite les campagnes datées, focus=pilotage le contrat seulement. "
+        "Sortie et NOTES d'une autre affaire : libellé conclusion datee. Plafond 8 par "
+        "rôle. Pas d'embeddings. Voisins : carte_get ou carte_stage seulement "
+        "après qu'un chemin a été choisi."
     )
 )
 def carte_search(query: str, focus: str = "", case_dir: str = "") -> str:
@@ -1538,9 +1500,9 @@ def carte_search(query: str, focus: str = "", case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Preview one path chosen from carte_search. Bounded text, page or sheet "
-        "count, no copy into the case. A directory lists names only. "
-        "Apercu borne d'un chemin deja choisi. Pas d'ancrage."
+        "Aperçu borné d'un chemin déjà choisi dans carte_search. Texte borné, "
+        "nombre de pages ou de feuilles, pas de copie dans l'affaire. "
+        "Un dossier ne liste que des noms."
     )
 )
 def carte_get(path: str, case_dir: str = "") -> str:
@@ -1560,18 +1522,14 @@ def carte_get(path: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Stage one chosen file into extracts/projet/ after an explicit yes. "
-        "Snapshots the text read today. Does not modify the canonical file. "
-        "Above 8 pages, sheets or slides, pages is required (1 or 3-5,8), "
-        "ceiling 8. pages=all only after an explicit yes to anchor the whole "
-        "document. A range like 1-87 is refused. A long or slow file is still "
-        "staged: the 180s cap is for a batch, not for this one chosen file. "
-        "pages=all waits for the whole document. A second call on the same "
-        "file replaces the snapshot, it does not append. Already staged with "
-        "the same sha and the same pages: returns the local path, no re-extract. "
-        "Ancrer un fichier choisi, y compris un PDF long. pages=all seulement "
-        "apres un oui ancre tout. Le plafond 180 s du lot ne s'applique pas. "
-        "Le canonique reste en lecture seule."
+        "Ancre un fichier déjà choisi dans extracts/projet/ après un oui explicite. "
+        "Instantané du texte lu. N'écrit pas le canonique. Au-delà de 8 pages, "
+        "feuilles ou diapositives, pages est obligatoire (1 ou 3-5,8), plafond 8. "
+        "pages=all seulement après un oui « ancre tout ». Une plage du type 1-87 "
+        "est refusée. Un fichier long ou lent s'ancre quand même : le plafond de "
+        "180 s vaut pour un lot, pas pour ce fichier. pages=all attend le document "
+        "entier. Un second appel sur le même fichier remplace l'instantané. "
+        "Déjà ancré, même sha et mêmes pages : la réponse donne le chemin."
     )
 )
 def carte_stage(path: str, pages: str = "", case_dir: str = "") -> str:
@@ -1600,11 +1558,9 @@ def carte_stage(path: str, pages: str = "", case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Remove one staged project snapshot from the case after an explicit yes "
-        "(retire, desancre, unstage, enleve-le de l'affaire). Deletes the "
-        "markdown and its journal row. Does not touch the canonical file. "
-        "Lists leftover citations and does not rewrite them. "
-        "Retirer un ancrage de la carte. Pas d'ecriture sur le canonique."
+        "Retire un instantané de la carte après un oui explicite (retire, "
+        "désancre, unstage). Efface le markdown et la ligne de journal. "
+        "Ne touche pas le fichier canonique."
     )
 )
 def carte_unstage(path: str, case_dir: str = "") -> str:
@@ -1624,12 +1580,10 @@ def carte_unstage(path: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Append one sentence the user already confirmed to NOTES.md of a "
-        "technical subject. Second yes, distinct from carte_stage. Target must "
-        "be that NOTES.md. Refuses reference, activities and pilotage. "
-        "Append only. The activity keeps the dated narrative; the subject "
-        "keeps the durable statement. Rapporter une phrase durable en bas "
-        "du NOTES.md d'un sujet."
+        "Ajoute une phrase déjà confirmée en bas du NOTES.md d'un sujet technique. "
+        "Second oui, distinct de carte_stage. target doit être ce NOTES.md. "
+        "Refuse la référence, les activités et le pilotage. Append seulement. "
+        "L'activité garde le récit daté, le sujet l'énoncé durable."
     )
 )
 def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
@@ -1649,13 +1603,11 @@ def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Full-text search in extracts/ already produced for this case. "
-        "No embeddings, no mail/wiki. Quote the query for an exact identifier "
-        "match first; otherwise BM25 rank. Each hit returns cite "
-        "[extracts/<file>.md#page:N] (brackets included), method, snippet. "
-        "method:vlm is marked "
-        "a confirmer. Restitute the full list in chat. "
-        "Recherche FTS5 par page d'ancre dans les extraits de l'affaire."
+        "Recherche plein texte dans extracts/ déjà produits pour cette affaire. "
+        "Pas d'embeddings, pas le mail ni le wiki. Guillemets autour de la "
+        "requête pour un identifiant exact d'abord, sinon rang BM25. Chaque hit "
+        "renvoie la citation [extracts/<fichier>.md#page:N], method et un extrait. "
+        "method:vlm est marqué à confirmer."
     )
 )
 def carte_fts(query: str, limit: str = "8", case_dir: str = "") -> str:
@@ -1675,13 +1627,12 @@ def carte_fts(query: str, limit: str = "8", case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Open the PDF behind a citation at the cited page. cite is "
-        "[extracts/….md#page:N], [../extracts/….md#page:N] or [sources/….pdf#page:N]. "
-        "Read-only: resolves meta source, mirror path, or canonical_path for "
-        "extracts/projet/. Launches SumatraPDF -reuse-instance -page=N when "
-        "installed, else Acrobat /n /A page=N, else the default viewer at page 1. "
-        "Deliverable PDF GoToR links are unchanged. Refuses paths outside the case "
-        "or project. Ouvrir le PDF source d'une citation a la bonne page."
+        "Ouvre le PDF derrière une citation, à la page citée. cite vaut "
+        "[extracts/….md#page:N], [../extracts/….md#page:N] ou "
+        "[sources/….pdf#page:N]. Lecture seule. SumatraPDF s'il est installé, "
+        "sinon Acrobat, sinon le lecteur par défaut à la page 1. Les liens "
+        "GoToR des PDF livrables ne changent pas. Refuse un chemin hors affaire "
+        "ou hors projet."
     )
 )
 def doc_open_source(cite: str, case_dir: str = "") -> str:
@@ -1701,20 +1652,20 @@ def doc_open_source(cite: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Read-only check of a draft against extracts/. file is output/<name>.md "
-        "or NOTES.md. Each number placed next to a citation extracts/<file>.md#page:N "
-        "(or ../extracts/… from output/, or sources/<file>#page:N) must occur on "
-        "that page. A mail cite extracts/mail/<file>.md#mail is a MAIL warning, "
-        "not a measurement. 612 where the page says 0,612 is ABSENT. A SI conversion "
-        "belongs after the citation and is not rechecked. A cite analysis/<script>.py#calcul "
-        "or ../analysis/<script>.py#calcul is a CALCUL warning: the script must exist, "
-        "the number is not read off a page. A cite extracts/<file>.annot.md "
-        "with no fragment is an ANNOT warning: the number glued on that line "
-        "is a review comment, not a measurement. A number on another line "
-        "stays SANS_CITATION. No #annot fragment. SANS_CITATION, FICHIER, "
-        "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr), "
-        "WIKI, MAIL, ANNOT, CALCUL and CONCLUSION stay warnings. Does not write. Controler les citations d'un "
-        "brouillon : le nombre imprime est-il sur la page citee ?"
+        "Contrôle en lecture seule un brouillon contre extracts/. file = "
+        "output/<nom>.md ou NOTES.md. Chaque nombre collé à une citation "
+        "extracts/<fichier>.md#page:N (ou ../extracts/… depuis output/, ou "
+        "sources/<fichier>#page:N) doit être sur cette page. 612 là où la page "
+        "dit 0,612 est ABSENT. Une conversion SI se place après la citation et "
+        "n'est pas revérifiée. extracts/mail/<fichier>.md#mail est un "
+        "avertissement MAIL, pas une mesure. analysis/<script>.py#calcul ou "
+        "../analysis/<script>.py#calcul est un avertissement CALCUL : le script "
+        "doit exister, le nombre n'est pas lu sur une page. "
+        "extracts/<fichier>.annot.md sans fragment est un avertissement ANNOT. "
+        "Pas de fragment #annot. Un nombre sur une autre ligne reste "
+        "SANS_CITATION. SANS_CITATION, FICHIER, PAGE et ABSENT : le brouillon "
+        "n'est pas prêt. A_CONFIRMER (vlm, ocr), WIKI, MAIL, ANNOT, CALCUL et "
+        "CONCLUSION restent des avertissements. N'écrit pas."
     )
 )
 def doc_check_citations(file: str, case_dir: str = "") -> str:

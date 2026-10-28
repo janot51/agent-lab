@@ -54,9 +54,8 @@ versionnée **adoptée par écrit dans NOTES.md**.
    Il n'appelle pas Confluence. Il liste les citations restantes dans
    `NOTES.md`, `output/` et `analysis/` sans les modifier : tu retires ces
    lignes.
-5. **Repli CLI**, uniquement si le MCP est hors service :
-   `python "$AGENT_LAB_HOME/scripts/wiki.py" search --query "..."`.
-   Jamais un client REST improvisé dans l'affaire.
+5. **MCP hors service** : `OUTIL MANQUANT: wiki — MCP lab hors service`.
+   Tu t'arrêtes. Jamais un client REST improvisé dans l'affaire.
 
 Les pièces jointes **ne sont pas téléchargées**. Tu listes les noms et tu
 donnes l'URL de la page : cherry-pick manuel. Si une PJ devient preuve, l'humain

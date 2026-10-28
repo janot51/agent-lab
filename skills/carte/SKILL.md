@@ -81,8 +81,8 @@ Pas de base vectorielle.
    confirmée. Append seulement, en bas du `NOTES.md` d'un sujet. Refus sur la
    référence, une activité ou le pilotage.
 
-6. **Repli CLI**, uniquement si le MCP est hors service :
-   `python "$AGENT_LAB_HOME/scripts/carte.py" search --query "..." --root .`
+6. **MCP hors service** : `OUTIL MANQUANT: carte — MCP lab hors service`.
+   Tu t'arrêtes. Tu ne lances pas de python.
 
 Sans `projet.json` au-dessus de l'affaire : tu le dis, tu restes dans
 l'affaire. Tu n'inventes pas un marqueur.

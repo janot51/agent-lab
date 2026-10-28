@@ -21,8 +21,12 @@ Contraintes :
   Une valeur absente s'écrit « à confirmer », jamais une estimation.
 
 Séquence, avec arrêts :
-1. case_init puis doc_inventory. Tableau type / nombre / pages /
-   fichiers NEEDS_OCR. Tu t'arrêtes et tu attends mon feu vert.
+1. case_init. S'il nomme des fichiers à la racine, nomme-les et attends
+   le mot « rangé ». Tu ne copies pas le fichier, tu ne le déplaces pas.
+   Tu n'appelles pas doc_inventory dans ce tour. Après « rangé », ou si
+   la racine est nette : doc_inventory.
+   Tableau type / nombre / pages / fichiers NEEDS_OCR. Ce qui reste à la
+   racine est nommé, hors inventaire. Tu t'arrêtes et tu attends mon feu vert.
 2. Sur feu vert : doc_extract sur sources/, 3 à 8 lignes par document.
    Tu ne conclus pas encore.
 3. Tu réponds à la question, avec ancres et une section Limites.

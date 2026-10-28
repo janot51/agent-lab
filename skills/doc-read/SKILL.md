@@ -8,10 +8,10 @@ description: >-
   documents", "cherche dans ces fichiers", "commentaires du PDF",
   "annotations", "notes Acrobat", ou désigne un fichier .pdf .docx .xlsx
   .xls .pptx .csv. Aussi si read_file a renvoyé du bruit binaire ou a été
-  refusé. Aussi "rends la page 4", "schéma page 12", "vision sur cette page",
-  "convertis les pages 3 et 4", "analyse la figure 2", ou une page PDF entière
-  en PNG parce que l'extrait Markdown ne montre pas une figure. Un numéro de
-  figure n'est PAS un numéro de page PDF. Jamais de parseur maison : pymupdf,
+  refusé. Aussi "rends la page 4", "schéma page 12", "convertis les pages
+  3 et 4" : page ou figure encore dans un PDF, à rasteriser. Pas pour
+  décrire un PNG déjà là : skill vision. Un numéro de figure n'est PAS un
+  numéro de page PDF. Jamais de parseur maison : pymupdf,
   fitz, pdfplumber, python-docx, openpyxl, python-pptx, markitdown,
   pandas.read_excel.
 ---
@@ -45,12 +45,9 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
    annotation se cite `[extracts/….annot.md]`, depuis `output/`
    `[../extracts/….annot.md]`. Sans `#page:`, sans `#annot:`. C'est une
    revue : rien n'est tranché. Jamais une mesure.
-   Repli CLI :
-   `python "$AGENT_LAB_HOME/scripts/extract.py" --annots --file sources/nom.pdf --in sources --out extracts --root .`
-3. **Repli CLI, uniquement si le serveur MCP est hors service** :
-   `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
-   `$AGENT_LAB_HOME` est une variable d'environnement. Ne code jamais un chemin en dur.
-4. **Page entière pour vision** — seulement si le Markdown d'extrait ne suffit
+3. **MCP hors service** : `OUTIL MANQUANT: <format> — MCP lab hors service`.
+   Tu t'arrêtes. Tu ne lances pas de python.
+4. **Page ou figure encore dans le PDF** — seulement si le Markdown d'extrait ne suffit
    pas (schéma, figure). Deux arguments, à ne pas confondre :
    - **page PDF** citée (« page 4 », « p.12 ») →
      `doc_render_pages(file="sources/nom.pdf", pages="4")`. `pages` est un
@@ -67,8 +64,8 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
    ni `dpi` ni `force`. `force=true` seulement si l'utilisateur demande de
    remplacer le fichier. `chef` insère `extracts/…` dans `NOTES.md`
    et `../extracts/…` dans `output/*.md` / `analysis/*.md`.
-   Tu ne réécris **pas** `extracts/*.pdf.md`. Repli CLI :
-   `python "$AGENT_LAB_HOME/scripts/render_pages.py" --file sources/nom.pdf --figure 2 --root .`
+   Tu ne réécris **pas** `extracts/*.pdf.md`. MCP hors service : même
+   `OUTIL MANQUANT`, puis stop.
 5. Il n'y a pas d'étape 5. Applique le contrat d'échec.
 
 ## Lire le résultat, pas le binaire
@@ -128,6 +125,6 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
 
 `doc_extract` indisponible et repli CLI en échec → tu t'arrêtes et tu réponds :
 
-`OUTIL MANQUANT: <format> — <message d'erreur> — correctif: <commande exacte>`
+`OUTIL MANQUANT: <format> — <message d'erreur> — MCP lab hors service`
 
 Puis tu attends. Tu ne contournes pas.

@@ -1,29 +1,36 @@
 ---
 name: case-intake
 description: >-
-  Normaliser un nouveau dossier d'affaire et inventorier ses documents avant
-  toute analyse. À utiliser quand l'utilisateur ouvre un dossier de documents
-  mélangés, dit "nouvelle affaire", "prépare ce dossier", "range ce
+  Normaliser un dossier d'affaire et l'inventorier, seulement sur demande
+  explicite : "nouvelle affaire", "prépare ce dossier", "range ce
   répertoire", "qu'est-ce qu'il y a dans ce dossier", "fais l'inventaire",
-  "on démarre une nouvelle étude", ou quand le workspace contient des PDF,
-  DOCX, XLSX, XLS, PPTX ou CSV sans layout sources/ extracts/ output/. Aussi
-  s'il colle une image et dit "sauvegarde cette image", "enregistre la
-  capture", "mets l'image du chat dans sources", "save this screenshot to
-  sources", ou veut cette image citée depuis NOTES.md. Pose la convention de
+  "on démarre une nouvelle étude", ou /intake. Une salutation ne déclenche
+  pas ce skill, même si un PDF est à la racine. Aussi s'il colle une image
+  et dit "sauvegarde cette image", "enregistre la capture", "mets l'image
+  du chat dans sources", "save this screenshot to sources", ou veut cette
+  image citée depuis NOTES.md. Poser l'image dans sources/images/, pas la
+  décrire : la description est la skill vision. Pose la convention de
   dossiers, dépose AGENTS.md et NOTES.md, rapporte les vrais comptages de
-  pages, feuilles et diapos. N'extrait pas le contenu.
+  pages, feuilles et diapos. N'extrait pas le contenu. Ne copie aucun fichier.
 ---
 
 # case-intake
 
-Premier contact avec une affaire. Ton travail est de rendre le dossier
-exploitable et de dire ce qu'il contient, sans rien interpréter.
+Ce skill ne démarre que sur une demande explicite. Une salutation ne lance
+aucun outil : tu salues, et s'il n'y a pas encore `sources/`, tu demandes
+si Vivian veut normaliser. Tu attends.
+
+Premier contact demandé. Ton travail est de rendre le dossier exploitable
+et de dire ce qu'il contient, sans rien interpréter. Tu ne copies aucun
+fichier dans `sources/`, et tu ne dis jamais que tu le recopies.
 
 ## Règles dures
 
 1. L'outillage est global. Tu ne crées ni script, ni `.venv`, ni
    `requirements.txt` dans l'affaire. Jamais, sous aucun prétexte.
-2. Tu ne déplaces aucun fichier de l'utilisateur sans son accord explicite.
+2. Tu ne déplaces aucun fichier. Ni bash, ni `Copy-Item`, ni un tool.
+   Le rangement est le geste de l'utilisateur. « oui », « ok » et
+   « déplace » ne sont pas un signal.
 3. Tu n'extrais rien à cette étape. L'extraction est une décision de
    l'utilisateur, prise après l'inventaire.
 4. Les comptages que tu annonces viennent du tool, pas de ton estimation.
@@ -32,10 +39,19 @@ exploitable et de dire ce qu'il contient, sans rien interpréter.
 
 1. Appelle `case_init`. Il crée `sources/`, `sources/images/`, `extracts/`,
    `output/`, `analysis/` et pose `AGENTS.md` et `NOTES.md` s'ils manquent.
-2. Si `case_init` signale des documents à la racine, propose de les déplacer
-   dans `sources/` et **arrête-toi**. N'appelle pas `doc_inventory` tant que
-   `sources/` est vide : un inventaire vide n'est pas une erreur d'encodage.
-3. Après le rangement, appelle `doc_inventory`.
+2. S'il nomme des fichiers à la racine, nomme-les. Tu ne les copies pas.
+   Dis seulement : « Range dans `sources/` ce que tu veux inventorier.
+   Les images vont dans `sources/images/`. Laisse à la racine ce que tu
+   ne prends pas. Puis écris : rangé. »
+   Arrête-toi. Pas de `doc_inventory` dans ce tour.
+3. Le mot entier « rangé » ou « range » est le seul signal, seul ou dans
+   la phrase, majuscules ignorées. « ranger », « oui », « déplace » ne
+   comptent pas. Appelle alors `doc_inventory`.
+   - `sources/` vide : nomme la liste du tool, redis la phrase de
+     l'étape 2, arrête-toi. N'écris pas la section Inventaire.
+   - Inventaire reçu : rapporte-le. La ligne « Encore a la racine » se
+     nomme en une ligne et ne bloque pas. Tu n'en redemandes pas le
+     rangement. Ces fichiers restent hors inventaire.
 4. Rapporte en français, de façon dense :
    - nombre de fichiers par type et volume total (pages, feuilles, diapos),
    - fichiers marqués `NEEDS_OCR`, nommés un par un,
@@ -43,7 +59,8 @@ exploitable et de dire ce qu'il contient, sans rien interpréter.
      l'extraction. `allow_heavy=true` seulement après un oui, sur ce fichier,
    - fichiers non pris en charge, avec ce qu'il faudrait en faire,
    - et rien d'autre. Pas de résumé de contenu : tu ne l'as pas lu.
-5. Écris la section « Inventaire » de `NOTES.md` avec ces chiffres.
+5. Seulement si l'étape 3 a reçu un inventaire : écris la section
+   « Inventaire » de `NOTES.md` avec ces chiffres.
 6. Demande à l'utilisateur la question technique à laquelle l'affaire doit
    répondre, et inscris-la dans la section « Question » de `NOTES.md`.
 7. Termine en proposant l'extraction : « J'extrais tout, ou seulement une
