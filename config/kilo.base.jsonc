@@ -72,6 +72,12 @@
   // LAB_MODEL_CONTEXT dans .env. Autres reglages : defauts Kilo (docs/install.md).
   "compaction": { "auto": true },
 
+  // Browser Automation n'est PAS une cle de ce fichier. C'est le reglage VS Code
+  // kilo-code.new.browserAutomation.enabled (Web Tools). Il DOIT rester false.
+  // Sinon Kilo enregistre le MCP `npx @playwright/mcp@latest` avant chaque
+  // prompt et refuse d'envoyer le message si Playwright timeout (60 s).
+  // web_search et webfetch n'en dependent pas. Ne pas reactiver.
+
   // --- Skills globales : la toolbox reste dans son depot -----------------
   "skills": {
     "paths": ["{{AGENT_LAB_HOME}}/skills"]

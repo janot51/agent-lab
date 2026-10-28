@@ -212,6 +212,21 @@ def read_jsonc(path: Path) -> dict[str, Any] | None:
         return None
 
 
+# En-tete du kilo.jsonc genere. json.dumps ne conserve pas les commentaires de
+# kilo.base.jsonc : sans ceci, l'avertissement Browser Automation disparait.
+KILO_JSONC_HEADER = (
+    "// Genere par detect_kilo.py --apply. Ne pas editer a la main.\n"
+    "// VS Code Web Tools > Browser Automation "
+    "(kilo-code.new.browserAutomation.enabled) :\n"
+    "// FALSE obligatoire. Playwright MCP timeout 60 s bloque chaque prompt.\n"
+    "// web_search / webfetch independants. Ne pas reactiver.\n"
+)
+
+
+def dump_kilo_jsonc(data: dict[str, Any]) -> str:
+    return KILO_JSONC_HEADER + json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
 def inspect() -> dict[str, Any]:
     found: list[dict[str, Any]] = []
     for label, root in candidate_roots():
@@ -1018,9 +1033,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     saved = backup(target)
     if saved:
         print(f"sauvegarde : {saved}")
-    target.write_text(
-        json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    target.write_text(dump_kilo_jsonc(merged), encoding="utf-8")
     print(f"ecrit : {target}")
     report_lines = limit_notes + compaction_notes + context_report(merged)
     if report_lines:
@@ -1308,9 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(args.out) if args.out else HOME / "config" / "build"
         out.mkdir(parents=True, exist_ok=True)
         target = out / "kilo.jsonc"
-        target.write_text(
-            json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        target.write_text(dump_kilo_jsonc(config), encoding="utf-8")
         print(f"\necrit (bac a sable, rien d'installe) : {target}")
         return 0
 

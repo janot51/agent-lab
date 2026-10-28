@@ -17,6 +17,10 @@ sys.path.insert(0, str(HOME / "config"))
 
 import detect_kilo  # noqa: E402
 
+
+def _load_jsonc(path: Path) -> dict:
+    return json.loads(detect_kilo.strip_jsonc(path.read_text(encoding="utf-8")))
+
 _AGENT_FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
 
 
@@ -811,6 +815,17 @@ def test_merge_moves_the_seat_off_code_and_reserved_plan(built: dict):
     assert from_chef["default_agent"] == "eliza"
 
 
+def test_apply_writes_browser_automation_warning(tmp_path, built):
+    """L'avertissement Web Tools survit a json.dumps : ce n'est pas une cle."""
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    text = (tmp_path / "kilo.jsonc").read_text(encoding="utf-8")
+    assert "kilo-code.new.browserAutomation.enabled" in text
+    assert "FALSE obligatoire" in text
+    assert "Ne pas reactiver" in text
+    parsed = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert parsed["default_agent"] == "eliza"
+
+
 def test_apply_replaces_stale_plan_agent(tmp_path, built):
     """L'ancien agent plan deja ecrit dans kilo.jsonc doit devenir le stub."""
     existing = {
@@ -821,7 +836,7 @@ def test_apply_replaces_stale_plan_agent(tmp_path, built):
         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
-    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
     assert written["default_agent"] == "eliza"
     assert written["agent"]["plan"] == {"disable": True}
     assert written["agent"]["eliza"]["options"]["displayName"] == "Eliza"
@@ -875,7 +890,7 @@ def _c0_apply(tmp_path, existing):
     )
     config, _ = detect_kilo.build_config()
     code = detect_kilo.apply_v7(config, tmp_path, force=False)
-    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
     return code, written
 
 
@@ -1123,7 +1138,7 @@ def test_newer_kilo_keys_do_not_block_apply(tmp_path, built):
     )
     assert blocking_if_strict, "le schema fige doit encore rejeter ces cles a --build"
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
-    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
     assert written["indexing"] == existing["indexing"]
     assert written["subagent_model"] == existing["subagent_model"]
     assert written["subagent_variant"] == existing["subagent_variant"]
@@ -1150,7 +1165,7 @@ def test_apply_retires_legacy_mcp_server(tmp_path, built):
         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
-    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
     assert detect_kilo.MCP_SERVER in written["mcp"]
     assert detect_kilo.MCP_SERVER_LEGACY not in written["mcp"]
     assert "autre-serveur" in written["mcp"]
@@ -1170,7 +1185,7 @@ def test_apply_repairs_user_command_missing_template(tmp_path, built):
     blocking_before, _ = detect_kilo.validate(merged_raw, unknown="tolerate")
     assert any("command/raccourci" in item and "template" in item for item in blocking_before)
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
-    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
     shortcut = written["command"]["raccourci"]
     assert shortcut["model"] == "sidonie/autre-modele"
     assert shortcut["template"] == "$ARGUMENTS"
@@ -1201,7 +1216,7 @@ def test_apply_overwrites_orphan_vision_command(tmp_path, monkeypatch):
         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
-    written = json.loads((tmp_path / "kilo.jsonc").read_text(encoding="utf-8"))
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
     vision = written["command"]["vision"]
     assert vision["agent"] == "vision"
     assert vision["template"].strip()
