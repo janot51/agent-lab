@@ -9,3 +9,4 @@ config/build/
 *.log
 films/
 /demandes/
+.cursor/hooks/demandes-annonces.json

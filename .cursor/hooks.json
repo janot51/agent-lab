@@ -5,6 +5,11 @@
       {
         "command": ".venv/Scripts/python.exe .cursor/hooks/demandes.py"
       }
+    ],
+    "stop": [
+      {
+        "command": ".venv/Scripts/python.exe .cursor/hooks/demandes.py"
+      }
     ]
   }
 }
