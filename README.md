@@ -32,7 +32,7 @@ Dépôt privé : [https://github.com/janot51/agent-lab](https://github.com/janot
 git clone https://github.com/janot51/agent-lab.git
 cd agent-lab
 .\install.ps1 -SelfTest
-copy .env.example .env   # puis renseigner le gateway et les trois Model IDs
+copy .env.example .env   # puis renseigner LAB_ALBERT_URL, le gateway Sidonie et MODEL_VISION
 .\install.ps1 -ApplyConfig
 ```
 

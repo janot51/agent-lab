@@ -18,7 +18,8 @@ Dès que le tour modifie une surface figée dans la config :
 - `config/kilo.base.jsonc` (commandes, permissions, MCP)
 - `config/detect_kilo.py` quand la fusion ou les substitutions changent le fichier écrit
 - `config/kilo-plugin/*.ts` (copiés dans `~/.config/kilo/plugin/`)
-- `.env` : `MODEL_FLASH`, `MODEL_QWEN`, `MODEL_QWEN_THINK`, `MODEL_VISION`, chemins substitués
+- `.env` : `LAB_ALBERT_URL`, gateway et clé Sidonie, catalogue Sidonie (`MODEL_*`)
+  et `MODEL_VISION` pour `doc_describe_image`
 
 Pas d'`--apply` pour un skill (`skills/**/SKILL.md`), une doc, un test ou un script
 qui ne change pas le fichier généré.
@@ -45,5 +46,6 @@ Depuis la racine du dépôt, une fois l'édition terminée (pas à chaque frappe
 - Ne pas éditer `kilo.jsonc` à la main.
 - Si le rapport liste un Model ID `A-RENSEIGNER`, renseigner `.env` d'abord, puis relancer. `MODEL_VISION=albert/gemma-4-31b-it` est l'ID Albert déjà qualifié : pas de second préfixe `sidonie/`.
 - `LAB_LLM_API_KEY` vide dans le patch n'empêche pas l'écriture : le merge garde le provider déjà présent. Ne pas afficher de secret.
+- La clé Albert est `{env:ALBERT_API_KEY}` : ne jamais l'afficher ni l'écrire dans le dépôt.
 - Le merge garde `model`, `default_agent`, `subagent_model` et le catalogue `albert`.
 - Dire le chemin du `.bak-*` et demander de fermer puis rouvrir Kilo.
