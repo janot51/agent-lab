@@ -915,16 +915,26 @@ def test_out_rel_extracts_outside_sources_without_copying(tmp_path: Path):
     case = tmp_path / "affaire"
     (case / "sources").mkdir(parents=True)
     (case / "extracts").mkdir()
-    canonical = tmp_path / "canon" / "note.txt"
-    canonical.parent.mkdir()
     payload = "Bus I2C\nAdresse 0x42.\n"
-    canonical.write_text(payload, encoding="utf-8")
-    before = canonical.read_bytes()
+    (case / "sources" / "note.txt").write_text(payload, encoding="utf-8")
+    outside = tmp_path / "canon" / "secret.txt"
+    outside.parent.mkdir()
+    outside.write_text("confidentiel\n", encoding="utf-8")
+    before = outside.read_bytes()
+    refused_abs = run_script(
+        "extract.py",
+        ["--file", str(outside), "--root", ".", "--in", "sources", "--out", "extracts"],
+        case,
+    )
+    assert refused_abs.returncode == 2
+    assert "hors affaire" in refused_abs.stderr
+    assert outside.read_bytes() == before
+    assert not list((case / "extracts").glob("*.md"))
     result = run_script(
         "extract.py",
         [
             "--file",
-            str(canonical),
+            "sources/note.txt",
             "--root",
             ".",
             "--in",
@@ -937,20 +947,18 @@ def test_out_rel_extracts_outside_sources_without_copying(tmp_path: Path):
         case,
     )
     assert result.returncode == 0, result.stderr
-    assert canonical.read_bytes() == before
-    assert not (case / "sources" / "note.txt").exists()
     mirrored = case / "extracts" / "projet" / "reference" / "note.txt.md"
     assert mirrored.is_file()
     assert "Adresse 0x42" in mirrored.read_text(encoding="utf-8")
     meta = json.loads(
         mirrored.with_name("note.txt.meta.json").read_text(encoding="utf-8")
     )
-    assert meta["canonical_path"] == canonical.resolve().as_posix()
+    assert meta["canonical_path"] == (case / "sources" / "note.txt").resolve().as_posix()
     refused = run_script(
         "extract.py",
         [
             "--file",
-            str(canonical),
+            "sources/note.txt",
             "--root",
             ".",
             "--out-rel",
@@ -959,3 +967,10 @@ def test_out_rel_extracts_outside_sources_without_copying(tmp_path: Path):
         case,
     )
     assert refused.returncode == 2
+    escaped = run_script(
+        "extract.py",
+        ["--in", str(outside.parent), "--out", "extracts", "--root", "."],
+        case,
+    )
+    assert escaped.returncode == 2
+    assert "hors affaire" in escaped.stderr

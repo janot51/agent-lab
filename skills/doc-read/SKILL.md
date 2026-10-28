@@ -5,7 +5,8 @@ description: >-
   XLSB, XLS, ODS, PPTX, CSV, TSV. Use whenever the user says "lis ce PDF",
   "extrais le tableau page 12", "que dit cette datasheet", "ouvre ce Word",
   "récupère les valeurs de ce classeur", "dépouille ces documents", "cherche
-  dans ces fichiers", or refers to any .pdf .docx .xlsx .xls .pptx .csv file.
+  dans ces fichiers", "commentaires du PDF", "annotations", "notes Acrobat",
+  or refers to any .pdf .docx .xlsx .xls .pptx .csv file.
   Also use when a read_file call on a document returned binary noise or was
   denied. Also use when the user says "rends la page 4", "schéma page 12",
   "vision sur cette page", "convertis les pages 3 et 4", "analyse la figure 2",
@@ -36,6 +37,16 @@ Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
    pour « être complet ». Un fichier `LOURD` ne part pas dans le lot.
    `allow_heavy=true` seulement après un oui de l'utilisateur, sur ce seul
    fichier. Pas de second essai automatique.
+2bis. **Annotations de PDF** — seulement si l'utilisateur demande les
+   commentaires, les notes, les surlignages ou la revue. Pas pour lire le
+   rapport. `doc_extract_annot(file="sources/nom.pdf")`. Écrit
+   `extracts/<même chemin>.annot.md`. Tu lis ce sidecar. Tu ne le mélanges
+   pas à l'extrait des pages, et tu ne réécris pas cet extrait. Une
+   annotation se cite `[extracts/….annot.md]`, depuis `output/`
+   `[../extracts/….annot.md]`. Sans `#page:`, sans `#annot:`. C'est une
+   revue : rien n'est tranché. Jamais une mesure.
+   Repli CLI :
+   `python "$AGENT_LAB_HOME/scripts/extract.py" --annots --file sources/nom.pdf --in sources --out extracts --root .`
 3. **Repli CLI, uniquement si le serveur MCP est hors service** :
    `python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
    `$AGENT_LAB_HOME` est une variable d'environnement. Ne code jamais un chemin en dur.
@@ -87,6 +98,9 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
   rendus. Ces valeurs sont **non fiables** : cite-les « à confirmer », jamais
   comme mesurées.
 - `none` : la page n'a pas été transcrite. Dis-le. Ne devine pas.
+- Un sidecar `….annot.md` est une revue. L'en-tête dit que rien n'est
+  tranché. Tu cites le fichier, avec l'auteur et la date de la ligne, jamais
+  comme une valeur du rapport.
 
 ## Escalade quand la qualité ne suffit pas
 

@@ -15,7 +15,8 @@ Conventions
   modeles open-weight se trompent une fois sur trois sur un argument structure.
 - `case_dir` est OPTIONNEL : par defaut, le repertoire de travail du serveur,
   que le client MCP positionne sur la racine du workspace. Le modele n'a donc
-  rien a savoir des chemins absolus.
+  rien a savoir des chemins absolus. Un chemin qui sort de ce repertoire est
+  refuse : le message revient au modele, le processus reste.
 - Toute sortie est un texte court et dense, pas un dump : c'est du contexte.
 
 Lancement
@@ -25,6 +26,7 @@ Lancement
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -70,9 +72,105 @@ server = MCPServer(
 # --------------------------------------------------------------------------- #
 # Plomberie
 # --------------------------------------------------------------------------- #
+class CaseDirRefused(Exception):
+    """case_dir resolu hors du dossier ouvert au demarrage du serveur."""
+
+
+# Racine figee au lancement. L'import (les tests) laisse le controle eteint :
+# un dossier temporaire hors du depot resterait sinon refuse. Kilo lance ce
+# fichier comme programme, et le bloc __main__ allume le controle.
+CASE_ROOT = Path.cwd().resolve()
+ENFORCE_CASE_ROOT = False
+
+
+def _under(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        if os.name != "nt":
+            return False
+    folded = [part.casefold() for part in path.parts]
+    root_folded = [part.casefold() for part in root.parts]
+    return folded[: len(root_folded)] == root_folded
+
+
+def _under_case_root(path: Path) -> bool:
+    return _under(path, CASE_ROOT)
+
+
+def _case_rel(root: Path, raw: str, *, prefix: str = "") -> tuple[str, str]:
+    """Chemin relatif a l'affaire. Erreur vide = accepte.
+
+    `prefix` exige un fichier sous ce dossier (`output` pour un livrable).
+    Un absolu, un lecteur ou un `..` est refuse avant toute lecture.
+    """
+    text = (raw or "").strip()
+    posix = text.replace("\\", "/")
+    if not posix or posix.startswith("/") or Path(text).is_absolute():
+        return "", f"chemin hors affaire : {raw}"
+    if os.name == "nt" and len(posix) >= 2 and posix[0].isalpha() and posix[1] == ":":
+        return "", f"chemin hors affaire : {raw}"
+    if ".." in Path(posix).parts:
+        return "", f"chemin hors affaire : {raw}"
+    base = root.resolve()
+    resolved = (base / posix).resolve()
+    if not _under(resolved, base):
+        return "", f"chemin hors affaire : {raw}"
+    try:
+        rel = resolved.relative_to(base)
+    except ValueError:
+        rel = Path(*resolved.parts[len(base.parts) :])
+    rel_txt = rel.as_posix()
+    folder = prefix.strip("/")
+    if folder and not rel_txt.startswith(folder + "/"):
+        return "", f"chemin hors {folder}/ : {raw}"
+    return rel_txt, ""
+
+
 def resolve_case(case_dir: str) -> Path:
-    path = Path(case_dir).expanduser() if case_dir else Path.cwd()
-    return path.resolve()
+    """Dossier d'affaire. Vide = repertoire courant, ou CASE_ROOT si le controle est actif.
+
+    Un chemin qui ne resout pas sous CASE_ROOT leve CaseDirRefused. Le garde
+    des tools renvoie ce texte au modele. Le processus MCP reste lance.
+    """
+    if case_dir:
+        path = Path(case_dir).expanduser().resolve()
+    elif ENFORCE_CASE_ROOT:
+        path = CASE_ROOT
+    else:
+        path = Path.cwd().resolve()
+    if ENFORCE_CASE_ROOT and not _under_case_root(path):
+        raise CaseDirRefused(
+            "case_dir hors du dossier ouvert : "
+            f"{path}. Laisse case_dir vide."
+        )
+    return path
+
+
+def _install_case_guard() -> None:
+    """Intercepte CaseDirRefused sur chaque tool, sans changer son schema."""
+    register = server.tool
+
+    def tool(*args, **kwargs):
+        decorate = register(*args, **kwargs)
+
+        def wrap(fn):
+            @functools.wraps(fn)
+            def guarded(*a, **kw):
+                try:
+                    return fn(*a, **kw)
+                except CaseDirRefused as exc:
+                    return str(exc)
+
+            return decorate(guarded)
+
+        return wrap
+
+    server.tool = tool
+
+
+_install_case_guard()
 
 
 def _trace_enabled() -> bool:
@@ -470,6 +568,84 @@ def doc_extract(
     return "\n".join(lines)
 
 
+@server.tool(
+    description=(
+        "Extract PDF annotations (sticky notes, highlights, FreeText) into "
+        "extracts/<same path>.annot.md. Does not rewrite the page extract "
+        "extracts/<same path>.md. Call only when the user asks for comments "
+        "or review annotations. file is required: sources/foo.pdf or a bare "
+        "name in subdir. Idempotent on the source sha256; force=true rewrites "
+        "that one file. The sidecar is a review, nothing is decided. Cite it "
+        "as [extracts/<file>.annot.md] with no #page and no #annot. "
+        "Annotations Acrobat vers un fichier a part. Pas une mesure."
+    )
+)
+def doc_extract_annot(
+    case_dir: str = "",
+    subdir: str = "sources",
+    file: str = "",
+    force: bool = False,
+) -> str:
+    """Sidecar des annotations. Ne réécrit pas l'extrait des pages."""
+    root = resolve_case(case_dir)
+    if not (file or "").strip():
+        return (
+            "file est obligatoire : sources/nom.pdf. "
+            "N'appelle pas cet outil pour lire le rapport."
+        )
+    args = [
+        "--annots",
+        "--in",
+        subdir,
+        "--out",
+        "extracts",
+        "--root",
+        ".",
+        "--file",
+        file.strip(),
+        "--json-report",
+        "-",
+    ]
+    if force:
+        args.append("--force")
+    code, stdout, stderr = run_script("extract.py", args, root)
+    if code == 4:
+        return fail(
+            code, stderr, "installer la toolbox : pip install -r requirements.txt"
+        )
+    if code == 2:
+        return fail(
+            code,
+            stderr,
+            "file='sources/<nom>.pdf' (relatif a la racine). "
+            "Ne pas relancer avec force=true.",
+        )
+    if not stdout.strip():
+        return fail(code, stderr, "remonter l'erreur. Ne pas relancer avec force=true.")
+    report = json.loads(stdout)
+    counts = report.get("counts", {})
+    labels = {
+        "ok": "extrait(s)",
+        "skipped": "inchange(s)",
+        "unsupported": "non pris en charge",
+        "failed": "echec(s)",
+    }
+    lines = [
+        f"Annotations de {root.name} : "
+        + ", ".join(f"{v} {labels.get(k, k)}" for k, v in counts.items() if v),
+        "",
+        "Revue, rien n'est tranche. Ce fichier n'est pas le rapport. "
+        "Cite [extracts/<meme chemin>.annot.md] sans #page et sans #annot.",
+    ]
+    for item in report.get("files", []):
+        methods = " ".join(f"{k}={v}" for k, v in sorted(item.get("methods", {}).items()))
+        lines.append(f"- {item.get('source')} -> {item.get('extract')}  {methods}  {item.get('status')}")
+        if item.get("error"):
+            lines.append(f"    ECHEC : {item['error']}")
+    lines.append("Lis le sidecar par tranches. Ne le melange pas a l'extrait des pages.")
+    return "\n".join(lines)
+
+
 def quality_summary(root: Path) -> str:
     """Au plus 20 lignes lues de extracts/_quality.json. Pas un second tool."""
     path = root / "extracts" / "_quality.json"
@@ -661,12 +837,28 @@ def doc_write_docx(
 def doc_write_xlsx(
     data_path: str, out_path: str, sheet: str = "", case_dir: str = ""
 ) -> str:
-    """JSON ou CSV -> XLSX dans output/."""
+    """JSON ou CSV -> XLSX dans output/. Les deux chemins restent dans l'affaire."""
     root = resolve_case(case_dir)
-    args = ["--in", data_path, "--out", out_path]
+    source, error = _case_rel(root, data_path)
+    if error:
+        return fail(
+            2,
+            error,
+            "data_path relatif a l'affaire, par exemple output/mesures.csv",
+        )
+    target, error = _case_rel(root, out_path, prefix="output")
+    if error:
+        return fail(2, error, "out_path sous output/, par exemple output/mesures.xlsx")
+    if not (root / source).is_file():
+        return fail(
+            5,
+            f"entree introuvable : {source}",
+            "passer un CSV ou un JSON deja present dans l'affaire",
+        )
+    args = ["--in", source, "--out", target]
     if sheet:
         args += ["--sheet", sheet]
-    return _write("xlsx", args, root, out_path)
+    return _write("xlsx", args, root, target)
 
 
 @server.tool(
@@ -1516,9 +1708,12 @@ def doc_open_source(cite: str, case_dir: str = "") -> str:
         "not a measurement. 612 where the page says 0,612 is ABSENT. A SI conversion "
         "belongs after the citation and is not rechecked. A cite analysis/<script>.py#calcul "
         "or ../analysis/<script>.py#calcul is a CALCUL warning: the script must exist, "
-        "the number is not read off a page. SANS_CITATION, FICHIER, "
+        "the number is not read off a page. A cite extracts/<file>.annot.md "
+        "with no fragment is an ANNOT warning: the number glued on that line "
+        "is a review comment, not a measurement. A number on another line "
+        "stays SANS_CITATION. No #annot fragment. SANS_CITATION, FICHIER, "
         "PAGE and ABSENT mean the draft is not ready. A_CONFIRMER (vlm, ocr), "
-        "WIKI, MAIL, CALCUL and CONCLUSION stay warnings. Does not write. Controler les citations d'un "
+        "WIKI, MAIL, ANNOT, CALCUL and CONCLUSION stay warnings. Does not write. Controler les citations d'un "
         "brouillon : le nombre imprime est-il sur la page citee ?"
     )
 )
@@ -1627,4 +1822,6 @@ def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
 
 
 if __name__ == "__main__":
+    ENFORCE_CASE_ROOT = True
+    CASE_ROOT = Path.cwd().resolve()
     server.run("stdio")

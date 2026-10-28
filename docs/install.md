@@ -140,9 +140,11 @@ Après `-ApplyConfig` :
 
 Crée deux raccourcis dans le menu **Envoyer vers** : ajouter des fichiers à
 une affaire (`tools\agentlab_add.py`, console visible pendant le travail) et
-ouvrir Kilo dans le dossier (`tools\agentlab_chat.py`). Depuis une référence,
+ouvrir Kilo dans le dossier (`tools\agentlab_chat.py`, Console Host : le
+collage `Ctrl+Shift+V` / `Shift+Insert` arrive au TUI). Depuis une référence,
 hors affaire, ajouter propose la liste des affaires du projet `.agent-lab`.
-Retrait : `-UninstallSendTo`.
+Retrait : `-UninstallSendTo`. Relancer `-InstallSendTo` pour mettre à jour
+le raccourci chat.
 
 ## Raccourcis clavier AutoHotkey (Windows, optionnel, accord DSI)
 
@@ -205,7 +207,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `lab` → 28 tools
+1. Panneau Kilo → MCP `lab` → 29 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

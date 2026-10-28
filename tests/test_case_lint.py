@@ -83,6 +83,34 @@ def test_every_document_library_is_caught(tmp_path: Path):
         assert "PARSER" in codes(report, "violation")
 
 
+def test_shell_and_network_in_analysis_are_violations(tmp_path: Path):
+    """Un fit numpy reste licite. Shell et reseau, y compris `from urllib`, non."""
+    marqueurs = (
+        "import subprocess\nsubprocess.run(['cmd'])\n",
+        "from socket import socket\n",
+        "from urllib.request import urlopen\n",
+        "import importlib\n",
+        "import os\nos.system('type secret')\n",
+    )
+    for index, marqueur in enumerate(marqueurs):
+        case = make_case(tmp_path / f"s{index}")
+        (case / "analysis" / "fit.py").write_text(
+            "import numpy as np\n" + marqueur, encoding="utf-8"
+        )
+        code, report = lint(case)
+        assert code == 1, f"non detecte : {marqueur!r}"
+        assert "PARSER" in codes(report, "violation")
+
+    propre = make_case(tmp_path / "propre")
+    (propre / "analysis" / "moyenne.py").write_text(
+        "import numpy as np\nimport csv\nopen('mesures.csv')\n",
+        encoding="utf-8",
+    )
+    code, report = lint(propre)
+    assert code == 0
+    assert "ANALYSE_OK" in codes(report, "info")
+
+
 def test_duplicated_toolbox_is_a_violation(tmp_path: Path):
     case = make_case(tmp_path)
     (case / "requirements.txt").write_text("pymupdf\n", encoding="utf-8")

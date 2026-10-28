@@ -1,5 +1,5 @@
 {
-  "//": "agent-lab :: declaration du serveur MCP, forme 'mcpServers' commune a Cline, Kilo herite, Claude Desktop et la plupart des clients. Les {{PLACEHOLDER}} sont substitues par config/detect_kilo.py --apply.",
+  "//": "agent-lab :: declaration du serveur MCP, forme 'mcpServers' commune a Cline, Kilo herite, Claude Desktop et la plupart des clients. Les {{PLACEHOLDER}} sont substitues par config/detect_kilo.py --apply. wiki_stage est absent de alwaysAllow : c'est une ecriture de contexte, elle reste en ask.",
   "mcpServers": {
     "lab": {
       "command": "{{PYTHON}}",
@@ -14,8 +14,7 @@
         "case_lint",
         "case_init",
         "wiki_search",
-        "wiki_get",
-        "wiki_stage"
+        "wiki_get"
       ]
     }
   }

@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -580,6 +581,7 @@ def search(case: Path, query: str, focus: str) -> str:
 
 
 def inventory(path: Path) -> dict[str, Any]:
+    """Compte pages ou feuilles. --in reste relatif : extract.py refuse un absolu."""
     parent = path.parent
     proc = subprocess.run(
         [
@@ -587,11 +589,11 @@ def inventory(path: Path) -> dict[str, Any]:
             str(SCRIPTS / "extract.py"),
             "--inventory-only",
             "--file",
-            str(path),
+            path.name,
             "--root",
             str(parent),
             "--in",
-            str(parent),
+            ".",
             "--json-report",
             "-",
         ],
@@ -875,24 +877,35 @@ def forget_snapshot(project: Path, marker: dict[str, Any], rel: str) -> None:
     save_cache(project, data)
 
 
+def _stage_source(canonical: Path, in_dir: Path) -> str:
+    """Copie locale dans le bac de travail. Le canonique n'est pas le --file."""
+    staged = in_dir / canonical.name
+    try:
+        os.link(canonical, staged)
+    except OSError:
+        shutil.copy2(canonical, staged)
+    return staged.name
+
+
 def run_extract(canonical: Path, out_rel: str, work: Path) -> Path:
     """Extrait un fichier choisi. --allow-heavy : pas le plafond de lot de 180 s."""
     out_dir = work / "out"
     in_dir = work / "in"
     in_dir.mkdir(parents=True, exist_ok=True)
+    source_name = _stage_source(canonical, in_dir)
     try:
         proc = subprocess.run(
             [
                 sys.executable,
                 str(SCRIPTS / "extract.py"),
                 "--file",
-                str(canonical),
+                source_name,
                 "--root",
                 str(work),
                 "--in",
-                str(in_dir),
+                "in",
                 "--out",
-                str(out_dir),
+                "out",
                 "--out-rel",
                 out_rel,
                 "--vlm",
@@ -1186,6 +1199,10 @@ def fts_rebuild(case: Path) -> str:
     skipped = 0
     for md_path in sorted((case / "extracts").rglob("*.md")):
         rel = md_path.relative_to(case).as_posix()
+        if md_path.name.endswith(".annot.md"):
+            conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
+            conn.execute("DELETE FROM files WHERE path = ?", (rel,))
+            continue
         meta = {}
         meta_file = meta_path_for_md(md_path)
         if meta_file.is_file():

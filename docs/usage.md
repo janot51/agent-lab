@@ -8,7 +8,7 @@ Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**. Si la question dépasse ce dossier, le projet au-dessus
 a une carte : tu choisis ce qu’on va lire. L’assistant ne fouille pas tout seul.
 
-Vérification de 10 secondes : le serveur MCP `lab` expose 28 tools.
+Vérification de 10 secondes : le serveur MCP `lab` expose 29 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ---
@@ -27,8 +27,9 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    un mot pour filtrer, ou Entrée pour le dernier choix. L’original ne bouge
    pas. La même console affiche chaque étape, puis le résumé. Entrée la ferme.
    Le détail est dans `%LOCALAPPDATA%\agent-lab\logs\agentlab.log`.
-4. **agent-lab (ouvrir le chat)** lance `kilo -c` dans ce dossier. N'utilise
-   pas `kilo run` ni le mode automatique du CLI.
+4. **agent-lab (ouvrir le chat)** lance `kilo -c` dans ce dossier, via le
+   Console Host pour que `Ctrl+Shift+V` et `Shift+Insert` collent (Windows
+   Terminal les avale). N'utilise pas `kilo run` ni le mode automatique du CLI.
 5. Pendant la relecture, dans l’**aperçu Markdown de VS Code** d’un fichier
    `output/*.md`, clique une citation `[../extracts/….pdf.md#page:N]` : le
    PDF source s’ouvre à la page (SumatraPDF en priorité, sinon Acrobat). Une citation

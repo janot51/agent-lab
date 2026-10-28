@@ -45,9 +45,11 @@ première ligne du livrable, crée `output/reprise/<nom>.md` (nom de base du
 livrable) s'il manque, au format du skill `doc-write` : livrable, statut, une
 case par section, renvois NOTES.md, décisions de rédaction, sources à relire
 (chemins et pages en clair), prochaine étape. Pose une seule section par `edit`
-sur la dernière ligne non vide (400 mots au plus). Coche la case avec la date,
-mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans ce tour ; le
-suivant est `/reprendre` ou un nouveau message.
+sur la dernière ligne non vide (500 mots au plus). Le plafond vaut par `edit`,
+jamais par section : une section inachevée reste décochée, le tour suivant
+continue sur la dernière ligne non vide. Coche la case avec la date seulement
+une fois la section posée, mets à jour « Prochaine étape ». S'arrête : plus aucun
+outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
 
 NOTES.md et reprise ne se recopient pas. NOTES.md garde ce qui vaut pour toute
 l'affaire : faits avec ancre `[../extracts/….md#page:N]`, valeurs à confirmer,

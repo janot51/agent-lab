@@ -12,6 +12,7 @@ fait de l'I/O documentaire, ou qu'il soit.
 
   analysis/fit_responsivite.py  important numpy, scipy     -> LEGITIME
   analysis/lire_pdf.py          important pymupdf          -> VIOLATION
+  analysis/exfil.py             import subprocess          -> VIOLATION
   parse_datasheet.py            a la racine de l'affaire   -> VIOLATION
   .venv/ requirements.txt       toolbox dupliquee          -> VIOLATION
 
@@ -65,6 +66,16 @@ DOC_IO_MARKERS = (
     (r"\bpytesseract\b|\bocrmypdf\b", "pytesseract / ocrmypdf"),
     (r"\.read_excel\s*\(|\.read_html\s*\(", "pandas.read_excel / read_html"),
     (r"\bsoffice\b|\blibreoffice\b", "appel a LibreOffice"),
+)
+
+# Shell et reseau dans un .py d'affaire. Le calcul numpy/csv/json reste licite.
+# `from urllib.request` doit matcher autant que `import urllib`. `os.path` non.
+SHELL_MARKERS = (
+    (r"\bimport\s+subprocess\b|\bfrom\s+subprocess\b", "subprocess"),
+    (r"\bimport\s+socket\b|\bfrom\s+socket\b", "socket"),
+    (r"\bimport\s+urllib\b|\bfrom\s+urllib\b", "urllib"),
+    (r"\bimport\s+importlib\b|\bfrom\s+importlib\b", "importlib"),
+    (r"\bos\.(?:system|popen|exec\w*|spawn\w*)\s*\(", "os.system / os.popen / os.exec"),
 )
 
 # Bibliotheques de calcul explicitement bienvenues dans analysis/.
@@ -167,18 +178,31 @@ def scan_code_file(path: Path, root: Path, report: Report) -> None:
         return
 
     hits = [label for pattern, label in DOC_IO_MARKERS if re.search(pattern, text)]
+    shell = [label for pattern, label in SHELL_MARKERS if re.search(pattern, text)]
     compute = [label for pattern, label in COMPUTE_MARKERS if re.search(pattern, text)]
 
-    if hits:
+    if hits or shell:
+        parts = []
+        if hits:
+            parts.append("I/O documentaire : " + ", ".join(sorted(set(hits))))
+        if shell:
+            parts.append("shell ou reseau : " + ", ".join(sorted(set(shell))))
+        if hits and not shell:
+            fix = (
+                "Supprimer ce fichier et passer par le MCP `doc_extract` / "
+                "`doc_write`, ou par $AGENT_LAB_HOME/scripts si le MCP est hors service."
+            )
+        else:
+            fix = (
+                "Retirer shell et reseau. Le calcul dans analysis/ reste numpy, "
+                "csv, json. Un outil externe vit dans la toolbox globale."
+            )
         report.add(
             "violation",
             "PARSER",
             rel,
-            "I/O documentaire dans l'affaire : " + ", ".join(sorted(set(hits))),
-            fix=(
-                "Supprimer ce fichier et passer par le MCP `doc_extract` / "
-                "`doc_write`, ou par $AGENT_LAB_HOME/scripts si le MCP est hors service."
-            ),
+            " ; ".join(parts),
+            fix=fix,
         )
         return
 
@@ -325,7 +349,13 @@ def check_extracts(root: Path, report: Report) -> None:
                 continue
             if not stem.endswith(".md"):
                 continue
-            source = sources / stem[:-3]
+            if stem.endswith(".annot.md"):
+                source_rel = stem[: -len(".annot.md")]
+                tool = "doc_extract_annot"
+            else:
+                source_rel = stem[:-3]
+                tool = "doc_extract"
+            source = sources / source_rel
             if not source.is_file():
                 orphans += 1
                 continue
@@ -338,8 +368,8 @@ def check_extracts(root: Path, report: Report) -> None:
                     rel,
                     "sha256 de la source different du meta : relire cet extrait est faux",
                     fix=(
-                        "doc_extract(file=sources/"
-                        + stem[:-3]
+                        f"{tool}(file=sources/"
+                        + source_rel
                         + ", force=true) sur ce seul fichier."
                     ),
                 )

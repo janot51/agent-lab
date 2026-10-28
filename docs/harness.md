@@ -148,8 +148,10 @@ Ce qui n'a pas sa place ici :
 1. Tools MCP visibles — l'alternative est dans le schéma
 2. `edit: deny` sur `*.py` hors `analysis/`
 3. `bash` : `*` est `deny`, en tête. La dernière règle qui matche gagne, donc
-   les scripts `*agent-lab*…py*` et `python analysis/*` sont **après** ce
-   refus. `Get-ChildItem`, `dir`, `ls` n'ont pas de carte d'approbation.
+   les scripts `*agent-lab*…py*` sont **après** ce refus. `python analysis/*`
+   n'y est pas : un script d'affaire se lance depuis le terminal. `case_lint`
+   refuse dans ce script `subprocess`, `socket`, `urllib`, `importlib` et
+   `os.system`. `Get-ChildItem`, `dir`, `ls` n'ont pas de carte d'approbation.
    Kilo retire aussi l'outil `edit` / `write` si la dernière règle `edit` est
    `*: deny`, et l'outil `task` si la dernière règle `task` est `*: deny`.
    Sur `chef`, ces refus sont en tête : `NOTES.md`, `AGENTS.md`, `output/*.md`,
@@ -231,8 +233,9 @@ le skill `harness-demande` et écrit un Markdown dans `demandes/` (hors git).
 Le dossier de l'affaire continue avec les anciennes consignes.
 
 Plus tard, un chat Cursor ouvert sur ce dépôt voit une fiche au démarrage :
-nom du fichier et chemins visés, pas le texte de la proposition. `/demandes`
-relit cette liste après un résumé de conversation. Le premier oui édite les
+nom du fichier et chemins visés, pas le texte de la proposition. Un fichier
+déposé pendant que le chat est déjà ouvert est signalé une fois, à la fin du
+tour. `/demandes` relit cette liste après un résumé de conversation. Le premier oui édite les
 consignes. Le second lance `--apply` si une fiche d'agent ou `kilo.base.jsonc`
 a changé, puis Kilo se ferme et se rouvre.
 
@@ -271,7 +274,7 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Vingt-huit tools au total sur `lab` (`doctor.py` vérifie la liste), dont `case_digest`.
+Vingt-neuf tools au total sur `lab` (`doctor.py` vérifie la liste), dont `case_digest`.
 Arguments **scalaires**
 seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.

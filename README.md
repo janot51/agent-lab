@@ -37,7 +37,7 @@ copy .env.example .env   # puis renseigner LAB_ALBERT_URL, le gateway Sidonie et
 ```
 
 **Fermer et rouvrir VS Code.** Ouvrir un dossier d'**affaire**, pas ce dépôt.
-Vérifier 28 tools `lab`. Coller [docs/premiere-session.md](docs/premiere-session.md)
+Vérifier 29 tools `lab`. Coller [docs/premiere-session.md](docs/premiere-session.md)
 si les commandes `/` n'apparaissent pas.
 
 Détail, Linux, hors-ligne, qui lit `.env` : [docs/install.md](docs/install.md).

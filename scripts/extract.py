@@ -38,6 +38,7 @@ Usage
   extract.py --in sources --out extracts
   extract.py --in sources --out extracts --layout on
   extract.py --file sources/lot2/spec.pdf --in sources --out extracts --force
+  extract.py --annots --file sources/lot2/spec.pdf --in sources --out extracts
   extract.py --inventory-only --in sources --json-report -
   extract.py --in sources --out extracts --vlm auto --vlm-max-pages 20 --vlm-verify
 
@@ -1142,17 +1143,288 @@ def existing_file(path: Path) -> Path | None:
     return None
 
 
+class PathRefused(Exception):
+    """Chemin absolu, ou resolution hors de la racine de l'affaire."""
+
+    def __init__(self, raw: str) -> None:
+        super().__init__(raw)
+        self.raw = raw
+
+
+def _under_root(path: Path, root: Path) -> bool:
+    resolved = path.resolve()
+    base = root.resolve()
+    try:
+        resolved.relative_to(base)
+        return True
+    except ValueError:
+        if os.name != "nt":
+            return False
+    folded = [part.casefold() for part in resolved.parts]
+    base_folded = [part.casefold() for part in base.parts]
+    return folded[: len(base_folded)] == base_folded
+
+
+def _unanchored(raw: str) -> bool:
+    text = (raw or "").strip().replace("\\", "/")
+    if not text or text.startswith("//"):
+        return True
+    if Path(raw.strip()).is_absolute():
+        return True
+    if os.name == "nt" and len(text) >= 2 and text[0].isalpha() and text[1] == ":":
+        return True
+    return False
+
+
+def anchored(raw: str, root: Path) -> Path | None:
+    """Chemin relatif a root. None si absolu ou si la resolution en sort."""
+    if _unanchored(raw):
+        return None
+    resolved = (root / raw.strip()).resolve()
+    if not _under_root(resolved, root):
+        return None
+    return resolved
+
+
 def resolve_input_file(raw: str, root: Path, in_dir: Path) -> Path | None:
-    """Les modeles passent souvent le nom seul (measures.xlsx) au lieu de
-    sources/measures.xlsx. --file est documente relatif a --root ; on accepte
-    aussi un chemin relatif a --in s'il n'existe pas a la racine."""
-    candidate = Path(raw)
-    if candidate.is_absolute():
-        return existing_file(candidate)
-    found = existing_file(root / raw)
-    if found is not None:
-        return found
-    return existing_file(in_dir / raw)
+    """Nom seul (measures.xlsx) ou chemin relatif a --root.
+
+    Un chemin absolu, un lecteur, ou une resolution hors de l'affaire leve
+    PathRefused. Le fichier n'est pas lu."""
+    text = (raw or "").strip()
+    if _unanchored(text) or ".." in Path(text).parts:
+        raise PathRefused(text)
+    found = existing_file(root / text)
+    if found is None:
+        found = existing_file(in_dir / text)
+    if found is None:
+        return None
+    if not _under_root(found, root):
+        raise PathRefused(text)
+    return found
+
+
+_MARKUP_ANNOTS = frozenset({"Highlight", "Underline", "StrikeOut", "Squiggly"})
+_SKIP_ANNOTS = frozenset({"Popup", "Link"})
+
+
+def _one_line(text: str) -> str:
+    return " ".join((text or "").replace("\r", " ").replace("\n", " ").split())
+
+
+_PDF_DATE_RE = re.compile(
+    r"^D:(?P<y>\d{4})"
+    r"(?:(?P<mo>\d{2})"
+    r"(?:(?P<d>\d{2})"
+    r"(?:(?P<h>\d{2})"
+    r"(?:(?P<mi>\d{2})"
+    r"(?:(?P<s>\d{2}))?)?)?)?)?"
+    r"(?P<tz>Z|[+\-]\d{2}'\d{2}'?)?"
+    r"$"
+)
+
+
+def format_pdf_date(raw: str) -> str:
+    """D:20261023114450+02'00' devient 2026-10-23 11:44:50 +02:00.
+
+    Un champ incomplet ou inconnu est renvoyé tel quel.
+    """
+    text = _one_line(raw)
+    if not text:
+        return ""
+    match = _PDF_DATE_RE.match(text)
+    if not match or not match.group("mo") or not match.group("d"):
+        return text
+    out = f"{match.group('y')}-{match.group('mo')}-{match.group('d')}"
+    hour, minute = match.group("h"), match.group("mi")
+    if hour and minute:
+        out += f" {hour}:{minute}:{match.group('s') or '00'}"
+    elif hour:
+        return text
+    tz = match.group("tz") or ""
+    if tz == "Z":
+        out += " Z"
+    elif len(tz) >= 6:
+        out += f" {tz[0]}{tz[1:3]}:{tz[4:6]}"
+    return out
+
+
+def _annot_type_name(annot: Any) -> str:
+    kind = getattr(annot, "type", None)
+    if isinstance(kind, tuple) and len(kind) > 1 and kind[1]:
+        return str(kind[1])
+    return ""
+
+
+def collect_pdf_annots(path: Path) -> list[dict[str, str]]:
+    """Notes, surlignages et autres annotations. Pas le flux de page.
+
+    Le texte d'une note collante est dans info['content'], pas dans get_text
+    (PyMuPDF #819). Le passage visé n'est lu que pour les marquages : un
+    rectangle de note, d'encre ou de tampon ramasserait du texte non visé.
+    """
+    import pymupdf
+
+    rows: list[dict[str, str]] = []
+    doc = pymupdf.open(path)
+    try:
+        for index in range(doc.page_count):
+            page = doc[index]
+            annots = page.annots()
+            if not annots:
+                continue
+            for annot in annots:
+                type_name = _annot_type_name(annot)
+                if type_name in _SKIP_ANNOTS:
+                    continue
+                info = annot.info or {}
+                row = {
+                    "page": str(index + 1),
+                    "type": type_name or "?",
+                    "author": _one_line(str(info.get("title") or "")),
+                    "date": format_pdf_date(
+                        str(info.get("creationDate") or info.get("modDate") or "")
+                    ),
+                    "content": _one_line(str(info.get("content") or "")),
+                }
+                if type_name in _MARKUP_ANNOTS:
+                    try:
+                        marked = page.get_textbox(annot.rect) or ""
+                    except Exception:
+                        marked = ""
+                    row["passage"] = _one_line(marked)
+                rows.append(row)
+    finally:
+        doc.close()
+    return rows
+
+
+def _cell(text: str) -> str:
+    """Une cellule de tableau : pas de barre verticale brute, pas de saut de ligne."""
+    return _one_line(text).replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _annot_row(row: dict[str, str]) -> str:
+    passage = row.get("passage", "")
+    return (
+        f"| {_cell(row['page'])} | {_cell(row['type'])} | {_cell(row['author'])} "
+        f"| {_cell(row['date'])} | {_cell(row['content'])} | {_cell(passage)} |"
+    )
+
+
+def _annot_table(rows: list[dict[str, str]]) -> list[str]:
+    return [
+        "| page | type | auteur | date | commentaire | passage |",
+        "| --- | --- | --- | --- | --- | --- |",
+        *(_annot_row(row) for row in rows),
+    ]
+
+
+def extract_annots_file(
+    path: Path, rel: str, out_dir: Path, opts: argparse.Namespace
+) -> Result:
+    """Écrit extracts/<rel>.annot.md sans toucher au miroir des pages."""
+    res = Result(rel=rel, kind="annot")
+    res.sha256 = sha256_file(path)
+    res.bytes = path.stat().st_size
+    md_path = out_dir / f"{rel}.annot.md"
+    meta_path = out_dir / f"{rel}.annot.meta.json"
+    res.out = f"extracts/{rel}.annot.md"
+    if path.suffix.lower() != ".pdf":
+        res.status = "unsupported"
+        res.error = "annotations : PDF seulement"
+        return res
+    if meta_path.is_file() and not opts.force:
+        try:
+            old = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            old = {}
+        if isinstance(old, dict) and old.get("sha256") == res.sha256 and md_path.is_file():
+            res.status = "skipped"
+            res.units = int(old.get("annots") or 0)
+            res.unit_name = "annots"
+            res.methods = {"annot": res.units}
+            return res
+    try:
+        rows = collect_pdf_annots(path)
+    except Exception as exc:
+        res.status = "failed"
+        res.error = f"{type(exc).__name__}: {exc}"
+        return res
+    produced = f"{EXTRACTOR} {VERSION}"
+    head = frontmatter(
+        {
+            "source": rel,
+            "kind": "annot",
+            "sha256": res.sha256,
+            "produced_by": produced,
+            "revue": "rien n'est tranche",
+        }
+    )
+    body = [
+        "Revue, rien n'est tranché. Ces lignes sont des commentaires, pas des mesures.",
+        "",
+    ]
+    if rows:
+        body.extend(_annot_table(rows))
+    else:
+        body.append("Aucune annotation.")
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(head + "\n\n" + "\n".join(body) + "\n", encoding="utf-8")
+    meta = {
+        "source": rel,
+        "kind": "annot",
+        "sha256": res.sha256,
+        "bytes": res.bytes,
+        "annots": len(rows),
+        "produced_by": produced,
+        "extracted_at": now_iso(),
+    }
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    res.units = len(rows)
+    res.unit_name = "annots"
+    res.methods = {"annot": len(rows)}
+    res.status = "ok"
+    return res
+
+
+def run_annots(
+    files: list[Path],
+    opts: argparse.Namespace,
+    root: Path,
+    in_dir: Path,
+    out_dir: Path,
+) -> int:
+    """Sidecar par PDF. N'écrit ni le .pdf.md des pages, ni _index.json."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    entries: list[dict[str, Any]] = []
+    for path in files:
+        rel = path.resolve().relative_to(in_dir.resolve()).as_posix()
+        entries.append(extract_annots_file(path, rel, out_dir, opts).as_dict())
+    counts = {
+        status: sum(1 for item in entries if item.get("status") == status)
+        for status in ("ok", "skipped", "unsupported", "failed")
+    }
+    report = {
+        "tool": f"{EXTRACTOR} {VERSION}",
+        "mode": "annots",
+        "root": str(root),
+        "out": str(out_dir),
+        "generated_at": now_iso(),
+        "files": entries,
+        "counts": counts,
+    }
+    emit(report, opts)
+    log.info(
+        "annotations : %d ok, %d inchanges, %d non pris en charge, %d echecs",
+        counts["ok"],
+        counts["skipped"],
+        counts["unsupported"],
+        counts["failed"],
+    )
+    if counts["failed"] or counts["unsupported"]:
+        return 1
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1173,9 +1445,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--file",
         action="append",
         default=[],
-        help="un fichier, relatif a --root (sources/a.pdf) ou nom seul dans --in",
+        help="fichier relatif a --root (sources/a.pdf) ou nom seul dans --in. Absolu refuse",
     )
     ap.add_argument("--force", action="store_true", help="reextraire meme si inchange")
+    ap.add_argument(
+        "--annots",
+        action="store_true",
+        help="sidecar des annotations PDF, sans reecrire l'extrait des pages",
+    )
     ap.add_argument(
         "--layout",
         choices=("auto", "on", "off"),
@@ -1547,9 +1824,12 @@ def run_inventory_worker() -> int:
 def run_extract_worker(opts: argparse.Namespace) -> int:
     install_subprocess_text_replace()
     root = Path(opts.root).resolve()
-    in_dir = (root / opts.in_dir) if not Path(opts.in_dir).is_absolute() else Path(opts.in_dir)
-    out_dir = (root / opts.out_dir) if not Path(opts.out_dir).is_absolute() else Path(opts.out_dir)
-    in_dir, out_dir = in_dir.resolve(), out_dir.resolve()
+    # Le parent passe des chemins deja resolus, donc absolus, et deja sous root.
+    in_dir = Path(opts.in_dir).resolve()
+    out_dir = Path(opts.out_dir).resolve()
+    if not _under_root(in_dir, root) or not _under_root(out_dir, root):
+        log.error("chemin hors affaire : --in %s --out %s", opts.in_dir, opts.out_dir)
+        return 2
     opts.vlm_cache = out_dir / ".cache" / "vlm"
     out_dir.mkdir(parents=True, exist_ok=True)
     signature = options_signature(opts)
@@ -1563,6 +1843,17 @@ def run_extract_worker(opts: argparse.Namespace) -> int:
         if req is None:
             return 0
         path = Path(req.get("path") or "")
+        if not _under_root(path, root):
+            _emit_line(
+                {
+                    "source": path.name or "?",
+                    "status": "failed",
+                    "error": "chemin hors affaire",
+                    "methods": {},
+                    "warnings": [],
+                }
+            )
+            continue
         try:
             asked = str(req.get("out_rel") or "").strip() or None
             res = extract_one(path, in_dir, out_dir, opts, signature, out_rel=asked)
@@ -1654,9 +1945,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_extract_worker(opts)
 
     root = Path(opts.root).resolve()
-    in_dir = (root / opts.in_dir) if not Path(opts.in_dir).is_absolute() else Path(opts.in_dir)
-    out_dir = (root / opts.out_dir) if not Path(opts.out_dir).is_absolute() else Path(opts.out_dir)
-    in_dir, out_dir = in_dir.resolve(), out_dir.resolve()
+    in_dir = anchored(opts.in_dir, root)
+    out_dir = anchored(opts.out_dir, root)
+    if in_dir is None or out_dir is None:
+        log.error("chemin hors affaire : --in %s --out %s", opts.in_dir, opts.out_dir)
+        return 2
     opts.vlm_cache = out_dir / ".cache" / "vlm"
 
     out_rel = safe_out_rel(opts.out_rel) if opts.out_rel else ""
@@ -1674,7 +1967,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         files = []
         for raw in opts.file:
-            candidate = resolve_input_file(raw, root, in_dir)
+            try:
+                candidate = resolve_input_file(raw, root, in_dir)
+            except PathRefused:
+                log.error("chemin hors affaire : %s", raw)
+                return 2
             if candidate is None:
                 tried = Path(raw) if Path(raw).is_absolute() else f"{root / raw} ou {in_dir / raw}"
                 log.error("fichier absent : %s", tried)
@@ -1682,6 +1979,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             files.append(candidate)
     else:
         files = iter_sources(in_dir)
+
+    for path in files:
+        if not _under_root(path, root):
+            log.error("chemin hors affaire : %s", path)
+            return 2
 
     if not files:
         log.error("aucune source dans %s", in_dir)
@@ -1693,6 +1995,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "in": str(in_dir),
         "generated_at": now_iso(),
     }
+
+    if opts.annots:
+        return run_annots(files, opts, root, in_dir, out_dir)
 
     if opts.inventory_only:
         budget = _file_budget(opts, DEFAULT_INVENTORY_BUDGET_S)
@@ -1813,6 +2118,8 @@ def write_quality(root: Path, in_dir: Path, out_dir: Path) -> None:
         except (OSError, json.JSONDecodeError):
             continue
         if not isinstance(payload, dict):
+            continue
+        if payload.get("kind") == "annot" or meta_path.name.endswith(".annot.meta.json"):
             continue
         source = payload.get("source")
         if not isinstance(source, str) or not source:

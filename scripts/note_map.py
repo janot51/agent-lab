@@ -32,6 +32,7 @@ if str(SCRIPTS) not in sys.path:
 
 from check_citations import (  # noqa: E402
     ANALYSIS_CITE_RE_BRACKET,
+    ANNOT_CITE_RE_BRACKET,
     CITE_RE_BRACKET,
     FENCE_RE,
     MAIL_CITE_RE_BRACKET,
@@ -42,6 +43,7 @@ from check_citations import (  # noqa: E402
 _BRACKET_MATCHERS: tuple[re.Pattern[str], ...] = (
     CITE_RE_BRACKET,
     SOURCE_CITE_RE_BRACKET,
+    ANNOT_CITE_RE_BRACKET,
     MAIL_CITE_RE_BRACKET,
     ANALYSIS_CITE_RE_BRACKET,
 )
@@ -140,6 +142,8 @@ def truncate_label(text: str, max_len: int = 90) -> str:
 
 def cite_type(path: str) -> str:
     p = normalize_rel(path).lower()
+    if p.endswith(".annot.md"):
+        return "annot"
     if "#calcul" in p or p.endswith(".py#calcul"):
         return "calcul"
     if "#mail" in p or "/mail/" in p:
@@ -154,7 +158,7 @@ def cite_type(path: str) -> str:
 
 
 def is_clickable_pdf_cite(raw: str, cite_kind: str) -> bool:
-    if cite_kind in ("calcul", "mail"):
+    if cite_kind in ("calcul", "mail", "annot"):
         return False
     inner = raw.strip()
     if not inner.startswith("[") or not inner.endswith("]"):

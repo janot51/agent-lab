@@ -118,9 +118,30 @@ if ($LASTEXITCODE -ne 0) {
     Die "pip a echoue" "derriere un proxy : definir HTTPS_PROXY, ou utiliser -Offline avec vendor/"
 }
 # pymupdf4llm refuse de s'importer si sa version differe de celle de pymupdf.
-$pair = & $VenvPy -c "import pymupdf, pymupdf4llm; print(pymupdf.__version__, pymupdf4llm.VERSION)" 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Die "pymupdf et pymupdf4llm ne s'importent pas ensemble : $pair" "$VenvPy -m pip install --force-reinstall pymupdf pymupdf4llm"
+# PowerShell 5.1 + ErrorActionPreference Stop : un Traceback sur stderr
+# capture par 2>&1 devient NativeCommandError fatal, avant LASTEXITCODE.
+# pymupdf_layout tire onnxruntime : pip vient d'ecrire la DLL, un python du
+# venv (MCP Kilo/Cursor) la tient encore -> ImportError « Descripteur non valide ».
+$pair = ''
+$pairExit = 1
+$pymupdfCheck = "import sys; sys.stderr=sys.stdout; import pymupdf, pymupdf4llm; print(pymupdf.__version__, pymupdf4llm.VERSION)"
+foreach ($attempt in 1, 2, 3) {
+    try {
+        $pair = & $VenvPy -c $pymupdfCheck
+        $pairExit = $LASTEXITCODE
+    } catch {
+        $pair = $_.Exception.Message
+        $pairExit = 1
+    }
+    if ($pairExit -eq 0) { break }
+    if ($attempt -lt 3) { Start-Sleep -Seconds 2 }
+}
+if ($pairExit -ne 0) {
+    $fix = "$VenvPy -m pip install --force-reinstall pymupdf pymupdf4llm"
+    if ("$pair" -match 'onnxruntime|DLL load|Descripteur non valide|invalid handle') {
+        $fix = "fermer Kilo et Cursor (le MCP tient la DLL), puis $VenvPy -m pip install --force-reinstall onnxruntime"
+    }
+    Die "pymupdf et pymupdf4llm ne s'importent pas ensemble : $pair" $fix
 }
 Ok "installees (pymupdf/pymupdf4llm $pair)"
 
@@ -230,8 +251,11 @@ function Install-AgentLabSendTo {
     $s1.WindowStyle = 1
     $s1.Save()
     $s2 = $wsh.CreateShortcut($chatLnk)
-    $s2.TargetPath = $VenvPy
-    $s2.Arguments = "`"$($Home_)\tools\agentlab_chat.py`""
+    # Console Host (`conhost --`) : Windows Terminal intercepte Ctrl+Shift+V
+    # et Shift+Insert, le TUI Kilo ne colle alors rien.
+    $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+    $s2.TargetPath = $conhost
+    $s2.Arguments = "-- `"$VenvPy`" `"$($Home_)\tools\agentlab_chat.py`""
     $s2.WorkingDirectory = $Home_
     $s2.Save()
     Ok "Envoyer vers : $addLnk et $chatLnk"
@@ -334,7 +358,7 @@ Etapes suivantes, dans l'ordre :
   1. Copier .env.example vers .env et renseigner LAB_ALBERT_URL (+ setx ALBERT_API_KEY), gateway Sidonie, MODEL_VISION.
      detect_kilo.py lit .env au --apply ; un .env edite plus tard ne suffit pas.
   2. .\install.ps1 -ApplyConfig     (sauvegarde automatique de kilo.jsonc)
-  3. FERMER et rouvrir VS Code. Verifier 28 tools MCP 'lab'.
+  3. FERMER et rouvrir VS Code. Verifier 29 tools MCP 'lab'.
   4. Ouvrir un dossier d'AFFAIRE (pas ce depot). Voir docs/usage.md
   5. Une fois par machine : .\acceptance.ps1 puis derouler docs/ACCEPTANCE.md dans Kilo.
      Doc complete : docs/README.md

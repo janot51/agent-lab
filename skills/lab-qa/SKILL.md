@@ -64,6 +64,8 @@ Quand le texte est un chemin `output/*.md` ou `NOTES.md`, la première action
 est `doc_check_citations(file=ce chemin)`. Tu rapportes le verdict machine tel
 quel. `FICHIER`, `PAGE`, `ABSENT` et `SANS_CITATION` imposent
 `LIVRABLE À REPRENDRE`. Tu n'excuses pas un `ABSENT` par un facteur 1000.
+`ANNOT` se range avec `MAIL` : commentaire de revue, non tranché, cité
+`[extracts/….annot.md]` sans fragment. Il n'impose pas `LIVRABLE À REPRENDRE`.
 
 ## Passage à l'écriture : cette skill n'écrit pas
 

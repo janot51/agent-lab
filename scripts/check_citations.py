@@ -12,6 +12,9 @@ pas recontrolee ici. Si le meta de l'extrait a des numbers pour cette page,
 le nombre doit aussi egaler un span PDF (0,65 == 0.65). Sans ce champ, ou
 sans entree pour la page, le controle reste textuel. Une citation `extracts/mail/….md#mail` n'a pas de page :
 le nombre colle est un avertissement MAIL, memoire ou piece, jamais une mesure.
+Une citation `extracts/….annot.md` sans fragment est un avertissement ANNOT :
+le nombre colle a la ligne, commentaire de revue, jamais une mesure. Un chiffre
+sur une autre ligne reste SANS_CITATION. Pas de fragment #annot.
 Une citation analysis/<script>.py#calcul ou ../analysis/<script>.py#calcul est un avertissement CALCUL :
 le script doit exister, le nombre n'est pas relu sur une page.
 
@@ -58,6 +61,14 @@ CITE_RE = re.compile(
     rf"(?P<path>{_CITE_PATH}{_CITE_TIGHT})#page:(?P<page>\d+)",
     re.IGNORECASE,
 )
+ANNOT_CITE_RE_BRACKET = re.compile(
+    rf"(?<=\[)(?P<path>{_CITE_PATH}[^\]\r\n]+?\.annot\.md)(?=\])",
+    re.IGNORECASE,
+)
+ANNOT_CITE_RE = re.compile(
+    rf"(?P<path>{_CITE_PATH}[^\s\]>\"']+?\.annot\.md)(?![\w#])",
+    re.IGNORECASE,
+)
 MAIL_CITE_RE_BRACKET = re.compile(
     rf"(?<=\[)(?P<path>{_CITE_PATH}mail[/\\][^\]\r\n]+?\.md)#mail\b(?=\])",
     re.IGNORECASE,
@@ -87,6 +98,8 @@ _CITE_MATCHERS: tuple[re.Pattern[str], ...] = (
     CITE_RE,
     SOURCE_CITE_RE_BRACKET,
     SOURCE_CITE_RE,
+    ANNOT_CITE_RE_BRACKET,
+    ANNOT_CITE_RE,
     MAIL_CITE_RE_BRACKET,
     MAIL_CITE_RE,
     ANALYSIS_CITE_RE_BRACKET,
@@ -410,6 +423,8 @@ def cite_label(match: re.Match[str]) -> str:
         path = path[3:]
     if match.group(0).lower().endswith("#calcul"):
         return f"{path}#calcul"
+    if path.lower().endswith(".annot.md") and not match.groupdict().get("page"):
+        return path
     page = match.groupdict().get("page")
     if not page:
         return f"{path}#mail"
@@ -523,6 +538,32 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             line=line_no,
                             value=raw,
                             message="nombre calcule, pas une mesure de la page",
+                        )
+                    )
+                continue
+            raw_path = match.group("path").replace("\\", "/")
+            if raw_path.lower().endswith(".annot.md") and not match.groupdict().get("page"):
+                extract = resolve_under_root(root, match.group("path"))
+                if extract is None or not extract.is_file():
+                    report.findings.append(
+                        Finding(
+                            level="violation",
+                            code="FICHIER",
+                            path=label,
+                            line=line_no,
+                            message="commentaire introuvable",
+                        )
+                    )
+                    continue
+                for raw, _value in numbers:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="ANNOT",
+                            path=label,
+                            line=line_no,
+                            value=raw,
+                            message="commentaire de revue, pas une mesure",
                         )
                     )
                 continue
@@ -701,7 +742,7 @@ def binding_counts(report: Report) -> dict[str, int]:
     """Taux informatif. Ne change ni le verdict ni le code de sortie.
 
     lies = nombres retrouvés sur la page (OK, A_CONFIRMER, WIKI, CONCLUSION).
-    FICHIER, MAIL, CALCUL et SANS_VALEUR restent hors ratio.
+    FICHIER, MAIL, ANNOT, CALCUL et SANS_VALEUR restent hors ratio.
     """
     lies = sum(1 for f in report.findings if f.code in {"OK", "A_CONFIRMER", "WIKI", "CONCLUSION"})
     absents = sum(1 for f in report.findings if f.code == "ABSENT")

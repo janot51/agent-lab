@@ -118,7 +118,7 @@
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
       "agent": "deliver",
-      "template": "Utilise la skill doc-write. Brouillon long : section = titre ## . Au plus trois ## : un tour, sans journal. Au-dela : cree output/reprise/<nom>.md avant la premiere ligne du livrable, une seule section par tour (edit, 400 mots max), coche et Prochaine etape, puis ARRETE-TOI. Si tu delegues via task deliver, montre la section rendue ; n'ecris pas la suite toi-meme. Redige le livrable en Markdown dans output/ (jamais extracts/). Chaque nombre imprime est suivi de [extracts/….md#page:N] (depuis output/ : ../extracts/….md#page:N). Copie le jeton entre crochets tel que carte_fts l'affiche ; espaces dans le chemin OK dans le crochet, jamais chemin nu ni %20. Une valeur calculee dans analysis/ se cite [../analysis/<script>.py#calcul]. Ne lance pas le contrôle des citations. Montre le Markdown, attends ma validation, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Apres le binaire, rappelle `/qa` en une ligne. Le script ne signe pas a ma place.\n\n$ARGUMENTS"
+      "template": "Utilise la skill doc-write. Brouillon long : section = titre ## . Au plus trois ## : un tour, sans journal. Au-dela : cree output/reprise/<nom>.md avant la premiere ligne du livrable, une seule section par tour (edit, 500 mots max, plafond par edit), coche seulement si la section est posee, Prochaine etape, puis ARRETE-TOI. Si tu delegues via task deliver, montre la section rendue ; n'ecris pas la suite toi-meme. Redige le livrable en Markdown dans output/ (jamais extracts/). Chaque nombre imprime est suivi de [extracts/….md#page:N] (depuis output/ : ../extracts/….md#page:N). Copie le jeton entre crochets tel que carte_fts l'affiche ; espaces dans le chemin OK dans le crochet, jamais chemin nu ni %20. Une valeur calculee dans analysis/ se cite [../analysis/<script>.py#calcul]. Ne lance pas le contrôle des citations. Montre le Markdown, attends ma validation, puis genere le binaire avec doc_write_docx / doc_write_xlsx / doc_write_pdf dans output/. Apres le binaire, rappelle `/qa` en une ligne. Le script ne signe pas a ma place.\n\n$ARGUMENTS"
     },
     "lint": {
       "description": "Verifier qu'aucun parser n'a pollue l'affaire",
@@ -158,7 +158,7 @@
     "reprendre": {
       "description": "Reprendre un brouillon interrompu",
       "agent": "eliza",
-      "template": "Appelle case_digest(kind=\"reprise\", files=\"$ARGUMENTS\"). Si la derniere ligne est CHOIX : question, recopie la liste telle quelle et demande a l'utilisateur laquelle reprendre (numero ou nom) ; tu ne choisis jamais toi-meme ; n'ouvre aucun fichier et ARRETE-TOI. Si CHOIX : aucune, dis-le en une ligne et ARRETE-TOI. Si $ARGUMENTS vaut liste, recopie la liste et ARRETE-TOI. Si CHOIX : unique <nom> et que la liste montre sous <nom> des lignes En attente A<n>, recopie ces lignes telles quelles et demande lequel traiter (A<n>) ou s'il faut continuer les sections ; tu ne choisis jamais toi-meme ; ne copie rien dans la todo de session ; n'ouvre aucun fichier et ARRETE-TOI. Si CHOIX : unique <nom> sans ligne En attente, annonce en une ligne : Je reprends <nom> (k/n sections). Puis lis dans cet ordre : NOTES.md (decisions, contradictions, valeurs a confirmer), output/reprise/<nom>.md, puis le livrable qu'elle nomme une fois en entier. Si NOTES.md contredit la reprise, NOTES.md prime : corrige la reprise. Reprends a la premiere case non cochee ; une section par tour (edit, 400 mots max), coche avec la date et mets a jour Prochaine etape ; promotion vers NOTES.md de tout fait ancre ou decision d'affaire ; puis ARRETE-TOI. Ne relis pas les sources deja citees sauf pour la section en cours. Ne lance ni controle des citations ni binaire."
+      "template": "Appelle case_digest(kind=\"reprise\", files=\"$ARGUMENTS\"). Si la derniere ligne est CHOIX : question, recopie la liste telle quelle et demande a l'utilisateur laquelle reprendre (numero ou nom) ; tu ne choisis jamais toi-meme ; n'ouvre aucun fichier et ARRETE-TOI. Si CHOIX : aucune, dis-le en une ligne et ARRETE-TOI. Si $ARGUMENTS vaut liste, recopie la liste et ARRETE-TOI. Si CHOIX : unique <nom> et que la liste montre sous <nom> des lignes En attente A<n>, recopie ces lignes telles quelles et demande lequel traiter (A<n>) ou s'il faut continuer les sections ; tu ne choisis jamais toi-meme ; ne copie rien dans la todo de session ; n'ouvre aucun fichier et ARRETE-TOI. Si CHOIX : unique <nom> sans ligne En attente, annonce en une ligne : Je reprends <nom> (k/n sections). Puis lis dans cet ordre : NOTES.md (decisions, contradictions, valeurs a confirmer), output/reprise/<nom>.md, puis le livrable qu'elle nomme une fois en entier. Si NOTES.md contredit la reprise, NOTES.md prime : corrige la reprise. Reprends a la premiere case non cochee ; une section par tour (edit, 500 mots max, plafond par edit) ; si la section n'est pas finie, laisse la case ouverte ; coche avec la date seulement une fois posee et mets a jour Prochaine etape ; promotion vers NOTES.md de tout fait ancre ou decision d'affaire ; puis ARRETE-TOI. Ne relis pas les sources deja citees sauf pour la section en cours. Ne lance ni controle des citations ni binaire."
     },
     "noter": {
       "description": "Noter un point a traiter plus tard dans la reprise d'une note, sans le traiter",
@@ -246,8 +246,7 @@
       "*agent-lab*wiki.py*": "allow",
       "*agent-lab*mail.py*": "allow",
       "*agent-lab*carte.py*": "allow",
-      "*agent-lab*open_source.py*": "allow",
-      "python analysis/*": "allow"
+      "*agent-lab*open_source.py*": "allow"
     },
     // `*` refuse de sortir du dossier ouvert. Le dépôt du harnais vient
     // après : Eliza peut le lire. L'écriture y est re-fermée dans sa fiche,
@@ -256,6 +255,12 @@
       "*": "deny",
       "{{AGENT_LAB_HOME}}/**": "allow"
     },
+    // wiki_stage ecrit du contexte dans l'affaire. ask, pas allow.
+    // lab : serveur actuel. agent-lab-doc : ancien nom, encore dans les
+    // permissions deja enregistrees. Le dialecte herite retire le meme
+    // tool de alwaysAllow (config/mcp.json).
+    "lab_wiki_stage": "ask",
+    "agent-lab-doc_wiki_stage": "ask",
     "task": {
       "ingest": "allow",
       "deliver": "allow",

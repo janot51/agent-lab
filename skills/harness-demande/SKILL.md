@@ -30,7 +30,7 @@ Pas à chaque tour. Pas pour réécrire l'affaire, une note ou un livrable.
 ```markdown
 ---
 status: ouverte
-date: 2026-10-26
+date: "2026-10-26"
 declencheur: outil-manquant
 affaire: nom-court
 cible:

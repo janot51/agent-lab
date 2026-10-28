@@ -65,6 +65,41 @@ def find_kilo_exe() -> Path | None:
     return None
 
 
+def in_windows_terminal(env: dict[str, str] | None = None) -> bool:
+    current = env if env is not None else os.environ
+    return bool(current.get("WT_SESSION")) and not current.get("AGENTLAB_KILO_CONHOST")
+
+
+def conhost_exe() -> Path | None:
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    path = Path(root) / "System32" / "conhost.exe"
+    return path if path.is_file() else None
+
+
+def launch_kilo(
+    kilo: Path,
+    case: Path,
+    *,
+    env: dict[str, str] | None = None,
+    runner=subprocess.run,
+    popen=subprocess.Popen,
+) -> int:
+    """Lance `kilo -c`. Sous Windows Terminal, reouvre dans le Console Host :
+    WT vole Ctrl+Shift+V / Shift+Insert, le TUI ne recoit alors aucun collage."""
+    args = [str(kilo), "-c"]
+    current = env if env is not None else os.environ
+    if os.name == "nt" and in_windows_terminal(current):
+        host = conhost_exe()
+        if host is not None:
+            child_env = dict(current)
+            child_env["AGENTLAB_KILO_CONHOST"] = "1"
+            child_env.pop("WT_SESSION", None)
+            popen([str(host), "--", *args], cwd=str(case), env=child_env)
+            return 0
+    proc = runner(args, cwd=str(case))
+    return int(proc.returncode or 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(argv if argv is not None else sys.argv[1:])
     start = Path(args[0]) if args else Path.cwd()
@@ -92,8 +127,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 5
-    proc = subprocess.run([str(kilo), "-c"], cwd=str(case))
-    return int(proc.returncode or 0)
+    detect_kilo.install_tui(kilo_config_path().parent)
+    return launch_kilo(kilo, case)
 
 
 if __name__ == "__main__":

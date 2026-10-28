@@ -268,8 +268,32 @@ def test_bash_catch_all_denies_before_the_allowlist(built: dict):
     allow = "*agent-lab*extract.py*"
     assert keys.index("*") < keys.index(allow)
     assert keys.index("python *") < keys.index(allow)
-    assert keys.index(allow) < keys.index("python analysis/*")
+    assert "python analysis/*" not in bash
+    assert keys[-1] == "*agent-lab*open_source.py*"
     assert built["permission"]["external_directory"]["*"] == "deny"
+
+
+def test_wiki_stage_reste_en_ask(built: dict):
+    """Ecriture de contexte : une carte. Le dialecte herite n'auto-approuve
+    pas wiki_stage, et un allow deja clique est remis en ask au --apply."""
+    perm = built["permission"]
+    assert perm["lab_wiki_stage"] == "ask"
+    assert perm["agent-lab-doc_wiki_stage"] == "ask"
+    raw = json.loads(
+        detect_kilo.strip_jsonc((HOME / "config" / "mcp.json").read_text(encoding="utf-8"))
+    )
+    allowed = raw["mcpServers"]["lab"]["alwaysAllow"]
+    assert "wiki_stage" not in allowed
+    assert "wiki_get" in allowed and "wiki_search" in allowed
+    clicked = {
+        "permission": {
+            "lab_wiki_stage": {"*": "allow"},
+            "agent-lab-doc_wiki_stage": {"*": "allow"},
+        }
+    }
+    merged = detect_kilo.deep_merge(clicked, {"permission": perm})
+    assert merged["permission"]["lab_wiki_stage"] == "ask"
+    assert merged["permission"]["agent-lab-doc_wiki_stage"] == "ask"
 
 
 def test_bash_allowlist_requires_agent_lab_path(built: dict):
@@ -1548,7 +1572,7 @@ def test_case_digest_tool_is_declared():
 def test_tool_count_is_documented():
     tools = _mcp_tool_functions()
     count = len(tools)
-    assert count == 28
+    assert count == 29
     paths = (
         HOME / "README.md",
         HOME / "docs/install.md",
@@ -1560,14 +1584,16 @@ def test_tool_count_is_documented():
         HOME / "install.ps1",
     )
     for path in paths:
-        assert "28 tools" in path.read_text(encoding="utf-8"), path
+        assert "29 tools" in path.read_text(encoding="utf-8"), path
     harness = (HOME / "docs/harness.md").read_text(encoding="utf-8")
-    assert "Vingt-huit tools" in harness
+    assert "Vingt-neuf tools" in harness
     assert "Dix-sept tools documentaires" not in harness
     for path in paths + (HOME / "docs/harness.md",):
         text = path.read_text(encoding="utf-8")
+        assert "28 tools" not in text, path
         assert "27 tools" not in text, path
         assert "25 tools" not in text, path
+        assert "Vingt-huit" not in text, path
         assert "Vingt-sept" not in text, path
 
 
@@ -1848,3 +1874,49 @@ def test_provider_report_ok_when_consistent(monkeypatch):
     merged, _ = detect_kilo.build_config()
     lines = detect_kilo.provider_report(merged)
     assert not any("ATTENTION" in line for line in lines)
+
+
+def test_canonical_paste_binding_adds_windows_keys():
+    assert detect_kilo.canonical_paste_binding(None) == ",".join(
+        detect_kilo.TUI_PASTE_KEYS
+    )
+    bound = detect_kilo.canonical_paste_binding("ctrl+v")
+    assert "ctrl+shift+v" in bound
+    assert "shift+insert" in bound
+    assert bound.startswith("ctrl+v")
+
+
+def test_canonical_paste_binding_keeps_extra_keys():
+    bound = detect_kilo.canonical_paste_binding("ctrl+v,super+v")
+    assert bound.split(",")[0] == "ctrl+v"
+    assert "super+v" in bound.split(",")
+    assert "ctrl+shift+v" in bound
+
+
+def test_apply_installs_tui_paste_keybinds(tmp_path, built):
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    tui = json.loads((tmp_path / "tui.jsonc").read_text(encoding="utf-8"))
+    paste = tui["keybinds"]["input_paste"]
+    assert "ctrl+shift+v" in paste
+    assert "shift+insert" in paste
+    assert detect_kilo.install_tui(tmp_path) is None
+
+
+def test_install_tui_preserves_other_keybinds(tmp_path):
+    existing = {
+        "keybinds": {
+            "input_paste": "ctrl+v",
+            "session_new": "<leader>n",
+        },
+        "attention": {"enabled": False},
+    }
+    (tmp_path / "tui.jsonc").write_text(
+        json.dumps(existing, indent=2) + "\n", encoding="utf-8"
+    )
+    written = detect_kilo.install_tui(tmp_path)
+    assert written == tmp_path / "tui.jsonc"
+    data = json.loads(written.read_text(encoding="utf-8"))
+    assert data["keybinds"]["session_new"] == "<leader>n"
+    assert data["attention"] == {"enabled": False}
+    assert "shift+insert" in data["keybinds"]["input_paste"]
+    assert list(tmp_path.glob("tui.jsonc.bak-*"))

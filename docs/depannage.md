@@ -14,20 +14,21 @@ bloquent pas.
 |---|---|---|
 | Écriture refusée : Brouillon long… | Livrable de plus de trois `## ` sans reprise par note | Créer `output/reprise/<nom>.md` (format doc-write) ou lancer `/reprendre` pour reprendre le fil |
 | L'agent perd le fil, aucune compaction | Modèle sans fenêtre déclarée, `compaction.auto` désactivé, résumé envoyé à un modèle injoignable | `python config\detect_kilo.py` ; `LAB_MODEL_CONTEXT` pour les modèles listés ; `LAB_COMPACTION_MODEL=session` si un ancien modèle de résumé traîne ; `install.ps1 -ApplyConfig` ; fermer puis rouvrir VS Code |
-| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 28 tools ; ouvrir le dossier **affaire** |
+| L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 29 tools ; ouvrir le dossier **affaire** |
 | `code dossier` ouvre un VS Code sans Kilo / mauvaise version | Deux installs : `C:\Program Files\…` avant `%LOCALAPPDATA%\Programs\…` dans le PATH | Ouvrir avec `& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe" <affaire>`. Voir [ACCEPTANCE.md](ACCEPTANCE.md) |
 | `Copy-Item` : `DirectoryExist` sur `affaire-acceptation` | Relance du bloc de préparation sans `-Force` | `Copy-Item … -Recurse -Force`, ou supprimer `%TEMP%\affaire-acceptation` puis relancer |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | `carte_fts` ne trouve rien alors que des extraits existent | Index FTS bâti avant le correctif (extraits jugés périmés) | Supprimer `<projet>\.agent-lab\fts.sqlite` ou `%LOCALAPPDATA%\agent-lab\fts\*.sqlite`, puis relancer `carte_fts`. |
 | `doc_extract` répond `unsupported` sur un `.msg` ou `.eml` | Format non pris en charge | Voir « Mails isolés » dans [usage.md](usage.md) (section Mail PST) : imprimer en PDF ou passer par `/mail`. |
 | Inventaire vide | Fichiers hors `sources/` | `/intake`, accepter le déplacement, ou ranger à la main |
-| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 28 tools |
+| L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 29 tools |
 | Clic sur citation : mauvaise page ou rien | Lecteur absent, ou PDF déplacé | SumatraPDF installé (priorité), ou Acrobat Reader, ou repli lecteur défaut (page 1). `LAB_SUMATRA` / `LAB_ACROBAT` seulement vers `SumatraPDF.exe` ou un exécutable Adobe listé. Tool `doc_open_source` |
 | Boîte « citation non reconnue » (Win+Alt+O) | Texte sélectionné hors format `[../extracts/….pdf.md#page:N]` ou `.docx.md` / `.xlsx.md` / `.pptx.md` | Copier une citation du brouillon ; voir `doc_check_citations` |
 | Win+Alt+O : mauvaise page ou lecteur par défaut | Ni SumatraPDF ni Acrobat détecté | Installer SumatraPDF (priorité) ou Reader/Acrobat ; `LAB_SUMATRA` / `LAB_ACROBAT` ; repli `startfile` ouvre en page 1 |
 | Second PDF visible seulement ~40 s après, dans un onglet | Acrobat Reader réutilise l'instance déjà ouverte | Installer SumatraPDF : `open_source.py` l'utilise en priorité (`-reuse-instance`, onglets rapides). Repli Acrobat : `/n` ou désactiver l'affichage des fichiers en ligne dans Reader |
 | Clic dans un PDF livrable : mauvaise page | Lecteur ne suit pas le GoToR relatif `../sources/` | SumatraPDF 3.5+ ou Acrobat. Le lien est standard ; pas de changement côté `write_office` |
 | Clic dans l’aperçu `output/*.md` sans effet | Extension cite absente, VS Code pas rouvert, ou lecture dans Cursor | `install.ps1`, fermer rouvrir **VS Code**. `doctor.py` : NOTE « Extension VS Code cite ». Réglage `agentlab.home` si `AGENT_LAB_HOME` invisible à chaud |
+| Coller dans le CLI Kilo : rien, le TUI suggère Ctrl+Shift+V | Windows Terminal intercepte le collage ; le TUI n'écoute que Ctrl+V | Relancer via **ouvrir le chat** (Console Host). `Alt+V` aussi. `detect_kilo.py --apply` pose `tui.jsonc` |
 | `kilo.exe` introuvable depuis « Ouvrir le chat » | Extension Kilo pas installée ou hors PATH | `KILO_EXE` vers `…\kilocode.kilo-code-*\bin\kilo.exe`. Puis `install.ps1 -ApplyConfig` |
 | `kilo.exe` introuvable (Win+Alt+C) | Extension Kilo absente | `KILO_EXE` vers `kilocode.kilo-code-*\bin\kilo.exe` ; même correctif que « Ouvrir le chat » |
 | Raccourci clavier (Win+Alt+A/O/C) sans effet | Conflit avec un autre logiciel, script AHK non lancé, ou AutoHotkey v2 absent | Vérifier l'icône AHK dans la zone de notification ; tester les combinaisons ou les changer en tête de `tools/agent-lab.ahk` ; `.\install.ps1 -InstallAhk` |
@@ -76,7 +77,9 @@ bloquent pas.
 | Modèle qui n'enchaîne pas / n'appelle pas les tools | Mauvais Model ID, thinking allumé sur Flash | Vérifier `MODEL_FLASH` vs `MODEL_QWEN_THINK` dans `kilo.jsonc` |
 | `chef` ne raisonne pas | Un seul ID Qwen côté gateway | Demander `MODEL_QWEN_THINK` distinct à l'admin |
 | `pymupdf4llm` refuse de s'importer | Versions désappariées | `pip install --force-reinstall pymupdf pymupdf4llm` |
+| `install.ps1` étape 3 : `onnxruntime` / `Descripteur non valide` | pip a réécrit la DLL pendant qu'un Python du venv (MCP Kilo/Cursor) la tenait | Fermer Kilo et Cursor, `python -m pip install --force-reinstall onnxruntime`, relancer `.\install.ps1 -ApplyConfig` |
 | `install.ps1` meurt sur `py -3.13` | Ancien installeur | `git pull` : le stderr de `py.exe` n'est plus fatal |
+| `install.ps1` meurt à l'étape 3 sur `Traceback` / `NativeCommandError` | PowerShell 5.1 traite le stderr Python (`2>&1`) comme erreur fatale | `git pull` : le contrôle pymupdf n'utilise plus `2>&1` |
 | `case_lint` rouge **dans ce dépôt** | Le lint est fait pour une affaire | Normal. Ne pas « corriger » agent-lab |
 | Dialecte hérité, test d'acceptation n°2 échoue | `fileRegex` ne contrôle pas la lecture | Accepté. Compenser par les tests 1 et 5 de [ACCEPTANCE.md](ACCEPTANCE.md) |
 | Gateway timeout / 401 sur le VLM | Multimodal filtré, ou `LAB_LLM_API_KEY` vide dans `.env` | Laisser `vlm=off`. Le reste de la chaîne n'en dépend pas |

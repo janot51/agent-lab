@@ -45,7 +45,7 @@ Les barrières historiques, dans l'ordre où elles ont été franchies :
 2. `extract.py` — ancres `method:`, miroir, idempotence
 3. `case_lint.py` — refuse un parser, accepte `analysis/fit.py`
 4. `write_office.py` — DOCX / XLSX / PDF ouvrables, nombres coercés
-5. MCP — handshake 28 tools, parcours `init → inventory → extract → render-pages → write → lint` (+ `wiki_*` si creds, `mail_*` si l'index PST est là, `carte_*` si un `projet.json` est au-dessus)
+5. MCP — handshake 29 tools, parcours `init → inventory → extract → render-pages → write → lint` (+ `wiki_*` si creds, `mail_*` si l'index PST est là, `carte_*` si un `projet.json` est au-dessus)
 6. Config Kilo — `test_config.py` contre le schéma officiel
 7. Installeur + `doctor.py`
 
@@ -67,6 +67,8 @@ Les rejouer après tout changement de permissions, de skills ou de MCP.
 
 - **`pymupdf` et `pymupdf4llm` doivent avoir la même version.** Un upgrade
   partiel casse l'import. `doctor.py` le contrôle. `install.ps1` aussi.
+  `pymupdf_layout` tire `onnxruntime` : un `pip install` pendant que le MCP
+  tient la DLL échoue en `Descripteur non valide`. L'installeur retente 3 fois.
 - **`pymupdf4llm.use_layout()` est un état global**, sans `deactivate()`.
   `test_toggle_is_bidirectional` casse si on casse la bascule. Un extracteur
   qui laisse le moteur ONNX allumé vide les pages `native` suivantes.
@@ -78,6 +80,9 @@ Les rejouer après tout changement de permissions, de skills ou de MCP.
 - **PowerShell 7 + `py -3.13`** : stderr « No suitable Python runtime » est une
   erreur fatale si `$PSNativeCommandUseErrorActionPreference` n'est pas
   `$false`. Ne pas l'enlever.
+- **PowerShell 5.1 + `2>&1`** : un Traceback Python (import pymupdf) devient
+  `NativeCommandError` fatal avant `LASTEXITCODE`. Le contrôle fusionne stderr
+  côté Python (`sys.stderr=sys.stdout`). Ne pas remettre `2>&1` sur cet appel.
 - **Arguments MCP structurés** : un `dict` inline est mal formé une fois sur
   trois par Flash / Qwen. Rester scalaire.
 - **`case_dir` oublié** : défaut = CWD. Ne pas le rendre obligatoire.

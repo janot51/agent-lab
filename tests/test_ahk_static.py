@@ -151,6 +151,15 @@ def test_ahk_console_python_for_add_and_chat():
     assert "RunHelper(\"chat\", handoff, true)" in text
 
 
+def test_install_ps1_pymupdf_check_does_not_redirect_stderr():
+    text = INSTALL.read_text(encoding="utf-8")
+    assert 'pymupdf4llm.VERSION)" 2>&1' not in text
+    assert "sys.stderr=sys.stdout" in text
+    assert "foreach ($attempt in 1, 2, 3)" in text
+    assert "onnxruntime" in text
+    assert "Descripteur non valide" in text
+
+
 def test_install_ps1_declares_ahk_switches():
     text = INSTALL.read_text(encoding="utf-8")
     assert "[switch]$InstallAhk" in text
@@ -190,5 +199,16 @@ def test_install_ps1_has_no_registry_or_startup_writes():
 def test_install_ps1_ahk_warns_about_dsi():
     text = INSTALL.read_text(encoding="utf-8")
     assert "DSI" in text
+
+
+def test_install_ps1_chat_sendto_uses_conhost():
+    text = INSTALL.read_text(encoding="utf-8")
+    start = text.index("function Install-AgentLabSendTo")
+    end = text.index("function Uninstall-AgentLabSendTo")
+    block = text[start:end]
+    assert r"System32\conhost.exe" in block
+    assert 'agent-lab (ouvrir le chat)' in block
+    assert "-- " in block
+    assert "agentlab_chat.py" in block
 
 

@@ -148,11 +148,18 @@ def check_pymupdf_pairing(doc: Doctor) -> None:
             ),
         )
     except Exception as exc:
+        msg = str(exc)
+        fix = f'"{venv_python()}" -m pip install -r requirements.txt'
+        if "onnxruntime" in msg or "DLL load" in msg:
+            fix = (
+                f'fermer Kilo et Cursor, puis "{venv_python()}" '
+                "-m pip install --force-reinstall onnxruntime"
+            )
         doc.add(
             "Versions pymupdf et pymupdf4llm identiques",
             False,
             f"import impossible : {exc}",
-            fix=f'"{venv_python()}" -m pip install -r requirements.txt',
+            fix=fix,
         )
 
 
@@ -438,6 +445,7 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "case_init",
         "case_lint",
         "doc_extract",
+        "doc_extract_annot",
         "doc_inventory",
         "doc_stage_image",
         "doc_render_pages",

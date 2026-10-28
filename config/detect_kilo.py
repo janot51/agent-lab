@@ -1050,7 +1050,84 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
             print(f"  - {item}")
     for path in install_plugins(root):
         print(f"plugin : {path}")
+    tui_written = install_tui(root)
+    if tui_written:
+        print(f"tui : {tui_written}")
     return 0
+
+
+# Raccourcis que le TUI doit lire comme collage presse-papiers. Defaut Kilo :
+# seulement ctrl+v. Windows Terminal intercepte ctrl+v, ctrl+shift+v et
+# shift+insert pour coller du texte dans le PTY ; le TUI ne les voit pas, et
+# le collage par sequence ne remplit pas l'invite. On les rebind vers
+# input_paste (lecture clipboard). alt+v n'est pas vole par le terminal.
+TUI_PASTE_KEYS = ("ctrl+v", "ctrl+shift+v", "shift+insert", "alt+v")
+
+
+def tui_config_path(root: Path) -> Path:
+    jsonc = root / "tui.jsonc"
+    json_ = root / "tui.json"
+    if jsonc.is_file():
+        return jsonc
+    if json_.is_file():
+        return json_
+    return jsonc
+
+
+def _paste_keys_from_value(value: Any) -> list[str]:
+    if value is None or value is False:
+        return []
+    if isinstance(value, str):
+        return [
+            part.strip().lower()
+            for part in value.split(",")
+            if part.strip() and part.strip().lower() not in {"none", "false"}
+        ]
+    if isinstance(value, list):
+        keys: list[str] = []
+        for item in value:
+            keys.extend(_paste_keys_from_value(item))
+        return keys
+    if isinstance(value, dict):
+        return _paste_keys_from_value(value.get("key"))
+    return []
+
+
+def canonical_paste_binding(existing: Any) -> str:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for key in _paste_keys_from_value(existing) + list(TUI_PASTE_KEYS):
+        if key in seen:
+            continue
+        seen.add(key)
+        ordered.append(key)
+    return ",".join(ordered)
+
+
+def install_tui(root: Path) -> Path | None:
+    """Ajoute les raccourcis de collage Windows dans tui.jsonc, sans retirer
+    les autres keybinds deja presentes."""
+    path = tui_config_path(root)
+    existing = read_jsonc(path) if path.is_file() else {}
+    if not isinstance(existing, dict):
+        existing = {}
+    keybinds = existing.get("keybinds")
+    if not isinstance(keybinds, dict):
+        keybinds = {}
+        existing = dict(existing)
+        existing["keybinds"] = keybinds
+    new_bind = canonical_paste_binding(keybinds.get("input_paste"))
+    if keybinds.get("input_paste") == new_bind:
+        return None
+    root.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        backup(path)
+    keybinds["input_paste"] = new_bind
+    existing["keybinds"] = keybinds
+    path.write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return path
 
 
 def install_plugins(root: Path) -> list[Path]:

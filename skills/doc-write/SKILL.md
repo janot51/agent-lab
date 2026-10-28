@@ -25,9 +25,11 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    Statut :, …), sans titre ni puce sur les étiquettes.
    Aucune ligne de la reprise ne commence par `#`.
    Pose une seule section par `edit` sur la
-   dernière ligne non vide (400 mots au plus). Coche la case avec la date, mets
-   à jour « Prochaine étape ». S'arrête : plus aucun outil dans ce tour ; le
-   suivant est `/reprendre` ou un nouveau message. Promotion : un fait ancré,
+   dernière ligne non vide (500 mots au plus). Le plafond vaut par `edit`,
+   jamais par section : une section inachevée reste décochée, le tour suivant
+   continue sur la dernière ligne non vide. Coche la case avec la date seulement
+   une fois la section posée, mets à jour « Prochaine étape ». S'arrête : plus
+   aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message. Promotion : un fait ancré,
    une valeur `method:vlm` ou `method:ocr`, une contradiction ou une décision
    qui vaut au-delà de cette note vont dans NOTES.md tout de suite (Eliza ou
    chef l'écrit ; deliver rend un bloc `### À AJOUTER DANS NOTES.md`), avant de
