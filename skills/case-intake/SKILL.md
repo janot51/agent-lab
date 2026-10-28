@@ -1,17 +1,17 @@
 ---
 name: case-intake
 description: >-
-  Normalise a new engineering case folder and inventory its documents before any
-  analysis. Use when the user opens a folder of mixed documents, says "nouvelle
-  affaire", "prépare ce dossier", "range ce répertoire", "qu'est-ce qu'il y a
-  dans ce dossier", "fais l'inventaire", "on démarre une nouvelle étude", or
-  when the workspace contains PDF, DOCX, XLSX, XLS, PPTX or CSV files with no
-  sources/ extracts/ output/ layout yet. Also use when the user pastes an image
-  in chat and says "sauvegarde cette image", "enregistre la capture", "mets
-  l'image du chat dans sources", "save this screenshot to sources", or wants
-  that image referenced from NOTES.md. Creates the folder convention, drops
-  the AGENTS.md and NOTES.md context files, and reports real page, sheet and
-  slide counts. Does NOT extract content.
+  Normaliser un nouveau dossier d'affaire et inventorier ses documents avant
+  toute analyse. À utiliser quand l'utilisateur ouvre un dossier de documents
+  mélangés, dit "nouvelle affaire", "prépare ce dossier", "range ce
+  répertoire", "qu'est-ce qu'il y a dans ce dossier", "fais l'inventaire",
+  "on démarre une nouvelle étude", ou quand le workspace contient des PDF,
+  DOCX, XLSX, XLS, PPTX ou CSV sans layout sources/ extracts/ output/. Aussi
+  s'il colle une image et dit "sauvegarde cette image", "enregistre la
+  capture", "mets l'image du chat dans sources", "save this screenshot to
+  sources", ou veut cette image citée depuis NOTES.md. Pose la convention de
+  dossiers, dépose AGENTS.md et NOTES.md, rapporte les vrais comptages de
+  pages, feuilles et diapos. N'extrait pas le contenu.
 ---
 
 # case-intake

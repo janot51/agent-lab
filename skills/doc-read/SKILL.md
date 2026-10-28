@@ -1,19 +1,19 @@
 ---
 name: doc-read
 description: >-
-  Read and extract content from binary documents: PDF, DOCX, DOC, XLSX, XLSM,
-  XLSB, XLS, ODS, PPTX, CSV, TSV. Use whenever the user says "lis ce PDF",
-  "extrais le tableau page 12", "que dit cette datasheet", "ouvre ce Word",
-  "récupère les valeurs de ce classeur", "dépouille ces documents", "cherche
-  dans ces fichiers", "commentaires du PDF", "annotations", "notes Acrobat",
-  or refers to any .pdf .docx .xlsx .xls .pptx .csv file.
-  Also use when a read_file call on a document returned binary noise or was
-  denied. Also use when the user says "rends la page 4", "schéma page 12",
-  "vision sur cette page", "convertis les pages 3 et 4", "analyse la figure 2",
-  or needs a full PDF page as PNG because the extract Markdown cannot show a
-  figure. A figure number is NOT a PDF page number. NEVER write
-  your own parser with pymupdf, fitz, pdfplumber, python-docx, openpyxl,
-  python-pptx, markitdown or pandas.read_excel.
+  Lire et extraire le contenu de documents binaires : PDF, DOCX, DOC, XLSX,
+  XLSM, XLSB, XLS, ODS, PPTX, CSV, TSV. À utiliser quand l'utilisateur dit
+  "lis ce PDF", "extrais le tableau page 12", "que dit cette datasheet",
+  "ouvre ce Word", "récupère les valeurs de ce classeur", "dépouille ces
+  documents", "cherche dans ces fichiers", "commentaires du PDF",
+  "annotations", "notes Acrobat", ou désigne un fichier .pdf .docx .xlsx
+  .xls .pptx .csv. Aussi si read_file a renvoyé du bruit binaire ou a été
+  refusé. Aussi "rends la page 4", "schéma page 12", "vision sur cette page",
+  "convertis les pages 3 et 4", "analyse la figure 2", ou une page PDF entière
+  en PNG parce que l'extrait Markdown ne montre pas une figure. Un numéro de
+  figure n'est PAS un numéro de page PDF. Jamais de parseur maison : pymupdf,
+  fitz, pdfplumber, python-docx, openpyxl, python-pptx, markitdown,
+  pandas.read_excel.
 ---
 
 # doc-read

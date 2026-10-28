@@ -1,17 +1,17 @@
 ---
 name: vision
 description: >-
-  Vision skill: describe a pasted image, figure, screenshot, schema, plot,
-  capture or PNG when the current model cannot see. Triggers include coller
-  une image, "décris cette image", "analyse le schéma", "analyse cette
-  figure", "que montre ce graphique", "vision", "regarde cette capture",
-  "load the vision skill", "I need vision", DeepSeek without vision,
-  albert/deepseek-v4-flash, delegate to Gemma, albert/gemma-4-31b-it.
-  Also sources/images/*.png and extracts/*.pdf.pN.png. This file is the
-  vision skill. The model in this chat decides first: if it has vision
-  (Gemma, Qwen), it describes the pixels itself. A text model
-  (DeepSeek, albert/deepseek-v4-flash) calls doc_describe_image. It does
-  not call task agent vision. Do not invent pixels. Do not delegate if you can see.
+  Décrire une image collée, une figure, une capture, un schéma, un graphique
+  ou un PNG quand le modèle du chat ne voit pas. Déclencheurs : coller une
+  image, "décris cette image", "analyse le schéma", "analyse cette figure",
+  "que montre ce graphique", "vision", "regarde cette capture", "load the
+  vision skill", "I need vision", DeepSeek sans vision,
+  albert/deepseek-v4-flash, déléguer à Gemma, albert/gemma-4-31b-it. Aussi
+  sources/images/*.png et extracts/*.pdf.pN.png. Le modèle de ce chat tranche
+  d'abord : s'il a la vision (Gemma, Qwen), il décrit les pixels lui-même.
+  Un modèle texte (DeepSeek, albert/deepseek-v4-flash) appelle
+  doc_describe_image. Il n'appelle pas task agent vision. Ne pas inventer de
+  pixels. Ne pas déléguer si tu vois.
 ---
 
 # vision

@@ -172,7 +172,7 @@ Ce qui n'a pas sa place ici :
    `PERIME` si le sha256 de la source ne matche plus le meta. `LIEN` si
    `output/` ou `analysis/` cite `sources/` ou `extracts/` sans `../`
 5. Contrats d'échec dans les skills — « STOP et remonte », pas « accomplis »
-6. Descriptions de skills bilingues, bourrées d'extensions et de verbes
+6. Descriptions de skills en français, bourrées d'extensions et de verbes
 
 Le verrou 0 n'est **pas exprimable** dans le dialecte Kilo hérité (`fileRegex`
 contrôle l'écriture). `detect_kilo.py` l'annonce. Sur ce dialecte, s'appuyer

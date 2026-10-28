@@ -1,13 +1,14 @@
 ---
 name: mail
 description: >-
-  Search the local Outlook PST index and stage a chosen message into the case.
-  Use when the user says "mail", "outlook", "PST", "boîte mail", "inbox",
-  "analyser le mail de", "le mail de Pierre", "aujourd'hui", "hier",
-  "carte EP", "pièce jointe du mail", or asks to find a message by sender,
-  date and subject. Tools: mail_search, mail_get, mail_stage, mail_unstage,
-  mail_export_attachment. Read-only on the PST. Never write a PST parser,
-  never copy a PST, never treat a mail number as a measurement.
+  Chercher dans l'index PST Outlook local et ancrer un message choisi dans
+  l'affaire. À utiliser quand l'utilisateur dit "mail", "outlook", "PST",
+  "boîte mail", "inbox", "analyser le mail de", "le mail de Pierre",
+  "aujourd'hui", "hier", "carte EP", "pièce jointe du mail", ou demande un
+  message par expéditeur, date et sujet. Tools : mail_search, mail_get,
+  mail_stage, mail_unstage, mail_export_attachment. Lecture seule sur le PST.
+  Jamais de parseur PST, jamais copier un PST, jamais traiter un chiffre de
+  mail comme une mesure.
 ---
 
 # mail

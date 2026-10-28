@@ -1,14 +1,15 @@
 ---
 name: wiki
 description: >-
-  Search and read the company Confluence wiki (CNES, space ATHENA-XIFU / X-IFU)
-  as house memory and procedures, never as a datasheet. Use when the user says
-  "cherche dans Confluence", "wiki CNES", "ATHENA-XIFU", "X-IFU", "on a déjà
-  tranché ça quelque part ?", "quelle procédure s'applique", "spec interne",
-  "mémoire d'affaire 2023", or needs an intranet page URL. Tools: wiki_search,
-  wiki_get, wiki_stage, wiki_unstage. Read-only on Confluence. Never wiki_create, never download
-  attachments, never treat a wiki number as a measurement unless NOTES.md
-  adopts that internal spec.
+  Chercher et lire le wiki Confluence interne (CNES, espace ATHENA-XIFU /
+  X-IFU) comme mémoire maison et procédures, jamais comme une datasheet. À
+  utiliser quand l'utilisateur dit "cherche dans Confluence", "wiki CNES",
+  "ATHENA-XIFU", "X-IFU", "on a déjà tranché ça quelque part ?", "quelle
+  procédure s'applique", "spec interne", "mémoire d'affaire 2023", ou a
+  besoin de l'URL d'une page intranet. Tools : wiki_search, wiki_get,
+  wiki_stage, wiki_unstage. Lecture seule sur Confluence. Jamais wiki_create,
+  jamais télécharger une PJ, jamais traiter un chiffre wiki comme une mesure
+  sauf si NOTES.md adopte cette spec interne.
 ---
 
 # wiki

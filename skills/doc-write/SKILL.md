@@ -1,14 +1,13 @@
 ---
 name: doc-write
 description: >-
-  Produce Office and PDF deliverables: DOCX reports, XLSX workbooks, PDF
-  documents. Use when the user says "sors un Word", "génère un rapport",
-  "fais-moi un Excel", "produis le PV", "exporte en PDF", "rédige le compte
-  rendu", "mets ça dans un tableau Excel", "brouillon long", "output/reprise/",
-  "reprise",
-  "une section par tour", or asks for any .docx .xlsx .pdf output. NEVER build
-  the file yourself with python-docx, openpyxl, python-pptx, reportlab or a
-  LibreOffice command line.
+  Produire des livrables Office et PDF : rapports DOCX, classeurs XLSX,
+  documents PDF. À utiliser quand l'utilisateur dit "sors un Word", "génère
+  un rapport", "fais-moi un Excel", "produis le PV", "exporte en PDF",
+  "rédige le compte rendu", "mets ça dans un tableau Excel", "brouillon
+  long", "output/reprise/", "reprise", "une section par tour", ou demande un
+  .docx .xlsx .pdf. Ne jamais construire le fichier soi-même avec python-docx,
+  openpyxl, python-pptx, reportlab ou une ligne de commande LibreOffice.
 ---
 
 # doc-write

@@ -1,11 +1,12 @@
 ---
 name: harness-demande
 description: >-
-  Déposer une demande d'amélioration du harnais dans demandes/. Use when a
-  tool is missing, a permission blocks the right gesture, a skill procedure
-  is wrong for what just happened, or the user says "retour d'expérience",
-  "/retour", "note pour le harnais", "demande d'amélioration". Write only
-  demandes/*.md. Never edit agents, skills, scripts, or kilo.base.jsonc.
+  Déposer une demande d'amélioration du harnais dans demandes/. À utiliser
+  quand un outil manque, qu'une permission bloque le bon geste, qu'une
+  procédure de skill est fausse pour ce qui vient d'arriver, ou que
+  l'utilisateur dit "retour d'expérience", "/retour", "note pour le harnais",
+  "demande d'amélioration". Écrire seulement demandes/*.md. Ne jamais éditer
+  agents, skills, scripts, ni kilo.base.jsonc.
 ---
 
 # harness-demande
@@ -24,8 +25,8 @@ Pas à chaque tour. Pas pour réécrire l'affaire, une note ou un livrable.
 ## Procédure
 
 1. Lis seulement le fichier de consigne visé : une fiche `agents/*.md`, un `skills/**/SKILL.md`, un fichier de `templates/`, ou le gabarit d'une commande dans `config/kilo.base.jsonc`. Pas `.env`, pas `.venv`, pas le dépôt en entier.
-2. Crée le dossier `demandes/` s'il manque. Il est à la racine du dépôt agent-lab, pas dans l'affaire.
-3. Écris un seul fichier `demandes/AAAA-MM-JJ-<mot-court>.md`. N'en écrase pas un autre.
+2. Le dossier `demandes/` est à la racine du harnais, pas dans l'affaire. Ce skill vit dans `<racine>/skills/harness-demande/SKILL.md` : `<racine>` est le chemin de ce fichier, moins `skills/harness-demande/SKILL.md`. Crée `demandes/` s'il manque. Écris avec ce chemin complet. Un `demandes/` relatif au dossier ouvert irait dans l'affaire : interdit.
+3. Écris un seul fichier `<racine>/demandes/AAAA-MM-JJ-<mot-court>.md`. N'en écrase pas un autre.
 
 ```markdown
 ---

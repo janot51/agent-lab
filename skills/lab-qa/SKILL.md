@@ -1,13 +1,13 @@
 ---
 name: lab-qa
 description: >-
-  Answer technical questions by cross-referencing the extracted sources of a
-  case, with citations, SI units and explicit contradictions. Use when the user
-  asks "que disent les sources sur...", "compare ces deux fournisseurs", "quelle
-  est la valeur de...", "est-ce cohérent", "croise les documents", "y a-t-il une
-  contradiction", "résume ce que disent ces documents", or any factual question
-  about documents already extracted into extracts/. Never answers from general
-  knowledge.
+  Répondre à des questions techniques en croisant les extraits de l'affaire,
+  avec citations, unités SI et contradictions explicites. À utiliser quand
+  l'utilisateur demande "que disent les sources sur...", "compare ces deux
+  fournisseurs", "quelle est la valeur de...", "est-ce cohérent", "croise les
+  documents", "y a-t-il une contradiction", "résume ce que disent ces
+  documents", ou toute question de fait sur des documents déjà extraits dans
+  extracts/. Jamais de réponse tirée de la culture générale.
 ---
 
 # lab-qa
