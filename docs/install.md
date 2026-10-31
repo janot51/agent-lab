@@ -78,6 +78,24 @@ d'un agent, c'est modifier `model:` dans `agents/<nom>.md` (les 7 lignes pour
 revenir à Sidonie), puis `.\install.ps1 -ApplyConfig`. Détail :
 [.env.example](../.env.example).
 
+### Agent Grok, opt-in
+
+Vide, `MODEL_GROK` laisse l'agent désactivé. `doctor` ne le signale pas.
+Pour l'ouvrir sur une affaire de test :
+
+```powershell
+kilo auth login -p xai
+```
+
+Choisir **xAI Grok OAuth (SuperGrok Subscription)**. Aucune clé dans `.env`
+ni dans le dépôt. Puis, dans `.env`, l'id qualifié affiché par Kilo, par
+exemple `MODEL_GROK=xai/grok-4`. Ajouter `xai` à `enabled_providers` dans
+le `kilo.jsonc` local (pas dans `config/kilo.base.jsonc`), puis
+`.\install.ps1 -ApplyConfig`. Le prochain apply conserve cette ligne : le
+sélecteur d'Eliza peut alors proposer Grok. Ne pas changer le modèle
+d'Eliza sur une affaire réelle. Ouvrir l'agent **Grok** dans le dossier de
+l'affaire de test.
+
 ### Qui lit `.env` ?
 
 | Consommateur | Lit `.env` ? | Sinon |

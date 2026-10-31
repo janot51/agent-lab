@@ -137,6 +137,23 @@ def apply_lab_agent_policy(config: dict[str, Any]) -> None:
             if name in base_commands:
                 commands[name] = dict(base_commands[name])
 
+    apply_grok_opt_in(agents)
+
+
+def apply_grok_opt_in(agents: dict[str, Any]) -> None:
+    """Grok n'est au menu que si MODEL_GROK est un id provider/modele.
+
+    Vide ou sans barre oblique : l'agent est remplace par disable. Pas de
+    repli A-RENSEIGNER, pour que doctor reste vert sur les autres machines.
+    """
+    if "grok" not in agents:
+        return
+    model = env_value("MODEL_GROK", "").strip()
+    if "/" not in model:
+        agents["grok"] = {"disable": True}
+        return
+    agents["grok"]["model"] = model
+
 
 # --------------------------------------------------------------------------- #
 # Emplacements et lecture
@@ -393,6 +410,9 @@ def substitutions() -> dict[str, str]:
         # Agent `vision`. ID nu → prefixe sidonie/ dans le frontmatter.
         # ID deja qualifie (albert/gemma-4-31b-it) → voir render_agents.
         "{{MODEL_VISION}}": env_value("MODEL_VISION", "A-RENSEIGNER-vision"),
+        # Opt-in. Vide : apply_grok_opt_in desactive l'agent. Pas de
+        # A-RENSEIGNER, sinon doctor le signalerait sur chaque machine.
+        "{{MODEL_GROK}}": env_value("MODEL_GROK", ""),
     }
 
 

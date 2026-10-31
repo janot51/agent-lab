@@ -165,8 +165,9 @@ Ce qui n'a pas sa place ici :
    `output/**/*.md` couvre un fichier dans un sous-dossier quand l'affaire
    est elle-même la racine git.
    `external_directory` refuse d'abord tout chemin hors du dossier ouvert,
-   puis autorise le dépôt du harnais. Eliza et Chef peuvent donc le lire.
-   Leur fiche referme l'écriture sur ce dépôt, sauf `demandes/*.md`.
+   puis autorise le dépôt du harnais. Eliza, Chef et Grok peuvent donc le lire.
+   Eliza et Chef referment l'écriture sur ce dépôt, sauf `demandes/*.md`.
+   Grok referme toute l'écriture du dépôt, y compris `demandes/`.
    La carte passe par le MCP, hors de ces permissions.
 4. `produced_by` dans les extraits + `case_lint.py` — preuve après coup.
    `PERIME` si le sha256 de la source ne matche plus le meta. `LIEN` si
@@ -202,6 +203,7 @@ collègue : on le sélectionne dans le menu, on ne le cache pas.
 | `deliver` | all | Albert DeepSeek V4 Flash | `output/` seulement (pas `extracts/**`) | `write_office.py` |
 | `qa` | all | Albert DeepSeek V4 Flash | **rien** | **rien** |
 | `vision` | all | Albert Gemma 4 31B (entrée image) | **rien** | **rien** ; lit un PNG déjà là |
+| `grok` | primary | `MODEL_GROK` (`xai/…`), absent si vide | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py`. Lit le dépôt du harnais, ne l'écrit pas | Siège d'essai dans le dossier ouvert. Pas de `task`. Mail, wiki et autres affaires refusés |
 
 `qa` appelle d'abord `doc_check_citations` sur `output/*.md` ou `NOTES.md`, puis
 instruit le reste. Il émet un bloc `### À AJOUTER DANS NOTES.md — Contradictions`.
@@ -224,6 +226,8 @@ Les modèles sont écrits dans `agents/*.md` (`23079f6`). `kilo.base.jsonc`
 déclare `albert` (2 modèles, Gemma en entrée image, sans fenêtre) et
 `sidonie`, tous deux dans `enabled_providers`. Le mécanisme `{{MODEL_*}}`
 reste disponible ; un ID qualifié n'est pas préfixé une seconde fois.
+`grok` est en plus : `MODEL_GROK` vide le désactive. Un id `xai/…` le met
+au menu, sans ajouter `xai` à `enabled_providers` du dépôt.
 
 ## Demande d'amélioration
 

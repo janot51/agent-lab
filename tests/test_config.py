@@ -129,7 +129,9 @@ def test_mcp_declaration_matches_schema_shape(built: dict):
 
 def test_all_agents_are_built_from_markdown(built: dict):
     agents = built["agent"]
-    custom = {"plan", "eliza", "chef", "ingest", "deliver", "qa", "vision", "lint"}
+    custom = {
+        "plan", "eliza", "chef", "ingest", "deliver", "qa", "vision", "lint", "grok",
+    }
     assert set(agents) == custom | set(detect_kilo.DISABLED_KILO_AGENTS)
     for name in detect_kilo.SYSTEM_KILO_AGENTS:
         assert name not in agents, name
@@ -323,6 +325,82 @@ def test_qa_is_strictly_read_only(built: dict):
     assert permission["edit"] == {"*": "deny"}
     assert permission["bash"] == {"*": "deny"}
     assert permission["task"] == "deny"
+
+
+GROK_EXIT_TOOLS = (
+    "wiki_search",
+    "wiki_get",
+    "wiki_stage",
+    "wiki_unstage",
+    "mail_search",
+    "mail_get",
+    "mail_stage",
+    "mail_unstage",
+    "mail_export_attachment",
+    "carte_search",
+    "carte_get",
+    "carte_stage",
+    "carte_unstage",
+    "carte_report",
+)
+
+
+def _config_with_grok(monkeypatch, model: str) -> tuple[dict, list[str]]:
+    real = detect_kilo.env_value
+
+    def fake(name, fallback):
+        if name == "MODEL_GROK":
+            return model
+        return real(name, fallback)
+
+    monkeypatch.setattr(detect_kilo, "env_value", fake)
+    return detect_kilo.build_config()
+
+
+def test_grok_disabled_when_model_empty_or_bare(monkeypatch):
+    for model in ("", "grok-4"):
+        config, todo = _config_with_grok(monkeypatch, model)
+        assert config["agent"]["grok"] == {"disable": True}
+        assert "MODEL_GROK" not in todo
+        assert "xai" not in config["enabled_providers"]
+
+
+def test_grok_enabled_stays_inside_the_open_case(monkeypatch):
+    config, todo = _config_with_grok(monkeypatch, "xai/grok-4")
+    assert "MODEL_GROK" not in todo
+    assert config["enabled_providers"] == ["sidonie", "albert"]
+    grok = config["agent"]["grok"]
+    assert grok["model"] == "xai/grok-4"
+    assert grok["mode"] == "primary"
+    assert grok["options"]["displayName"] == "Grok"
+    assert "disable" not in grok
+    assert "hidden" not in grok
+    permission = grok["permission"]
+    assert permission["task"] == "deny"
+    assert permission["bash"] == {"*": "deny"}
+    assert permission["background_process"] == {"*": "deny"}
+    for tool in GROK_EXIT_TOOLS:
+        assert permission[f"lab_{tool}"] == "deny"
+        assert permission[f"agent-lab-doc_{tool}"] == "deny"
+    assert "lab_carte_fts" not in permission
+    assert "lab_doc_extract" not in permission
+    edit = permission["edit"]
+    assert edit["*"] == "deny"
+    assert not any("demandes" in key for key in edit)
+    assert last_edit("Users/x/affaire/NOTES.md", edit) == "allow"
+    assert last_edit("Users/x/affaire/output/note.md", edit) == "allow"
+    assert last_edit("Users/x/affaire/analysis/fit.py", edit) == "allow"
+    assert last_edit("Users/x/affaire/extracts/a.md", edit) == "deny"
+    home = detect_kilo.HOME.as_posix()
+    assert last_edit(f"{home}/demandes/x.md", edit) == "deny"
+    assert last_edit(f"{home}/agents/eliza.md", edit) == "deny"
+    ext = permission["external_directory"]
+    assert ext["*"] == "deny"
+    assert last_edit(f"{home}/skills/doc-read/SKILL.md", ext) == "allow"
+    assert last_edit(f"{home}/agents/grok.md", ext) == "allow"
+    assert last_edit("D:/autre/readme.md", ext) == "deny"
+    read = permission["read"]
+    assert list(read).index("*") < list(read).index("**/*.png")
 
 
 @pytest.mark.parametrize("primary", ("eliza", "chef"))

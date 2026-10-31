@@ -24,7 +24,7 @@ ALLOWED_NEAR_CHECK = (
     "pas lancé",
 )
 
-SURFACE_AGENTS = ("eliza", "chef", "deliver", "ingest", "lint")
+SURFACE_AGENTS = ("eliza", "chef", "deliver", "ingest", "lint", "grok")
 SURFACE_SKILLS = ("doc-write", "case-intake", "doc-read", "carte", "mail")
 
 
