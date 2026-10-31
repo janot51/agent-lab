@@ -28,10 +28,12 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
    jamais par section : une section inachevée reste décochée, le tour suivant
    continue sur la dernière ligne non vide. Coche la case avec la date seulement
    une fois la section posée, mets à jour « Prochaine étape ». S'arrête : plus
-   aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message. Promotion : un fait ancré,
-   une valeur `method:vlm` ou `method:ocr`, une contradiction ou une décision
-   qui vaut au-delà de cette note vont dans NOTES.md tout de suite (Eliza ou
-   chef l'écrit ; deliver rend un bloc `### À AJOUTER DANS NOTES.md`), avant de
+   aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
+   Promotion : on ne copie dans NOTES.md que trois choses : une contradiction,
+   un chiffre issu d'une page `vlm` ou `ocr`, une décision qui vaut au-delà de
+   cette note. Une phrase déjà citée dans le brouillon n'est pas recopiée.
+   Ça va dans NOTES.md tout de suite (Eliza ou chef l'écrit ; deliver rend un
+   bloc `### À AJOUTER DANS NOTES.md`), avant de
    continuer la section, avec l'ancre ou « à confirmer ». Avant « Statut :
    terminé », Eliza ou chef appelle
    `case_digest(kind="reprise", files="verifier:<nom>")` ; « terminé » n'est

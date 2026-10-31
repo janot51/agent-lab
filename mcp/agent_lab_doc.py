@@ -424,7 +424,7 @@ def doc_inventory(case_dir: str = "", subdir: str = "sources") -> str:
         )
     elif pending and len(pending) < len(report["files"]):
         lines.append(
-            "A extraire seulement : "
+            "Sans miroir : "
             + ", ".join(pending)
             + ". Les fichiers DEJA EXTRAIT se lisent. Ne passe pas force, "
             "layout ni vlm sur eux."

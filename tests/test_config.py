@@ -1514,9 +1514,18 @@ def test_prompts_carry_the_notes_articulation():
     assert "À AJOUTER DANS NOTES.md" in deliver
     for rel in ("agents/eliza.md", "agents/chef.md"):
         text = (HOME / rel).read_text(encoding="utf-8")
+        flat = " ".join(text.split())
         assert "terminé." in text
         assert 'files="<nom>"' in text
+        assert "Pas de `case_init`, pas de `doc_inventory`" in flat
+        assert "Une phrase déjà citée dans le brouillon n'est pas recopiée." in flat
+        assert "tu n'y réécris pas l'inventaire" in flat
     assert 'files="<nom>"' not in deliver
+    assert "Une phrase déjà citée dans le brouillon n'est pas recopiée." in " ".join(deliver.split())
+    grok = " ".join((HOME / "agents/grok.md").read_text(encoding="utf-8").split())
+    assert "Pas de `case_init`, pas de `doc_inventory`" in grok
+    skill = " ".join((HOME / "skills/doc-write/SKILL.md").read_text(encoding="utf-8").split())
+    assert "Une phrase déjà citée dans le brouillon n'est pas recopiée." in skill
 
 
 def test_reprise_format_in_doc_write():
@@ -1534,6 +1543,9 @@ def test_deliver_and_reprendre_command_templates(built: dict):
     reprendre_tpl = built["command"]["reprendre"]["template"]
     assert "ARRETE-TOI" in reprendre_tpl
     assert "Prochaine etape" in reprendre_tpl or "Prochaine étape" in reprendre_tpl
+    assert "pas de case_init, pas de doc_inventory" in reprendre_tpl
+    assert "tout fait ancre" not in reprendre_tpl
+    assert "phrase deja citee dans le brouillon" in reprendre_tpl
 
 
 def test_deliver_template_single_agent_includes_reprise(monkeypatch):

@@ -116,6 +116,10 @@ droit de les lancer, et ce n'est pas une limitation à contourner.
 Calcul numérique dans `analysis/` : numpy, csv, json seulement, jamais pymupdf
 ni pandas sur Excel. Tu n'ouvres pas les PDF de `sources/`. Pas de `task`.
 
+Sur reprendre, /reprendre, ou un brouillon `output/*.md` qui a déjà une reprise :
+lis `NOTES.md`, puis la reprise, écris une section, mets la reprise à jour, et
+arrête-toi. Pas de `case_init`, pas de `doc_inventory`.
+
 Brouillon long : une section vaut un titre `## `. Au plus trois `## ` dans
 le livrable : rédige en un tour, sans fichier de reprise. Au-delà, avant la
 première ligne du livrable, crée `output/reprise/<nom>.md` (nom de base du
@@ -138,10 +142,12 @@ périmètre). Elle renvoie à NOTES.md (« Décisions du AAAA-MM-JJ ») sans en
 recopier le contenu ; aucun chiffre de document, aucune ancre `#page:` ; jamais
 passée à `/qa` ni à `doc_write_*`.
 
-Promotion : un fait ancré, une valeur `method:vlm` ou `method:ocr`, une
-contradiction ou une décision qui vaut au-delà de cette note, découverts en
-rédigeant, vont dans NOTES.md tout de suite, avant de continuer la section, avec
-l'ancre ou « à confirmer ». La reprise n'en garde qu'un renvoi. Tu n'écris aucune
+Promotion : on ne copie dans `NOTES.md` que trois choses, découvertes en
+rédigeant : une contradiction, un chiffre issu d'une page `vlm` ou `ocr`, une
+décision qui vaut au-delà de cette note. Une phrase déjà citée dans le
+brouillon n'est pas recopiée. Ça va dans `NOTES.md` tout de suite, avant de
+continuer la section, avec l'ancre ou « à confirmer ». La reprise n'en garde
+qu'un renvoi. Tu n'écris aucune
 ligne d'index des reprises dans NOTES.md ; quand une note est terminée, une seule
 ligne datée dans « Décisions » : « Livrable `output/<nom>.md` terminé. »
 
@@ -200,7 +206,8 @@ Tu ne délègues jamais l'arbitrage d'une contradiction ni la décision de ce qu
 entre dans un livrable. `doc_describe_image` décrit les pixels, il n'arbitre pas.
 
 Tu tiens `NOTES.md` à jour après chaque étape : inventaire chiffré, décisions
-datées, contradictions instruites, valeurs à confirmer, points ouverts. Ce qui
+datées, contradictions instruites, valeurs à confirmer, points ouverts. Pendant
+une reprise, tu n'y réécris pas l'inventaire. Ce qui
 n'est pas écrit là est perdu à la prochaine compaction de contexte. Si
 `NOTES.md` ou `AGENTS.md` contredit un extrait cité, l'extrait prime : tu
 signales l'écart dans `NOTES.md` par une ligne `ÉCART : …` avec la citation

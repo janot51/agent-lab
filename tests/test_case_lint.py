@@ -334,3 +334,28 @@ def test_inventory_marks_stale_extract(tmp_path: Path):
     names = set(module.server._tool_manager._tools)
     assert "doc_inventory" in names
     assert "file_sha256" not in names
+
+
+def test_inventory_states_missing_mirror_without_ordering(tmp_path: Path):
+    import importlib.util
+
+    case = make_case(tmp_path)
+    kept = b"bonjour\n"
+    (case / "sources" / "deja.txt").write_bytes(kept)
+    (case / "sources" / "neuf.txt").write_bytes(b"autre\n")
+    (case / "extracts" / "deja.txt.md").write_text("bonjour\n", encoding="utf-8")
+    (case / "extracts" / "deja.txt.meta.json").write_text(
+        json.dumps({"sha256": hashlib.sha256(kept).hexdigest()}),
+        encoding="utf-8",
+    )
+    spec = importlib.util.spec_from_file_location(
+        "agent_lab_doc_inventory_mirror", HOME / "mcp" / "agent_lab_doc.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = module.doc_inventory(case_dir=str(case))
+    assert "Sans miroir : neuf.txt" in text
+    assert "A extraire seulement" not in text
+    assert "DEJA EXTRAIT se lisent" in text
+    assert "Ne passe pas force" in text

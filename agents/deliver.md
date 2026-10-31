@@ -59,11 +59,13 @@ périmètre). Elle renvoie à NOTES.md (« Décisions du AAAA-MM-JJ ») sans en
 recopier le contenu ; aucun chiffre de document, aucune ancre `#page:` ; jamais
 passée à `/qa` ni à `doc_write_*`.
 
-Promotion : un fait ancré, une valeur `method:vlm` ou `method:ocr`, une
-contradiction ou une décision qui vaut au-delà de cette note, découverts en
-rédigeant, rends dans ta réponse un bloc `### À AJOUTER DANS NOTES.md` avec les
-lignes et leurs ancres ; Eliza ou chef les écrit, avant de continuer la section,
-avec l'ancre ou « à confirmer ». La reprise n'en garde qu'un renvoi.
+Promotion : on ne copie dans `NOTES.md` que trois choses, découvertes en
+rédigeant : une contradiction, un chiffre issu d'une page `vlm` ou `ocr`, une
+décision qui vaut au-delà de cette note. Une phrase déjà citée dans le
+brouillon n'est pas recopiée. Rends dans ta réponse un bloc
+`### À AJOUTER DANS NOTES.md` avec les lignes et leurs ancres ; Eliza ou chef
+les écrit, avant de continuer la section, avec l'ancre ou « à confirmer ».
+La reprise n'en garde qu'un renvoi.
 
 Quand la dernière case est cochée, tu le dis ; Eliza ou chef lance la
 vérification verifier:<nom> puis écrit terminé. Les cases sous « En attente : »
