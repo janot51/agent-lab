@@ -3,34 +3,21 @@
 // Copie par `config/detect_kilo.py --apply` dans `~/.config/kilo/plugin/`.
 // Avant chaque ecriture d'agent sur NOTES.md ou output/**/*.md, l'etat
 // courant de l'affaire est enregistre dans un depot git local, limite a ces
-// fichiers par le .gitignore ci-dessous. Une reecriture complete (`write`)
+// fichiers par le .gitignore. S'il disparait, il est remis sans demander.
+// Une reecriture complete (`write`)
 // d'un fichier existant est refusee : l'agent doit passer par `edit`.
 // Une erreur git ne bloque jamais l'agent.
 import type { Plugin } from "@kilocode/plugin"
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { GITIGNORE, MARKER, repairCaseGitignore } from "./case-gitignore.mjs"
 import {
   compactionContext,
   draftWriteBlocked,
   legacyRepriseNames,
   projectMarkdownAfterTool,
 } from "./lab-draft-guard.mjs"
-
-// Meme chaine que GIT_MARKER dans editors/vscode-cite/diff-logic.js.
-const MARKER = "# agent-lab : versionnage des Markdown de l'affaire"
-
-const GITIGNORE = [
-  MARKER,
-  "/*",
-  "!/.gitignore",
-  "!/NOTES.md",
-  "!/output/",
-  "/output/**",
-  "!/output/**/",
-  "!/output/**/*.md",
-  "",
-].join("\n")
 
 const FILE_TOOLS = new Set(["write", "edit", "multiedit"])
 const PATCH_TOOLS = new Set(["apply_patch", "patch"])
@@ -97,6 +84,21 @@ function gitOnce(root: string, args: string[]): Promise<{ code: number; stderr: 
   })
 }
 
+function gitOutput(root: string, args: string[]): Promise<{ code: number; stdout: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      "git",
+      ["--no-optional-locks", "-C", root, ...args],
+      { windowsHide: true, maxBuffer: 1024 * 1024 },
+      (err, stdout) =>
+        resolve({
+          code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0,
+          stdout: String(stdout ?? ""),
+        }),
+    )
+  })
+}
+
 // L'extension Git de VS Code tient parfois index.lock : on reessaie.
 async function git(root: string, args: string[]): Promise<number> {
   let out = await gitOnce(root, args)
@@ -109,16 +111,36 @@ async function git(root: string, args: string[]): Promise<number> {
 
 async function ensureRepo(root: string): Promise<boolean> {
   const ignore = path.join(root, ".gitignore")
-  const ours = () => existsSync(ignore) && readFileSync(ignore, "utf8").includes(MARKER)
-  if (existsSync(path.join(root, ".git"))) return ours()
-  if ((await git(root, ["init", "-q"])) !== 0) return false
-  await git(root, ["config", "gc.auto", "0"])
-  if (!existsSync(ignore)) {
-    writeFileSync(ignore, GITIGNORE, "utf8")
-  } else if (!ours()) {
-    writeFileSync(ignore, readFileSync(ignore, "utf8") + "\n" + GITIGNORE, "utf8")
+  const ours = () => {
+    try {
+      return existsSync(ignore) && readFileSync(ignore, "utf8").includes(MARKER)
+    } catch {
+      return false
+    }
   }
-  return true
+  if (!existsSync(path.join(root, ".git"))) {
+    if ((await git(root, ["init", "-q"])) !== 0) return false
+    await git(root, ["config", "gc.auto", "0"])
+    if (!existsSync(ignore)) {
+      writeFileSync(ignore, GITIGNORE, "utf8")
+    } else if (!ours()) {
+      writeFileSync(ignore, readFileSync(ignore, "utf8") + "\n" + GITIGNORE, "utf8")
+    }
+    return true
+  }
+  if (ours()) return true
+  // .gitignore effacé ou amputé : on le remet, sans demander.
+  try {
+    return await repairCaseGitignore(root, {
+      readCommitted: async () => {
+        const out = await gitOutput(root, ["show", "HEAD:.gitignore"])
+        return out.code === 0 ? out.stdout : null
+      },
+      hasMirror: () => existsSync(path.join(root, ".git", "agentlab-valide", ".ok")),
+    })
+  } catch {
+    return false
+  }
 }
 
 function reprisePresent(root: string, rel: string): boolean {

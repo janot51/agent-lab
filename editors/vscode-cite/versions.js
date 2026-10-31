@@ -2,7 +2,8 @@
 
 // Versionnage des Markdown d'affaire (NOTES.md, output/**/*.md) : surlignage
 // dans l'aperçu, valider, refuser, restaurer. Le dépôt git est créé par le
-// plugin Kilo. git.exe met ~1 s à démarrer ici (antivirus) : aucune action
+// plugin Kilo. Si le .gitignore de l'affaire a disparu, il est remis ici.
+// git.exe met ~1 s à démarrer ici (antivirus) : aucune action
 // utilisateur ne le lance. Lecture / commit via git-store.js.
 
 const vscode = require('vscode');
@@ -11,6 +12,7 @@ const path = require('path');
 const logic = require('./cite-logic');
 const diffLogic = require('./diff-logic');
 const store = require('./git-store');
+const ignoreRepair = require('./case-ignore');
 
 const MIRROR_DIR = 'agentlab-valide';
 const MIRROR_OK = '.ok';
@@ -45,7 +47,8 @@ function versionedDoc(docPath) {
     if (!fs.existsSync(path.join(root, '.git'))) {
       return null;
     }
-    if (!fs.readFileSync(path.join(root, '.gitignore'), 'utf8').includes(diffLogic.GIT_MARKER)) {
+    // Fichier effacé : on le remet tout de suite, le surlignage continue.
+    if (!ignoreRepair.repairCaseGitignore(root)) {
       return null;
     }
   } catch {

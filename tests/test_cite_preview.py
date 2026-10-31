@@ -13,6 +13,7 @@ TEST_JS_FILES = (
     CITE_DIR / "map-logic.test.js",
     CITE_DIR / "diff-logic.test.js",
     CITE_DIR / "git-store.test.js",
+    CITE_DIR / "case-ignore.test.js",
 )
 
 
