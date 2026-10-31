@@ -209,6 +209,19 @@ dépendance, `6` pages hors bornes. Un PNG existant, PDF pas plus récent, est r
 `detect_kilo.py` : `0` ok, `1` dialecte indécis ou config invalide, `2` usage,
 `3` rien trouvé.
 
+## Extension VS Code agent-lab.cite
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `agentlab.home` | `AGENT_LAB_HOME` | Racine du dépôt agent-lab (scripts Python, `.venv`). |
+| `agentlab.citeStyle` | `numero` | `numero` : aperçu `[n p.N]`, infobulle et tableau Sources. `chemin` : chemins complets entre crochets (comportement d’avant le lot 5b). |
+| `agentlab.citeTooltipMax` | `300` (min. 80) | Longueur maximale de l’infobulle native sur une citation dans l’aperçu. |
+
+L’aperçu appelle `cite_render.py --file … --root … --json` (même plan que l’export).
+Échec silencieux du harness : `[n p.N]` reste cliquable, titre générique.
+
+Les numéros de l’aperçu peuvent différer de ceux du DOCX (voir l’écart de numérotation plus haut).
+
 ## Codes `case_lint`
 
 | Code | Niveau | Signification |

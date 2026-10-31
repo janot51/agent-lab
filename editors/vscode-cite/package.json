@@ -2,7 +2,7 @@
   "name": "cite",
   "displayName": "agent-lab citations",
   "description": "Clic sur les citations [../extracts/….md#page:N] (PDF à la page, Word Excel PowerPoint : le fichier) dans l'aperçu Markdown des brouillons output/, carte mentale d'une note output/, et surlignage de ce que l'agent a changé depuis la dernière validation",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "publisher": "agent-lab",
   "license": "MIT",
   "engines": {
@@ -100,6 +100,18 @@
           "type": "string",
           "default": "",
           "description": "Racine du dépôt agent-lab (défaut : variable AGENT_LAB_HOME)."
+        },
+        "agentlab.citeStyle": {
+          "type": "string",
+          "enum": ["numero", "chemin"],
+          "default": "numero",
+          "description": "Aperçu Markdown : citations numérotées [n p.N] (numero) ou chemins complets (chemin)."
+        },
+        "agentlab.citeTooltipMax": {
+          "type": "number",
+          "default": 300,
+          "minimum": 80,
+          "description": "Longueur maximale de l'infobulle native sur une citation (aperçu Markdown)."
         }
       }
     }
