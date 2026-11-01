@@ -6,8 +6,6 @@ import json
 import os
 from pathlib import Path
 
-import pytest
-
 from conftest import HOME, run_script
 
 
@@ -255,7 +253,6 @@ def test_tableau_caps_at_fifty_cases(tmp_path: Path):
     assert len(rows) == 50
 
 
-@pytest.mark.xfail(strict=True, reason="PR19 : affaires recentes d'abord")
 def test_tableau_keeps_most_recent_cases(tmp_path: Path):
     project = make_project(tmp_path)
     old = 1_600_000_000
@@ -271,7 +268,6 @@ def test_tableau_keeps_most_recent_cases(tmp_path: Path):
     assert "| activites/c00 |" not in result.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="PR19 : filtres du tableau")
 def test_tableau_filters_by_subfolder_and_year(tmp_path: Path):
     project = make_project(tmp_path)
     a = make_case(project, "activites/2025/a")

@@ -1738,7 +1738,10 @@ def doc_check_citations(file: str, case_dir: str = "") -> str:
     ),
 )
 def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
-    """Pistes de fin d'ingest, tableau de bord projet ou reprises de brouillon."""
+    """Pistes de fin d'ingest, tableau de bord projet ou reprises de brouillon.
+
+    kind=tableau : files optionnel = sous-dossier:<chemin> ; annee:<AAAA>.
+    """
     root = resolve_case(case_dir)
     k = (kind or "").strip().lower()
     if k not in ("suggest", "tableau", "reprise"):
@@ -1800,9 +1803,20 @@ def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
             )
         text = (stdout or "").strip()
         return text if text else "pistes indisponibles"
+    args = ["--root", ".", "--write"]
+    for part in (p.strip() for p in (files or "").split(";") if p.strip()):
+        key, _sep, value = part.partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if not value or value.startswith("-") or key not in ("sous-dossier", "annee"):
+            return fail(
+                2,
+                f"filtre refuse : {part}",
+                "files = sous-dossier:<chemin> et/ou annee:<AAAA>, separes par ;",
+            )
+        args.append(f"--{key}={value}")
     code, stdout, stderr = run_script(
         "tableau.py",
-        ["--root", ".", "--write"],
+        args,
         root,
     )
     if code == 0:

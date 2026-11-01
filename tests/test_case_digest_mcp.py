@@ -114,3 +114,23 @@ def test_case_digest_single_resolve_case():
 def test_no_import_dunder_in_trace_helpers():
     text = (HOME / "mcp" / "agent_lab_doc.py").read_text(encoding="utf-8")
     assert "__import__" not in text
+
+
+def test_case_digest_tableau_filters(tmp_path: Path):
+    import json
+
+    mod = _load_mcp()
+    project = tmp_path / "labo"
+    project.mkdir()
+    (project / "projet.json").write_text(json.dumps({"roles": {"activites": ["activites"]}}), encoding="utf-8")
+    for rel in ("activites/2025/a", "activites/2026/b"):
+        case = project / rel
+        for name in ("sources", "extracts", "output", "analysis"):
+            (case / name).mkdir(parents=True)
+        (case / "NOTES.md").write_text("# NOTES\n\n## Points ouverts\n\n", encoding="utf-8")
+    for files in ("--root=x", "racine:/tmp", "annee:", "sous-dossier:-x"):
+        out = mod.case_digest("tableau", files=files, case_dir=str(project))
+        assert out.startswith("ECHEC (code 2)."), out
+    out = mod.case_digest("tableau", files="sous-dossier:activites/2026", case_dir=str(project))
+    assert "activites/2026/b" in out and "activites/2025/a" not in out
+    assert "Filtre : sous-dossier activites/2026" in out
