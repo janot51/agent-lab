@@ -255,6 +255,7 @@ def append_web_permission_block(perm: dict[str, Any], enabled: bool) -> None:
         perm[key] = action
     for key in trapped:
         perm[key] = "deny"
+    perm["scix_*"] = "deny"
 
 
 def _merge_web_permissions(target: dict[str, Any], enabled: bool) -> None:
@@ -268,7 +269,9 @@ def apply_lab_web_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
         mcp.pop(MCP_PAPERS, None)
         return
     home = subs.get("{{AGENT_LAB_HOME}}", HOME.as_posix())
-    python = subs.get("{{PYTHON}}", Path(sys.executable).as_posix())
+    python_web = subs.get(
+        "{{PYTHON_WEB}}", subs.get("{{PYTHON}}", Path(sys.executable).as_posix())
+    )
     mcp[MCP_SCIX] = {
         "type": "local",
         "command": [
@@ -281,7 +284,7 @@ def apply_lab_web_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
     }
     mcp[MCP_PAPERS] = {
         "type": "local",
-        "command": [python, "-m", "paper_search_mcp.server"],
+        "command": [python_web, "-m", "paper_search_mcp.server"],
         "environment": {},
         "enabled": True,
         "timeout": 600000,
@@ -333,53 +336,9 @@ def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> No
 
 
 # --------------------------------------------------------------------------- #
-# Evaluation permissions (alignée Kilo 7 : ordre des clés, findLast, agent après global)
+# Evaluation permissions (Kilo kilocode 9723be6 : fromConfig, findLast, disabled)
 # --------------------------------------------------------------------------- #
-def _permission_merge_rules(
-    global_rules: Any, agent_rules: Any
-) -> Any:
-    if agent_rules is None:
-        return global_rules
-    if global_rules is None:
-        return agent_rules
-    if isinstance(global_rules, str) or isinstance(agent_rules, str):
-        return agent_rules if isinstance(agent_rules, str) else global_rules
-    if isinstance(global_rules, dict) and isinstance(agent_rules, dict):
-        merged: dict[str, Any] = dict(global_rules)
-        for key, value in agent_rules.items():
-            if key in merged:
-                del merged[key]
-            merged[key] = value
-        return merged
-    return agent_rules
-
-
-def kilo_permission_rules(
-    config: dict[str, Any], agent_name: str, tool: str
-) -> Any:
-    global_perm = config.get("permission") or {}
-    agent_perm = (config.get("agent") or {}).get(agent_name, {}) or {}
-    if not isinstance(agent_perm, dict):
-        agent_perm = {}
-    return _permission_merge_rules(
-        global_perm.get(tool), (agent_perm.get("permission") or {}).get(tool)
-    )
-
-
-def kilo_match_last_rule(rules: Any, subject: str) -> str | None:
-    if rules is None:
-        return None
-    if isinstance(rules, str):
-        return rules
-    if not isinstance(rules, dict):
-        return None
-    subject_norm = subject.replace("\\", "/")
-    last: str | None = None
-    for pattern, action in rules.items():
-        pat = str(pattern)
-        if _kilo_glob(subject_norm, pat):
-            last = str(action)
-    return last
+KiloPermissionRule = dict[str, str]  # permission, pattern, action
 
 
 def _kilo_glob(path: str, pattern: str) -> bool:
@@ -395,18 +354,97 @@ def _kilo_glob(path: str, pattern: str) -> bool:
     return re.fullmatch(regex, path, flags=re.DOTALL | re.IGNORECASE) is not None
 
 
-def kilo_tool_action(
-    config: dict[str, Any], agent_name: str, tool: str, subject: str = "*"
-) -> str | None:
-    rules = kilo_permission_rules(config, agent_name, tool)
-    return kilo_match_last_rule(rules, subject)
+def _kilo_wildcard_match(text: str, pattern: str) -> bool:
+    """Wildcard sur cle d'outil ou sujet (meme algorithme que test_config.kilo_glob)."""
+    return _kilo_glob(text.replace("\\", "/"), pattern.replace("\\", "/"))
+
+
+def kilo_from_config(permission: dict[str, Any] | None) -> list[KiloPermissionRule]:
+    """Une chaine -> (cle, « * », action) ; un objet -> une regle par motif."""
+    if not permission:
+        return []
+    rules: list[KiloPermissionRule] = []
+    for key, value in permission.items():
+        if value is None:
+            continue
+        if isinstance(value, str):
+            rules.append(
+                {"permission": key, "pattern": "*", "action": value}
+            )
+            continue
+        if isinstance(value, dict):
+            for pattern, action in value.items():
+                if action is None:
+                    continue
+                rules.append(
+                    {
+                        "permission": key,
+                        "pattern": str(pattern),
+                        "action": str(action),
+                    }
+                )
+    return rules
+
+
+def kilo_rulesets_for_agent(
+    config: dict[str, Any], agent_name: str
+) -> list[KiloPermissionRule]:
+    """Regles globales puis regles agent, a plat dans cet ordre."""
+    global_perm = config.get("permission") or {}
+    agent_block = (config.get("agent") or {}).get(agent_name) or {}
+    agent_perm = (
+        agent_block.get("permission") if isinstance(agent_block, dict) else None
+    )
+    return kilo_from_config(global_perm) + kilo_from_config(agent_perm)
+
+
+def kilo_evaluate_action(
+    config: dict[str, Any], agent_name: str, permission: str, pattern: str
+) -> str:
+    """Derniere regle dont la cle et le motif matchent ; defaut « ask »."""
+    rules = kilo_rulesets_for_agent(config, agent_name)
+    last: KiloPermissionRule | None = None
+    for rule in rules:
+        if _kilo_wildcard_match(permission, rule["permission"]) and _kilo_wildcard_match(
+            pattern, rule["pattern"]
+        ):
+            last = rule
+    if last is None:
+        return "ask"
+    return last["action"]
 
 
 def kilo_tool_disabled(
-    config: dict[str, Any], agent_name: str, tool: str, subject: str = "*"
+    config: dict[str, Any], agent_name: str, permission: str
 ) -> bool:
-    """Masque l'outil si la derniere regle qui matche subject vaut deny."""
-    return kilo_tool_action(config, agent_name, tool, subject) == "deny"
+    """Vrai si la derniere regle pour cette cle d'outil a motif « * » et action deny."""
+    rules = kilo_rulesets_for_agent(config, agent_name)
+    last: KiloPermissionRule | None = None
+    for rule in rules:
+        if _kilo_wildcard_match(permission, rule["permission"]):
+            last = rule
+    return (
+        last is not None
+        and last["pattern"] == "*"
+        and last["action"] == "deny"
+    )
+
+
+def kilo_effective_snapshot(
+    config: dict[str, Any],
+    agents: tuple[str, ...],
+    probes: tuple[tuple[str, str], ...],
+) -> dict[str, dict[str, dict[str, bool | str]]]:
+    """Capture action + disabled pour une config (fixture / tests)."""
+    out: dict[str, dict[str, dict[str, bool | str]]] = {}
+    for agent in agents:
+        out[agent] = {}
+        for perm, pattern in probes:
+            out[agent][perm] = {
+                "action": kilo_evaluate_action(config, agent, perm, pattern),
+                "disabled": kilo_tool_disabled(config, agent, perm),
+            }
+    return out
 
 
 def apply_grok_opt_in(agents: dict[str, Any]) -> None:
@@ -663,9 +701,14 @@ def substitutions() -> dict[str, str]:
         HOME / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     )
     python = venv_python if venv_python.is_file() else Path(sys.executable)
+    venv_web = HOME / ".venv-web" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    python_web = venv_web if venv_web.is_file() else python
     return {
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
         "{{PYTHON}}": python.as_posix(),
+        "{{PYTHON_WEB}}": python_web.as_posix(),
         "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
         "{{ALBERT_URL}}": env_value(
             "LAB_ALBERT_URL", "https://A-RENSEIGNER-albert/v1"

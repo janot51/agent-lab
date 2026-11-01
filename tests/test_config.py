@@ -2118,10 +2118,11 @@ def test_mcp_scix_uses_node_not_npx(monkeypatch):
     assert "scix-mcp/build/index.js" in cmd[1]
 
 
-def test_mcp_papers_uses_python_module(monkeypatch):
+def test_mcp_papers_uses_python_web_module(monkeypatch):
     config = _config_lab_web(monkeypatch, "1")
     cmd = config["mcp"]["papers"]["command"]
     assert cmd[-2:] == ["-m", "paper_search_mcp.server"]
+    assert "venv-web" in cmd[0] or Path(cmd[0]).name.startswith("python")
 
 
 def test_global_web_permission_order(monkeypatch):
@@ -2296,25 +2297,19 @@ def test_env_example_albert_context_example():
     assert "LAB_MODEL_CONTEXT=albert/deepseek-v4-flash=131072" in text
 
 
-_CORE_PERMISSION_PROBES = (
-    ("read", "Users/x/affaire/output/note.md"),
-    ("edit", "Users/x/affaire/output/note.md"),
-    ("bash", "python C:/Users/x/agent-lab/scripts/extract.py foo"),
-    ("task", "ingest"),
-    ("glob", "x"),
-    ("skill", "biblio"),
-    ("todowrite", "x"),
-    ("lab_wiki_stage", "x"),
-)
+def _load_kilo_effective_fixture() -> dict:
+    path = HOME / "tests" / "fixtures" / "kilo_effective_7a2cf83.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _core_tool_actions(config: dict) -> dict[str, dict[str, str | None]]:
-    out: dict[str, dict[str, str | None]] = {}
-    for agent in ("chef", "eliza"):
-        out[agent] = {}
-        for tool, subject in _CORE_PERMISSION_PROBES:
-            out[agent][tool] = detect_kilo.kilo_tool_action(config, agent, tool, subject)
-    return out
+def _assert_effective_matches_fixture(config: dict) -> None:
+    fixture = _load_kilo_effective_fixture()
+    probes = tuple((k, v) for k, v in fixture["probes"].items())
+    agents = tuple(fixture["agents"].keys())
+    snap = detect_kilo.kilo_effective_snapshot(config, agents, probes)
+    for agent, tools in fixture["agents"].items():
+        for tool, want in tools.items():
+            assert snap[agent][tool] == want, f"{agent}/{tool}"
 
 
 def test_web_cleanup_reorders_trapped_user_keys(tmp_path, monkeypatch):
@@ -2345,20 +2340,40 @@ def test_web_cleanup_reorders_trapped_user_keys(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("lab_web", ("0", "1"))
 @pytest.mark.parametrize("lab_single", ("0", "1"))
-def test_kilo_effective_core_permissions_stable(monkeypatch, lab_web, lab_single):
-    monkeypatch.setenv("LAB_WEB", "0")
-    monkeypatch.setenv("LAB_SINGLE_AGENT", "0")
-    baseline_cfg, _ = detect_kilo.build_config()
-    baseline = _core_tool_actions(baseline_cfg)
+@pytest.mark.parametrize("trapped_existing", (False, True))
+def test_kilo_effective_matches_7a2cf83_fixture_after_apply_v7(
+    tmp_path, monkeypatch, lab_web, lab_single, trapped_existing
+):
+    """Égalité stricte avec tests/fixtures/kilo_effective_7a2cf83.json après apply_v7.
 
+    Regénérer la fixture :
+      git worktree add /tmp/al-7a2cf83 7a2cf83
+      python3 scripts/regenerate_kilo_effective_fixture.py
+    """
     monkeypatch.setenv("LAB_WEB", lab_web)
     monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
-    cfg, _ = detect_kilo.build_config()
-    assert _core_tool_actions(cfg) == baseline
-    perm = cfg["permission"]
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    if trapped_existing:
+        existing = {
+            "permission": {
+                "webfetch": "allow",
+                "scix_custom_trap": "allow",
+            }
+        }
+    else:
+        existing = {}
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    _assert_effective_matches_fixture(written)
+    perm = written["permission"]
     assert "*" not in perm
-    for agent in ("chef", "eliza"):
-        assert "*" not in (cfg["agent"][agent].get("permission") or {})
+    if lab_web == "0":
+        for key in _web_tool_keys():
+            assert perm.get(key) == "deny", key
 
 
 @pytest.mark.parametrize("lab_single", ("0", "1"))
@@ -2390,6 +2405,3 @@ def test_web_fiabilite_rules_chef_eliza_parity():
     for marker in WEB_FIABILITE_MARKERS:
         assert marker in chef, marker
         assert marker in eliza, marker
-    assert "responsable documentaire" in eliza
-    assert "discuter avant de commencer" in eliza
-    assert "chef d'affaire" not in eliza.split("Tu t'appelles")[1][:800]

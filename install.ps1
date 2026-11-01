@@ -158,15 +158,30 @@ if ($InstallWeb) {
         Die 'npm introuvable' 'Installer Node.js LTS, puis relancer -InstallWeb'
     }
     $webRoot = Join-Path $Home_ 'node_modules-web'
-    & npm install --prefix $webRoot scix-mcp@1.1.0 --save-exact
-    if ($LASTEXITCODE -ne 0) {
-        Die 'npm install scix-mcp a echoue' "npm install --prefix `"$webRoot`" scix-mcp@1.1.0 --save-exact"
+    if (-not (Test-Path (Join-Path $webRoot 'package-lock.json'))) {
+        Die 'package-lock.json absent' "git pull ; le lock node_modules-web doit etre versionne"
     }
-    & $VenvPy -m pip install -r (Join-Path $Home_ 'requirements-web.txt') --quiet --disable-pip-version-check
+    & npm ci --prefix $webRoot
     if ($LASTEXITCODE -ne 0) {
-        Die 'pip requirements-web.txt a echoue' "$VenvPy -m pip install -r requirements-web.txt"
+        Die 'npm ci scix-mcp a echoue' "npm ci --prefix `"$webRoot`""
     }
-    Ok "node_modules-web et requirements-web.txt installes"
+    $VenvWeb = Join-Path $Home_ '.venv-web'
+    $VenvWebPy = Join-Path $VenvWeb 'Scripts\python.exe'
+    if (-not (Test-Path $VenvWebPy)) {
+        & $VenvPy -m venv $VenvWeb
+        if (-not (Test-Path $VenvWebPy)) { Die 'creation .venv-web impossible' "verifier les droits sur $Home_" }
+    }
+    $lock = Join-Path $Home_ 'requirements-web.lock.txt'
+    $req = Join-Path $Home_ 'requirements-web.txt'
+    if (Test-Path $lock) {
+        & $VenvWebPy -m pip install -r $lock --quiet --disable-pip-version-check
+    } else {
+        & $VenvWebPy -m pip install -r $req --quiet --disable-pip-version-check
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Die 'pip requirements-web a echoue' "$VenvWebPy -m pip install -r requirements-web.lock.txt"
+    }
+    Ok "node_modules-web (npm ci) et .venv-web (papers MCP) installes"
 }
 
 # Navigateur pour mermaid : Edge/Chrome systeme, sinon Chromium Playwright.

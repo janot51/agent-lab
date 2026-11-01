@@ -27,6 +27,8 @@ permission:
     ".env": deny
     "**/.venv/**": deny
     ".venv/**": deny
+    "**/.venv-web/**": deny
+    ".venv-web/**": deny
   edit:
     # `*` en tete : Kilo retire l'outil write si la derniere regle est `*: deny`.
     # Motifs `**/` : affaire hors git, worktree Kilo = `/`.

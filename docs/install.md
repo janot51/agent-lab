@@ -150,7 +150,8 @@ token « outil IA », exporter la page en PDF dans `sources/` puis `doc_extract`
 
 Recherche web (optionnel) : `setx LAB_WEB 1`, `setx KILO_WEBSEARCH_PROVIDER exa`,
 token `SCIX_API_TOKEN` (SciX / NASA ADS), puis une fois
-`.\install.ps1 -InstallWeb` (npm `node_modules-web` + `requirements-web.txt`),
+`.\install.ps1 -InstallWeb` (npm ci sur `node_modules-web` + venv isole
+`.venv-web` pour `paper-search-mcp`, mcp 1.x),
 fermer toutes les sessions, `.\install.ps1 -ApplyConfig`, rouvrir VS Code.
 Avec `LAB_WEB=0` (défaut), les outils web sont refusés dans `kilo.jsonc`.
 

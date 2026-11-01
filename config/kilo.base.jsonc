@@ -110,7 +110,7 @@
     },
     "papers": {
       "type": "local",
-      "command": ["{{PYTHON}}", "-m", "paper_search_mcp.server"],
+      "command": ["{{PYTHON_WEB}}", "-m", "paper_search_mcp.server"],
       "environment": {},
       "enabled": true,
       "timeout": 600000

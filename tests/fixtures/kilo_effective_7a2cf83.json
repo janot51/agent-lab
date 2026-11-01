@@ -1,0 +1,236 @@
+{
+  "source_commit": "7a2cf83",
+  "probes": {
+    "read": "Users/x/affaire/output/note.md",
+    "edit": "Users/x/affaire/output/note.md",
+    "bash": "python C:/Users/x/agent-lab/scripts/extract.py foo",
+    "task": "ingest",
+    "glob": "*",
+    "grep": "pattern",
+    "list": "*",
+    "skill": "biblio",
+    "todowrite": "*",
+    "question": "*",
+    "lab_doc_extract": "sources/foo.pdf",
+    "lab_wiki_stage": "page",
+    "lab_doc_check_citations": "output/note.md"
+  },
+  "agents": {
+    "chef": {
+      "read": {
+        "action": "allow",
+        "disabled": false
+      },
+      "edit": {
+        "action": "allow",
+        "disabled": false
+      },
+      "bash": {
+        "action": "deny",
+        "disabled": true
+      },
+      "task": {
+        "action": "allow",
+        "disabled": false
+      },
+      "glob": {
+        "action": "ask",
+        "disabled": false
+      },
+      "grep": {
+        "action": "ask",
+        "disabled": false
+      },
+      "list": {
+        "action": "ask",
+        "disabled": false
+      },
+      "skill": {
+        "action": "ask",
+        "disabled": false
+      },
+      "todowrite": {
+        "action": "ask",
+        "disabled": false
+      },
+      "question": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_extract": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_wiki_stage": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_check_citations": {
+        "action": "ask",
+        "disabled": false
+      }
+    },
+    "eliza": {
+      "read": {
+        "action": "allow",
+        "disabled": false
+      },
+      "edit": {
+        "action": "allow",
+        "disabled": false
+      },
+      "bash": {
+        "action": "deny",
+        "disabled": true
+      },
+      "task": {
+        "action": "allow",
+        "disabled": false
+      },
+      "glob": {
+        "action": "ask",
+        "disabled": false
+      },
+      "grep": {
+        "action": "ask",
+        "disabled": false
+      },
+      "list": {
+        "action": "ask",
+        "disabled": false
+      },
+      "skill": {
+        "action": "ask",
+        "disabled": false
+      },
+      "todowrite": {
+        "action": "ask",
+        "disabled": false
+      },
+      "question": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_extract": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_wiki_stage": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_check_citations": {
+        "action": "ask",
+        "disabled": false
+      }
+    },
+    "qa": {
+      "read": {
+        "action": "allow",
+        "disabled": false
+      },
+      "edit": {
+        "action": "deny",
+        "disabled": true
+      },
+      "bash": {
+        "action": "deny",
+        "disabled": true
+      },
+      "task": {
+        "action": "deny",
+        "disabled": true
+      },
+      "glob": {
+        "action": "ask",
+        "disabled": false
+      },
+      "grep": {
+        "action": "ask",
+        "disabled": false
+      },
+      "list": {
+        "action": "ask",
+        "disabled": false
+      },
+      "skill": {
+        "action": "ask",
+        "disabled": false
+      },
+      "todowrite": {
+        "action": "ask",
+        "disabled": false
+      },
+      "question": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_extract": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_wiki_stage": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_check_citations": {
+        "action": "ask",
+        "disabled": false
+      }
+    },
+    "grok": {
+      "read": {
+        "action": "allow",
+        "disabled": false
+      },
+      "edit": {
+        "action": "allow",
+        "disabled": false
+      },
+      "bash": {
+        "action": "deny",
+        "disabled": true
+      },
+      "task": {
+        "action": "deny",
+        "disabled": true
+      },
+      "glob": {
+        "action": "ask",
+        "disabled": false
+      },
+      "grep": {
+        "action": "ask",
+        "disabled": false
+      },
+      "list": {
+        "action": "ask",
+        "disabled": false
+      },
+      "skill": {
+        "action": "ask",
+        "disabled": false
+      },
+      "todowrite": {
+        "action": "ask",
+        "disabled": false
+      },
+      "question": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_doc_extract": {
+        "action": "ask",
+        "disabled": false
+      },
+      "lab_wiki_stage": {
+        "action": "deny",
+        "disabled": true
+      },
+      "lab_doc_check_citations": {
+        "action": "ask",
+        "disabled": false
+      }
+    }
+  }
+}

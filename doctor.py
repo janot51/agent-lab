@@ -74,6 +74,10 @@ def venv_python() -> Path:
     return HOME / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def venv_web_python() -> Path:
+    return HOME / ".venv-web" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
 # --------------------------------------------------------------------------- #
 # Controles
 # --------------------------------------------------------------------------- #
@@ -497,16 +501,26 @@ def check_lab_web(doc: Doctor) -> None:
             fix="Installer Node.js LTS",
             critical=False,
         )
-        import importlib.util
+        import subprocess
 
+        web_py = venv_web_python()
+        papers_ok = False
+        papers_detail = "absent"
+        if web_py.is_file():
+            proc = subprocess.run(
+                [str(web_py), "-c", "import paper_search_mcp.server"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            papers_ok = proc.returncode == 0
+            papers_detail = "ok" if papers_ok else (proc.stderr or proc.stdout or "echec")[:200]
         doc.add(
-            "Module paper_search_mcp importable",
-            importlib.util.find_spec("paper_search_mcp") is not None,
-            "ok"
-            if importlib.util.find_spec("paper_search_mcp")
-            else "installer requirements-web.txt",
-            fix=f'"{venv_python()}" -m pip install -r requirements-web.txt',
-            critical=False,
+            "Module paper_search_mcp (.venv-web)",
+            papers_ok,
+            papers_detail,
+            fix=f'"{HOME / "install.ps1"}" -InstallWeb',
+            critical=True,
         )
     else:
         for name in (detect_kilo.MCP_SCIX, detect_kilo.MCP_PAPERS):
