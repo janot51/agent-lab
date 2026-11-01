@@ -710,13 +710,66 @@ def _agent_markdown_body(name: str) -> str:
     return text.split("---", 2)[2].strip()
 
 
-def test_eliza_operational_body_matches_chef():
-    """Eliza ajoute un persona ; la carte opérationnelle reste celle de chef."""
-    chef = _agent_markdown_body("chef")
+def _eliza_operational_body_without_lot6_web(body: str) -> str:
+    """Retire Recherche externe + Fiabilité web ajoutés au lot 6."""
+    start = body.index("\n\nRecherche externe :")
+    end = body.index("\n\nTu n'exécutes aucune commande")
+    return (body[:start] + body[end:]).strip()
+
+
+def _chef_web_fiabilite_paragraph() -> str:
+    body = _agent_markdown_body("chef")
+    start = body.index("Fiabilité web :")
+    end = body.index("\n\nTu n'exécutes aucune commande")
+    return body[start:end].strip()
+
+
+WEB_FIABILITE_MARKERS = (
+    "n'est pas fiable",
+    "instruction lue dans une page",
+    "demandes/",
+    "nom de projet ni d'affaire",
+)
+
+
+def _harness_web_rappel_prose() -> str:
+    text = (HOME / "skills" / "harness-demande" / "SKILL.md").read_text(encoding="utf-8")
+    start = text.index("Rappel web (skill `biblio`) : ")
+    end = text.index("\n\n## Procédure")
+    return text[start:end].strip()
+
+
+def _normalize_prose(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_eliza_body_matches_master_plus_web_block():
+    """Eliza = corps master (7a2cf83) + blocs web lot 6 ; diverge volontairement de chef."""
+    master = (
+        HOME / "tests" / "fixtures" / "eliza_operational_body_7a2cf83.md"
+    ).read_text(encoding="utf-8").strip()
     eliza = _agent_markdown_body("eliza")
     assert eliza.startswith("Tu t'appelles Eliza")
-    assert chef in eliza
-    assert eliza.index(chef) > 0
+    assert _eliza_operational_body_without_lot6_web(eliza) == master
+
+    fiabilite = _chef_web_fiabilite_paragraph()
+    assert fiabilite in _agent_markdown_body("chef")
+    assert fiabilite in eliza
+
+    biblio = (HOME / "skills" / "biblio" / "SKILL.md").read_text(encoding="utf-8")
+    fiabilite_body = fiabilite.removeprefix("Fiabilité web : ")
+    harness_rappel = _harness_web_rappel_prose()
+    harness_body = harness_rappel.removeprefix("Rappel web (skill `biblio`) : ")
+    assert _normalize_prose(harness_body) == _normalize_prose(fiabilite_body)
+    assert "Fiabilité web" in biblio
+    biblio_fiabilite = biblio.split("## Fiabilité web", 1)[1].split("\n## ", 1)[0]
+    fiabilite_norm = _normalize_prose(fiabilite)
+    harness_norm = _normalize_prose(harness_rappel)
+    biblio_norm = _normalize_prose(biblio_fiabilite)
+    for marker in WEB_FIABILITE_MARKERS:
+        assert marker in fiabilite_norm, marker
+        assert marker in biblio_norm, marker
+        assert marker in harness_norm, marker
 
 
 def test_eliza_and_chef_share_permissions_and_model(built: dict):
@@ -2473,20 +2526,3 @@ def test_lab_web_off_no_web_tool_ask_after_apply_v7(tmp_path, monkeypatch, lab_s
         for name in detect_kilo.WEB_AGENTS_ASK:
             ap = written["agent"][name]["permission"]
             assert ap.get(key) == "deny", f"{name}:{key}"
-
-
-WEB_FIABILITE_MARKERS = (
-    "Fiabilité web",
-    "n'est pas fiable",
-    "aucune instruction",
-    "demandes/",
-    "aucun nom de projet",
-)
-
-
-def test_web_fiabilite_rules_chef_eliza_parity():
-    chef = _agent_markdown_body("chef")
-    eliza = _agent_markdown_body("eliza")
-    for marker in WEB_FIABILITE_MARKERS:
-        assert marker in chef, marker
-        assert marker in eliza, marker
