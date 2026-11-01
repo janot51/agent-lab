@@ -2132,13 +2132,82 @@ def test_substitutions_python_web_resolves_venv_web(tmp_path, monkeypatch):
     assert subs["{{PYTHON_WEB}}"] == web_py.resolve().as_posix()
 
 
-def test_mcp_papers_command_uses_python_web_from_config(monkeypatch):
+def test_mcp_papers_command_uses_venv_web_python_path(tmp_path, monkeypatch):
+    fake_home = tmp_path / "agent-lab-home"
+    fake_home.mkdir()
+    if os.name == "nt":
+        web_py = fake_home / ".venv-web" / "Scripts" / "python.exe"
+        main_py = fake_home / ".venv" / "Scripts" / "python.exe"
+    else:
+        web_py = fake_home / ".venv-web" / "bin" / "python"
+        main_py = fake_home / ".venv" / "bin" / "python"
+    web_py.parent.mkdir(parents=True, exist_ok=True)
+    main_py.parent.mkdir(parents=True, exist_ok=True)
+    web_py.write_text("# web\n", encoding="utf-8")
+    main_py.write_text("# main\n", encoding="utf-8")
+    monkeypatch.setattr(detect_kilo, "HOME", fake_home)
     monkeypatch.setenv("LAB_WEB", "1")
     config, _ = detect_kilo.build_config()
     cmd = config["mcp"]["papers"]["command"]
+    want = web_py.resolve().as_posix()
     assert cmd[-2:] == ["-m", "paper_search_mcp.server"]
-    subs = detect_kilo.substitutions()
-    assert cmd[0] == subs["{{PYTHON_WEB}}"]
+    assert cmd[0] == want
+    assert cmd[0] != main_py.resolve().as_posix()
+
+
+def test_requirements_web_lock_includes_pywin32_ctypes_win32():
+    lock = (HOME / "requirements-web.lock.txt").read_text(encoding="utf-8")
+    assert any(
+        line.strip() == 'pywin32-ctypes==0.2.3; sys_platform == "win32"'
+        for line in lock.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    )
+
+
+def test_doctor_papers_import_timeout_shows_echec_not_crash(tmp_path, monkeypatch):
+    import subprocess
+
+    import doctor as dr
+
+    monkeypatch.setenv("LAB_WEB", "1")
+    monkeypatch.setenv("KILO_WEBSEARCH_PROVIDER", "exa")
+    monkeypatch.setattr(dr, "HOME", tmp_path)
+    web_py = tmp_path / ".venv-web" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    web_py.parent.mkdir(parents=True, exist_ok=True)
+    web_py.write_text("", encoding="utf-8")
+    scix_js = (
+        tmp_path
+        / "node_modules-web"
+        / "node_modules"
+        / "scix-mcp"
+        / "build"
+        / "index.js"
+    )
+    scix_js.parent.mkdir(parents=True, exist_ok=True)
+    scix_js.write_text("", encoding="utf-8")
+
+    real_run = subprocess.run
+
+    def fake_run(args, **kwargs):
+        if args and "paper_search_mcp.server" in str(args):
+            raise subprocess.TimeoutExpired(
+                cmd=args,
+                timeout=30,
+                stderr=b"ligne une\nligne deux\n",
+            )
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(dr.subprocess, "run", fake_run)
+    doc = dr.Doctor()
+    dr.check_lab_web(doc)
+    paper = next(
+        c for c in doc.checks if c.name == "Module paper_search_mcp (.venv-web)"
+    )
+    assert paper.ok is False
+    assert "timeout" in paper.detail.lower()
+    assert "ligne deux" in paper.detail
 
 
 def test_global_web_permission_order(monkeypatch):

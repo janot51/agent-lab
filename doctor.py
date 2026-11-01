@@ -78,6 +78,19 @@ def venv_web_python() -> Path:
     return HOME / ".venv-web" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def _subprocess_output_text(stderr: Any, stdout: Any) -> str:
+    """Decode stderr/stdout (bytes ou str) pour affichage doctor."""
+    parts: list[str] = []
+    for raw in (stderr, stdout):
+        if raw is None:
+            continue
+        if isinstance(raw, bytes):
+            parts.append(raw.decode("utf-8", errors="replace"))
+        else:
+            parts.append(str(raw))
+    return "\n".join(parts).strip()
+
+
 # --------------------------------------------------------------------------- #
 # Controles
 # --------------------------------------------------------------------------- #
@@ -536,11 +549,11 @@ def check_lab_web(doc: Doctor) -> None:
                 if papers_ok:
                     papers_detail = "ok"
                 else:
-                    err = (proc.stderr or proc.stdout or "echec").strip()
+                    err = _subprocess_output_text(proc.stderr, proc.stdout) or "echec"
                     tail = err.splitlines()[-5:]
                     papers_detail = "\n".join(tail) if tail else err[:200]
             except subprocess.TimeoutExpired as exc:
-                err = (exc.stderr or exc.stdout or "").strip()
+                err = _subprocess_output_text(exc.stderr, exc.stdout)
                 tail = err.splitlines()[-5:]
                 papers_detail = "timeout (30s)\n" + (
                     "\n".join(tail) if tail else "(pas de stderr)"
