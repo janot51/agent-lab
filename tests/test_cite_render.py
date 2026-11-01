@@ -285,6 +285,7 @@ def test_json_cli_output_shape(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)
     assert "skip" in data and "cites" in data and "sources" in data
+    assert "source_pages" in data and "legend" in data and "asterisk_note" in data
     if data["cites"]:
         sample = data["cites"][0]
         for key in (
@@ -296,6 +297,10 @@ def test_json_cli_output_shape(tmp_path: Path):
             "label",
             "excerpt",
             "method",
+            "disputed",
+            "method_label",
+            "status",
+            "resolved",
             "a_confirmer",
             "office",
         ):
@@ -409,3 +414,89 @@ def test_citations_inside_generated_block_are_not_numbered():
     )
     raws = [c["raw"] for c in numbered_citations(text)]
     assert raws == ["[../extracts/spec_courte.pdf.md#page:1]"]
+
+
+def _methods_case(tmp_path: Path) -> Path:
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output"):
+        (case / name).mkdir(parents=True)
+    (case / "extracts" / "spec.pdf.md").write_text(
+        "<!-- page:1 method:native -->\n\nGain 0,612 A/W\n\n"
+        "<!-- page:2 method:layout -->\n\nTension 3,3 V\n\n"
+        "<!-- page:3 method:vlm vlm_disputed:1.2 -->\n\nCourant 1,2 mA\n",
+        encoding="utf-8",
+    )
+    (case / "extracts" / "scan.pdf.md").write_text(
+        "<!-- page:1 method:none -->\n\n*(page vide)*\n",
+        encoding="utf-8",
+    )
+    (case / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4 spec")
+    sha = hashlib.sha256(b"%PDF-1.4 spec").hexdigest()
+    (case / "extracts" / "spec.pdf.meta.json").write_text(
+        json.dumps(
+            {
+                "source": "spec.pdf",
+                "sha256": sha,
+                "extracted_at": "2026-10-30T10:00:00+01:00",
+                "extractor": "extract.py 2.0.1",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (case / "output" / "note.md").write_text(
+        "# Note\n\n"
+        "Gain 0,612 A/W [../extracts/spec.pdf.md#page:1].\n\n"
+        "Courant 1,2 mA [../extracts/spec.pdf.md#page:3] et 3,3 V [../extracts/spec.pdf.md#page:2].\n\n"
+        "Rappel 0,612 A/W [../extracts/spec.pdf.md#page:1].\n\n"
+        "Vide [../extracts/scan.pdf.md#page:1], absente [../extracts/scan.pdf.md#page:7], "
+        "manquant [../extracts/absent.pdf.md#page:2].\n",
+        encoding="utf-8",
+    )
+    return case
+
+
+def test_render_plan_source_pages_one_row_per_document_page(tmp_path: Path):
+    case = _methods_case(tmp_path)
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import render_plan  # noqa: WPS433
+
+    plan = render_plan(case / "output" / "note.md", case)
+    rows = [
+        (r["num"], r["page"], r["method_label"], r["status"], r["resolved"])
+        for r in plan["source_pages"]
+    ]
+    assert rows == [
+        (1, 1, "native", "fiable", "ok"),
+        (1, 2, "layout", "fiable", "ok"),
+        (1, 3, "vlm contesté", "à confirmer", "ok"),
+        (2, 1, "none", "à confirmer", "ok"),
+        (2, 7, "—", "non résolu", "page absente"),
+        (3, 2, "—", "non résolu", "fichier absent"),
+    ]
+    by_page = {(c["num"], c["page"]): c for c in plan["cites"]}
+    assert by_page[(1, 3)]["disputed"] == "1.2"
+    assert by_page[(1, 3)]["a_confirmer"] == "à confirmer (vlm contesté)"
+    assert by_page[(2, 1)]["a_confirmer"] == "à confirmer (none)"
+    assert by_page[(1, 1)]["a_confirmer"] == ""
+    assert by_page[(2, 7)]["a_confirmer"] == ""
+    assert [e["key"] for e in plan["legend"]] == ["native", "layout", "vlm contesté", "none"]
+    assert plan["asterisk_note"].startswith("* ")
+    assert "documents" not in plan
+
+
+def test_render_plan_trace_reads_meta_and_detects_stale(tmp_path: Path):
+    case = _methods_case(tmp_path)
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import render_plan  # noqa: WPS433
+
+    plan = render_plan(case / "output" / "note.md", case, with_trace=True)
+    docs = {d["num"]: d for d in plan["documents"]}
+    sha = hashlib.sha256(b"%PDF-1.4 spec").hexdigest()
+    assert docs[1]["sha8"] == sha[:8]
+    assert docs[1]["extracted_at"] == "2026-10-30"
+    assert docs[1]["extractor"] == "extract.py 2.0.1"
+    assert docs[1]["stale"] is False
+    assert docs[2]["sha8"] == "—" and docs[2]["stale"] is None
+    (case / "sources" / "spec.pdf").write_bytes(b"%PDF-1.4 spec v2")
+    plan = render_plan(case / "output" / "note.md", case, with_trace=True)
+    assert {d["num"]: d for d in plan["documents"]}[1]["stale"] is True

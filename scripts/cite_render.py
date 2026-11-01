@@ -17,7 +17,9 @@ Codes de sortie
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -37,6 +39,7 @@ from check_citations import (  # noqa: E402
     cite_label,
     citations_in,
     draft_path,
+    extract_meta_path,
     is_table_row,
     line_anchors,
     resolve_under_root,
@@ -239,21 +242,91 @@ def edition_of(key: str) -> str:
     return _format_date_tail(match.group(0))
 
 
-def page_body(extract_path: Path, page: int) -> tuple[str, str]:
+def page_info(extract_path: Path, page: int) -> dict[str, Any]:
+    """Corps, methode et vlm_disputed de l'ancre `page` de l'extrait.
+
+    resolved : "ok", "fichier absent" ou "page absente". Rien n'est devine :
+    sans ancre, la methode reste vide.
+    """
+    info: dict[str, Any] = {"body": "", "method": "", "disputed": "", "resolved": "ok"}
     if not extract_path.is_file():
-        return "", ""
+        info["resolved"] = "fichier absent"
+        return info
     text = extract_path.read_text(encoding="utf-8", errors="replace")
     matches = list(ANCHOR_RE.finditer(text))
-    method = ""
-    body = ""
     for index, match in enumerate(matches):
         if int(match.group("page")) != page:
             continue
-        method = match.group("method") or ""
+        info["method"] = match.group("method") or ""
+        rest = match.group("rest") or ""
+        disputed = re.search(r"vlm_disputed:([^\s>]*)", rest)
+        info["disputed"] = disputed.group(1) if disputed else ""
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        body = text[match.end() : end]
-        break
-    return body, method
+        info["body"] = text[match.end() : end]
+        return info
+    info["resolved"] = "page absente"
+    return info
+
+
+def page_body(extract_path: Path, page: int) -> tuple[str, str]:
+    info = page_info(extract_path, page)
+    return info["body"], info["method"]
+
+
+def _short_sha(value: Any) -> str:
+    return value[:8] if isinstance(value, str) and len(value) >= 8 else "—"
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def document_trace(root: Path, key: str) -> dict[str, Any]:
+    """Metadonnees de debogage d'un extrait, lues dans son .meta.json.
+
+    stale vaut True si le sha256 du meta ne correspond plus a sources/<source>,
+    False s'il correspond, None si on ne peut pas le savoir (meta ou source absents).
+    """
+    out: dict[str, Any] = {
+        "sha8": "—",
+        "extracted_at": "—",
+        "extractor": "—",
+        "stale": None,
+    }
+    extract = resolve_under_root(root, key)
+    if extract is None:
+        return out
+    meta_path = extract_meta_path(extract)
+    if not meta_path.is_file():
+        return out
+    try:
+        payload = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return out
+    if not isinstance(payload, dict):
+        return out
+    recorded = payload.get("sha256")
+    out["sha8"] = _short_sha(recorded)
+    stamp = payload.get("extracted_at")
+    if isinstance(stamp, str) and stamp:
+        out["extracted_at"] = stamp[:10]
+    extractor = payload.get("extractor") or payload.get("produced_by")
+    if isinstance(extractor, str) and extractor:
+        out["extractor"] = extractor
+    source = payload.get("source")
+    if isinstance(recorded, str) and recorded and isinstance(source, str) and source:
+        origin = (root / "sources" / source).resolve()
+        try:
+            origin.relative_to(root.resolve())
+        except ValueError:
+            return out
+        if origin.is_file():
+            out["stale"] = _file_sha256(origin) != recorded
+    return out
 
 
 def _clean_body(text: str) -> str:
@@ -377,18 +450,43 @@ def _office_tooltip(num: int, label_text: str, page: int, excerpt: str, a_confir
     return cut + "…"
 
 
-def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str, Any]:
+def _empty_plan(skip: bool) -> dict[str, Any]:
+    return {
+        "skip": skip,
+        "cites": [],
+        "sources": [],
+        "source_pages": [],
+        "legend": [],
+        "asterisk_note": ASTERISK_NOTE,
+    }
+
+
+def render_plan(
+    note: Path,
+    root: Path,
+    *,
+    with_title: bool = False,
+    with_trace: bool = False,
+) -> dict[str, Any]:
+    """Plan de rendu des citations numerotees. Source unique des tables Sources.
+
+    with_trace ajoute `documents` (sha8, date d'extraction, extracteur, perime) :
+    lit les .meta.json et hache les sources, donc reserve a l'export et au bloc.
+    """
     try:
         rel = note.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
-        return {"skip": True, "cites": [], "sources": []}
+        return _empty_plan(True)
     if is_reprise_note(rel):
-        return {"skip": True, "cites": [], "sources": []}
+        return _empty_plan(True)
 
     text = note.read_text(encoding="utf-8", errors="replace")
     numbered = numbered_citations(text)
     if not numbered:
-        return {"skip": False, "cites": [], "sources": []}
+        plan = _empty_plan(False)
+        if with_trace:
+            plan["documents"] = []
+        return plan
 
     cite_entries: list[dict[str, Any]] = []
     pages_by_key: dict[str, set[int]] = {}
@@ -411,13 +509,13 @@ def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str
         label_text = label_for_key(key, entry["key"])
 
         extract = resolve_under_root(root, entry["label"].split("#", 1)[0])
-        body, method = ("", "")
         if extract is not None:
-            body, method = page_body(extract, entry["page"])
+            info = page_info(extract, entry["page"])
+        else:
+            info = {"body": "", "method": "", "disputed": "", "resolved": "fichier absent"}
+        body, method, disputed = info["body"], info["method"], info["disputed"]
         excerpt = excerpt_for(body, entry["numbers"], entry["line_text"])
-        a_confirmer = ""
-        if method in ("vlm", "ocr"):
-            a_confirmer = f"à confirmer ({method})"
+        a_confirmer = a_confirmer_text(method, disputed) if info["resolved"] == "ok" else ""
         office = _office_tooltip(entry["num"], label_text, entry["page"], excerpt, a_confirmer)
         cite_entries.append(
             {
@@ -429,6 +527,10 @@ def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str
                 "label": label_text,
                 "excerpt": excerpt,
                 "method": method,
+                "disputed": disputed,
+                "method_label": method_display(method, disputed),
+                "status": status_of(method, disputed) if info["resolved"] == "ok" else "non résolu",
+                "resolved": info["resolved"],
                 "a_confirmer": a_confirmer,
                 "office": office,
             }
@@ -462,7 +564,47 @@ def render_plan(note: Path, root: Path, *, with_title: bool = False) -> dict[str
             row["title"] = title
         sources.append(row)
 
-    return {"skip": False, "cites": cite_entries, "sources": sources}
+    # Une ligne par couple document + page, dans l'ordre des numeros puis des pages.
+    row_by_num = {row["num"]: row for row in sources}
+    seen_pages: dict[tuple[int, int], dict[str, Any]] = {}
+    for cite in cite_entries:
+        pair = (cite["num"], cite["page"])
+        if pair in seen_pages:
+            continue
+        doc = row_by_num[cite["num"]]
+        page_row: dict[str, Any] = {
+            "num": cite["num"],
+            "label": doc["label"],
+            "edition": doc["edition"],
+            "page": cite["page"],
+            "method": cite["method"],
+            "disputed": cite["disputed"],
+            "method_label": cite["method_label"],
+            "status": cite["status"],
+            "resolved": cite["resolved"],
+            "path": doc["path"],
+        }
+        if with_title:
+            page_row["title"] = doc.get("title", "—")
+        seen_pages[pair] = page_row
+    source_pages = [seen_pages[pair] for pair in sorted(seen_pages)]
+    legend = legend_entries(
+        (row["method"], row["disputed"]) for row in source_pages if row["resolved"] == "ok"
+    )
+    plan: dict[str, Any] = {
+        "skip": False,
+        "cites": cite_entries,
+        "sources": sources,
+        "source_pages": source_pages,
+        "legend": legend,
+        "asterisk_note": ASTERISK_NOTE,
+    }
+    if with_trace:
+        plan["documents"] = [
+            {"num": row["num"], "label": row["label"], "path": row["path"], **document_trace(root, row["path"])}
+            for row in sources
+        ]
+    return plan
 
 
 def main(argv: list[str] | None = None) -> int:
