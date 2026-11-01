@@ -74,7 +74,6 @@ def cites(stdout: str) -> list[str]:
     return [m.group(1) for line in stdout.splitlines() if (m := CITE_RE.match(line))]
 
 
-@PR19
 def test_fts_no_leak_from_other_case(two_cases):
     _project, a, b = two_cases
     write_extract(a, "extracts/spec.md", page(3, "motalpha dans la spec de A"))
@@ -90,7 +89,6 @@ def test_fts_no_leak_from_other_case(two_cases):
     assert "[extracts/spec.md" not in wide.stdout
 
 
-@PR19
 def test_fts_indexes_second_case_when_db_nonempty(two_cases):
     _project, a, b = two_cases
     write_extract(a, "extracts/a.md", page(1, "motalpha"))
@@ -100,7 +98,6 @@ def test_fts_indexes_second_case_when_db_nonempty(two_cases):
     assert "[extracts/b.md#page:1]" in out.stdout, out.stdout + out.stderr
 
 
-@PR19
 def test_fts_purges_deleted_extract(two_cases):
     project, a, _b = two_cases
     md = write_extract(a, "extracts/gone.md", page(1, "motgone"))
@@ -117,7 +114,6 @@ def test_fts_purges_deleted_extract(two_cases):
     assert rows[0] == 0
 
 
-@PR19
 def test_fts_identifier_with_dash_unquoted(two_cases):
     _project, a, _b = two_cases
     write_extract(a, "extracts/req.md", page(2, "Exigence REQ-77 : tenue thermique du boitier."))
@@ -126,7 +122,6 @@ def test_fts_identifier_with_dash_unquoted(two_cases):
         assert "[extracts/req.md#page:2]" in out.stdout, (query, out.stdout, out.stderr)
 
 
-@PR19
 def test_fts_last_word_of_sentence(two_cases):
     _project, a, _b = two_cases
     write_extract(a, "extracts/fin.md", page(1, "La tension reste stable."))
@@ -134,7 +129,6 @@ def test_fts_last_word_of_sentence(two_cases):
     assert "[extracts/fin.md#page:1]" in out.stdout, out.stdout
 
 
-@PR19
 def test_fts_reindexes_when_md_changes_but_not_source(two_cases):
     _project, a, _b = two_cases
     md = write_extract(a, "extracts/v.md", page(1, "ancienmot"))
@@ -146,7 +140,6 @@ def test_fts_reindexes_when_md_changes_but_not_source(two_cases):
     assert "aucun hit" in fts(a, "--query", "ancienmot").stdout
 
 
-@PR19
 def test_fts_syntax_error_is_explicit(two_cases):
     _project, a, _b = two_cases
     write_extract(a, "extracts/x.md", page(1, "abc"))
@@ -156,7 +149,6 @@ def test_fts_syntax_error_is_explicit(two_cases):
     assert "aucun hit" not in out.stdout
 
 
-@PR19
 def test_fts_vlm_disputed_marked(two_cases):
     _project, a, _b = two_cases
     write_extract(
@@ -167,7 +159,6 @@ def test_fts_vlm_disputed_marked(two_cases):
     assert "valeurs disputees : 12.5" in out.stdout
 
 
-@PR19
 def test_fts_truncation_is_explicit(two_cases):
     _project, a, _b = two_cases
     body = "".join(page(n, f"zzmot page {n}") for n in range(1, 31))
