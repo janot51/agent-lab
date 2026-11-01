@@ -193,6 +193,26 @@ Reste côté harness, quand on touche au code :
 
 ---
 
+## Lot 7 (PR #19) : carte et FTS v2
+
+- Une base `fts.sqlite` par projet tient la FTS et la carte
+  (`PRAGMA user_version=2`). Migration automatique ; `carte.json` est renommé
+  `carte.json.v1`. WAL en local, journal DELETE sur un chemin réseau.
+- FTS : une ligne par affaire (`affaire`, `role`), portée par défaut affaire +
+  référence, `portee=toutes` sur demande ; mise à jour incrémentale (rien
+  n'est écrit si rien n'a changé) ; identifiants cités tels quels ; « N sur M » et
+  `offset`.
+- Carte : recherche FTS5 sans accents, par début de mot, bm25 pondéré
+  (nom > description > dossiers > termes) ; repli annoncé « au moins un mot »
+  si aucun hit n'a tous les mots ; regroupement par affaire.
+- Tableau : tri par activité avant la coupe à 50 ; filtres sous-dossier et
+  année.
+- Laissé en l'état : `SEARCH_LINE` de `suggest.py` ne lit que `- extracts/…` ;
+  le modèle `/tableau` de `kilo.base.jsonc` n'est pas changé ; `carte.py`
+  refuse toujours un `projet.json` minimal.
+
+---
+
 ## C’est fini pour l’auteur quand
 
 - 45 minutes de fond sans nommer un tool.

@@ -301,6 +301,12 @@ sous `sources/` n’est modifié. Un `projet.json` minimal (par exemple
 `roles` et `ignore` sont lus par `tableau.py`. `carte.py` exige en revanche les
 clés habituelles de marqueur et refuse ce fichier minimal — comportement voulu.
 
+Le tableau montre au plus 50 affaires, **les plus récemment actives** ; la
+dernière ligne dit combien sont laissées de côté. Pour filtrer :
+`case_digest(kind="tableau", files="sous-dossier:activites/2026")` ou
+`files="annee:2025"` (année de dernière activité, heure de Paris), cumulables
+avec `;`. En ligne de commande : `tableau.py --sous-dossier … --annee AAAA`.
+
 Cinq règles, les mêmes que le métier (spec et ICD d’un côté, définition et
 justification de l’autre, rapport d’essai à part, contrat à part) :
 
@@ -364,9 +370,17 @@ rien n'est lu ni écrit dans l'affaire sans ton accord (l'index FTS est mis à j
 seul `tableau.py` écrit `TABLEAU.md` à la racine du projet). La liste n'apparaît pas si
 tu fais extraire sans `/ingest`.
 
-**Limite FTS :** ne termine jamais un identifiant par un point (ex. `REQ-77.`). Le
-tokenizer conserve le point dans le jeton (`req-77.`) et une recherche `"req-77"` ne le
-retrouve pas.
+**Recherche plein texte (`/cherche`, `carte_fts`).** Par défaut elle couvre
+l'affaire ouverte et la référence ancrée ; `portee=toutes` élargit au projet,
+seulement si tu le demandes. Un hit d'une autre affaire arrive **sans crochets**,
+marqué « a confirmer » : il ne se cite pas, il s'ancre d'abord (`carte_stage`).
+Un identifiant à tiret, point ou souligné (`REQ-77`, `5.2.1`) est cherché tel
+quel, même suivi d'un point final : `REQ-77.` en fin de phrase est retrouvé
+(la v1 gardait le point dans le jeton, `req-77.`, et le manquait) ; `mot*` pour
+un préfixe. La sortie dit
+« N sur M resultats » et donne `Suite : offset=X` s'il en reste. L'index se met à
+jour à chaque recherche et à la fin de `doc_extract` ; il est lu en v2
+(une base `fts.sqlite` par projet, carte comprise) et migré automatiquement.
 
 Tu dois voir un `.md` miroir pour chaque source, par exemple :
 
@@ -399,7 +413,12 @@ Tu dois voir une liste courte dans le chat, sans le corps des documents :
 
 Chaque ligne a un chemin. Un `NOTES.md` ou un `output/` d’une autre affaire
 est marqué conclusion datée. Un fichier jamais extrait n’a qu’un chemin, pas
-de résumé.
+de résumé. La recherche ignore les accents et part du début des mots
+(« therm » trouve « thermique », pas « exotherme »). Quand une affaire a
+plusieurs hits, ils sont regroupés sous `affaire <chemin> :`. Au-delà de 8 par
+rôle, la sortie le dit et donne `offset` pour la suite. Si aucun document ne
+contient **tous** tes mots, la sortie l'annonce en tête (« aucun resultat avec
+tous les mots ; resultats partiels ») et liste ceux qui en ont au moins un.
 
 **Arrêt.** Tu désignes un chemin. Un dossier entier ne s’ancre pas.
 

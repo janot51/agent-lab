@@ -42,6 +42,9 @@ Pas de base vectorielle.
    - Sinon laisse `focus` vide : référence, puis sujets, puis activités.
    Hits **sans corps**, plafond 8 par rôle. La référence reste en tête.
    `output` et `NOTES.md` d'une autre affaire portent `conclusion datee`.
+   Si la sortie dit « N sur M », `offset=N` donne la suite. Si elle commence
+   par « aucun resultat avec tous les mots ; resultats partiels », dis-le à
+   l'utilisateur : aucun document n'a tous ses mots.
 
    **Restitue la liste TELLE QUELLE** dans le message de chat. Le tool
    `question` n'affiche que du texte brut. Colle la liste dans le chat avant
@@ -95,8 +98,12 @@ l'affaire. Tu n'inventes pas un marqueur.
 | `conclusion` | À confirmer. C'est le `NOTES.md` ou le `output/` d'une autre affaire |
 | sha changé, `PERIME` | Ne pas relire l'instantané. Redemander un stage |
 
-Depuis `output/` : `../extracts/projet/….md#page:N`. Les hits `carte_fts` arrivent
-déjà entre crochets : copie le jeton tel quel, espaces compris, sans chemin nu.
+Depuis `output/` : `../extracts/projet/….md#page:N`. Les hits `carte_fts` de
+l'affaire arrivent déjà entre crochets : copie le jeton tel quel, espaces
+compris, sans chemin nu. Un hit `(autre affaire : …)` est **sans crochets** :
+il ne se cite pas ; propose `carte_stage` d'abord. `carte_fts` cherche
+l'affaire et la référence ; `portee="toutes"` seulement si l'utilisateur
+demande tout le projet. `Suite : offset=X` : rappelle avec `offset=X`.
 
 ## Interdits
 
