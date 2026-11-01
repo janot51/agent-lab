@@ -710,13 +710,56 @@ def _agent_markdown_body(name: str) -> str:
     return text.split("---", 2)[2].strip()
 
 
-def test_eliza_operational_body_matches_chef():
+AGENT_ROLE_LINE_RE = re.compile(r"^Tu es [^\n]+, pas exécutant\b", re.MULTILINE)
+
+
+def _agent_body_without_role_line(body: str, *, agent: str) -> str:
+    matches = list(AGENT_ROLE_LINE_RE.finditer(body))
+    if len(matches) != 1:
+        raise AssertionError(
+            f"{agent} : ligne de rôle « Tu es …, pas exécutant » : "
+            f"{len(matches)} occurrence(s), attendu 1"
+        )
+    match = matches[0]
+    return body[: match.start()] + body[match.end() :]
+
+
+def assert_eliza_operational_body_matches_chef(chef_body: str, eliza_body: str) -> None:
     """Eliza ajoute un persona ; la carte opérationnelle reste celle de chef."""
+    assert eliza_body.startswith("Tu t'appelles Eliza")
+    chef_reduced = _agent_body_without_role_line(chef_body, agent="chef")
+    eliza_reduced = _agent_body_without_role_line(eliza_body, agent="eliza")
+    assert chef_reduced in eliza_reduced, (
+        "carte opérationnelle chef (hors ligne de rôle) absente du corps Eliza"
+    )
+    assert eliza_reduced.index(chef_reduced) > 0
+
+
+def test_eliza_operational_body_matches_chef():
+    assert_eliza_operational_body_matches_chef(
+        _agent_markdown_body("chef"),
+        _agent_markdown_body("eliza"),
+    )
+
+
+def test_eliza_operational_body_matches_chef_rejects_chef_card_drift():
     chef = _agent_markdown_body("chef")
     eliza = _agent_markdown_body("eliza")
-    assert eliza.startswith("Tu t'appelles Eliza")
-    assert chef in eliza
-    assert eliza.index(chef) > 0
+    mutated = chef.replace(
+        "Demande au harnais : si un outil manque",
+        "Demande au harnais : si un outillage manque",
+        1,
+    )
+    with pytest.raises(AssertionError):
+        assert_eliza_operational_body_matches_chef(mutated, eliza)
+
+
+def test_eliza_operational_body_matches_chef_rejects_duplicate_role_line():
+    chef = _agent_markdown_body("chef")
+    eliza = _agent_markdown_body("eliza")
+    duplicated = chef + "\nTu es chef d'affaire, pas exécutant"
+    with pytest.raises(AssertionError, match=r"occurrence\(s\)"):
+        assert_eliza_operational_body_matches_chef(duplicated, eliza)
 
 
 def test_eliza_and_chef_share_permissions_and_model(built: dict):
