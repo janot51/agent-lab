@@ -55,7 +55,7 @@ VERSION = "1.0.0"
 
 NUM_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
 ANCHOR_RE = re.compile(
-    r"<!--\s*page:(?P<page>\d+)\s+method:(?P<method>\w+)(?P<rest>[^>]*)-->"
+    r"<!--\s*page:(?P<page>\d+)\s+method:(?P<method>[\w-]+)(?P<rest>[^>]*)-->"
 )
 # `)` reste autorisé : des noms ECSS portent des parenthèses
 # (`Rev.1(15February2017).pdf.md`). Un blanc dans le chemin n'est admis qu'entre

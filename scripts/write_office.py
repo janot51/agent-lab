@@ -76,7 +76,7 @@ VERSION = "2.3.0"
 
 log = logging.getLogger("write_office")
 
-ANCHOR_RE = re.compile(r"<!--\s*page:(\d+)\s+method:([\w]+)([^>]*)-->")
+ANCHOR_RE = re.compile(r"<!--\s*page:(\d+)\s+method:([\w-]+)([^>]*)-->")
 IMAGE_LINE_RE = re.compile(
     r"^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)\s*$"
 )
