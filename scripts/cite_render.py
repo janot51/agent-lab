@@ -607,6 +607,53 @@ def render_plan(
     return plan
 
 
+def status_cell(row: dict[str, Any]) -> str:
+    """Statut affiche d'une ligne source_pages : fiable, a confirmer, non resolu (raison)."""
+    status = str(row.get("status") or "")
+    resolved = row.get("resolved")
+    if resolved not in (None, "ok"):
+        return f"{status} ({resolved})"
+    return status
+
+
+def trace_lines(plan: dict[str, Any]) -> list[str]:
+    """Lignes de trace (sans puce) : documents, comptes par methode, non resolus.
+
+    Partage par le bloc Sources du .md et l'annexe Traçabilite Word/PDF.
+    Demande render_plan(..., with_trace=True).
+    """
+    lines: list[str] = []
+    rows = plan.get("source_pages") or []
+    docs = plan.get("documents") or []
+    for doc in docs:
+        if doc["sha8"] == doc["extracted_at"] == doc["extractor"] == "—":
+            lines.append(f"[{doc['num']}] {doc['label']} : métadonnées d'extraction absentes")
+            continue
+        lines.append(
+            f"[{doc['num']}] {doc['label']} : source sha {doc['sha8']}, "
+            f"extrait le {doc['extracted_at']}, {doc['extractor']}"
+        )
+    counts: dict[str, int] = {}
+    for row in rows:
+        if row.get("resolved") == "ok":
+            counts[row["method_label"]] = counts.get(row["method_label"], 0) + 1
+    if counts:
+        lines.append(
+            "Pages citées par méthode : "
+            + ", ".join(f"{key} {value}" for key, value in counts.items())
+        )
+    unresolved = [
+        f"[{row['num']}] {row['label']} p.{row['page']} : {row['resolved']}"
+        for row in rows
+        if row.get("resolved") not in (None, "ok")
+    ]
+    unresolved += [
+        f"[{doc['num']}] {doc['label']} : extrait périmé" for doc in docs if doc.get("stale") is True
+    ]
+    lines.append("Citations non résolues : " + ("; ".join(unresolved) if unresolved else "aucune"))
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cite_render.py")
     parser.add_argument("--file", required=True, help="chemin output/*.md")

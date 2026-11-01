@@ -1073,20 +1073,82 @@ def _load_cite_render():
     return cite_render
 
 
+def _load_cite_methods():
+    scripts = Path(__file__).resolve().parent
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import cite_methods  # noqa: WPS433
+
+    return cite_methods
+
+
 def _build_cite_plan(
     source: Path,
     case: Path,
     *,
     links: bool,
     cite_style: str,
+    trace: bool = False,
 ) -> dict | None:
     if not links or cite_style != "numero":
+        if trace:
+            log.warning("--trace ignore : pas de citations numerotees (--no-links ou --cite-style chemin)")
         return None
     cite_render = _load_cite_render()
-    plan = cite_render.render_plan(source.resolve(), case, with_title=True)
+    plan = cite_render.render_plan(source.resolve(), case, with_title=True, with_trace=trace)
     if plan.get("skip") or not plan.get("cites"):
         return None
+    if trace:
+        plan["trace_lines"] = cite_render.trace_lines(plan)
     return plan
+
+
+def _cite_label(numbered: dict) -> str:
+    """[n p.N], suivi de * quand la page est a confirmer (vlm, ocr, none, vlm conteste)."""
+    star = "*" if numbered.get("status") == "à confirmer" else ""
+    return f"[{numbered['num']} p.{numbered['page']}{star}]"
+
+
+def _sources_rows(cite_plan: dict) -> list[tuple[str, ...]]:
+    """Lignes du tableau Sources : une par document + page.
+
+    Colonnes : N°, Document, Titre / édition / date, Page, Méthode, Statut, Chemin.
+    Titre et chemin ne figurent que sur la premiere ligne de chaque document.
+    """
+    cite_render = _load_cite_render()
+    rows: list[tuple[str, ...]] = []
+    seen: set[int] = set()
+    for row in cite_plan.get("source_pages") or []:
+        first = row["num"] not in seen
+        seen.add(row["num"])
+        title = row.get("title") or ""
+        edition = row.get("edition") or "—"
+        if title and title != "—":
+            meta = f"{title} · {edition}" if edition != "—" else title
+        else:
+            meta = edition
+        rows.append(
+            (
+                str(row["num"]),
+                str(row["label"]),
+                meta if first else "",
+                str(row["page"]),
+                str(row.get("method_label") or "—"),
+                cite_render.status_cell(row),
+                str(row.get("path") or "") if first else "",
+            )
+        )
+    return rows
+
+
+SOURCES_HEADERS = ("N°", "Document", "Titre / édition / date", "Page", "Méthode", "Statut", "Chemin")
+
+
+def _legend_lines(cite_plan: dict) -> list[str]:
+    lines = [f"{entry['key']} : {entry['text']}" for entry in cite_plan.get("legend") or []]
+    if any(row.get("status") == "à confirmer" for row in cite_plan.get("source_pages") or []):
+        lines.append(str(cite_plan.get("asterisk_note") or ""))
+    return [line for line in lines if line]
 
 
 def _cite_lookup(cite_plan: dict | None) -> tuple[dict[tuple[str, int], dict], dict[str, dict]]:
@@ -1228,7 +1290,7 @@ def _add_styled_runs(
                 cite_path = cite_path[3:]
             page = int(match.group("page"))
             target, err = resolve_openable(case, cite_path, page)
-            visible = f"[{numbered['num']} p.{numbered['page']}]"
+            visible = _cite_label(numbered)
             if target is not None:
                 href = _docx_cite_target(out_path, target, page)
                 tooltip = numbered.get("office")
@@ -1378,31 +1440,33 @@ def _stamp_citation_links(document, hits: list[tuple[int, str, object]], targets
 
 
 def _append_sources_table(document, cite_plan: dict, table_style: str | None) -> None:
-    sources = cite_plan.get("sources") or []
-    if not sources:
+    rows = _sources_rows(cite_plan)
+    if not rows:
         return
     title_style = style_or_none(document, "Heading 2", "Titre 2")
     document.add_paragraph("Sources", style=title_style) if title_style else document.add_paragraph("Sources")
-    table = document.add_table(rows=len(sources) + 1, cols=5)
+    table = document.add_table(rows=len(rows) + 1, cols=len(SOURCES_HEADERS))
     if table_style:
         table.style = table_style
-    headers = ("N°", "Document", "Titre / édition / date", "Pages citées", "Chemin")
-    for col, heading in enumerate(headers):
+    for col, heading in enumerate(SOURCES_HEADERS):
         table.cell(0, col).text = heading
         for run in table.cell(0, col).paragraphs[0].runs:
             run.bold = True
-    for row_index, row in enumerate(sources, start=1):
-        table.cell(row_index, 0).text = str(row["num"])
-        table.cell(row_index, 1).text = str(row["label"])
-        title = row.get("title") or ""
-        edition = row.get("edition") or "—"
-        if title and title != "—":
-            meta = f"{title} · {edition}" if edition != "—" else title
-        else:
-            meta = edition
-        table.cell(row_index, 2).text = meta
-        table.cell(row_index, 3).text = str(row.get("pages") or "")
-        table.cell(row_index, 4).text = str(row.get("path") or "")
+    for row_index, values in enumerate(rows, start=1):
+        for col, value in enumerate(values):
+            table.cell(row_index, col).text = value
+    legend = _legend_lines(cite_plan)
+    if legend:
+        document.add_paragraph("Légende")
+        bullet = style_or_none(document, "List Bullet", "Liste a puces")
+        for line in legend:
+            document.add_paragraph(line, style=bullet) if bullet else document.add_paragraph(f"- {line}")
+    trace = cite_plan.get("trace_lines") or []
+    if trace:
+        document.add_paragraph("Traçabilité", style=title_style) if title_style else document.add_paragraph("Traçabilité")
+        bullet = style_or_none(document, "List Bullet", "Liste a puces")
+        for line in trace:
+            document.add_paragraph(line, style=bullet) if bullet else document.add_paragraph(f"- {line}")
 
 
 def write_docx(
@@ -1713,8 +1777,7 @@ def _html_with_cites(
             if cite_href is not None:
                 href = cite_href(rel, int(match.group("page")))
             if numbered:
-                label = f"[{numbered['num']} p.{numbered['page']}]"
-                escaped = _html.escape(label)
+                escaped = _html.escape(_cite_label(numbered))
             if href:
                 out.append(f'<a href="{_html.escape(href, quote=True)}">{escaped}</a>')
             else:
@@ -1790,33 +1853,34 @@ def _sources_table_cell_html(text: str) -> str:
 
 
 def _sources_html_table(cite_plan: dict | None) -> str:
-    sources = (cite_plan or {}).get("sources") or []
-    if not sources:
+    rows = _sources_rows(cite_plan) if cite_plan else []
+    if not rows:
         return ""
-    rows = []
-    for row in sources:
-        title = row.get("title") or ""
-        edition = row.get("edition") or "—"
-        if title and title != "—":
-            meta = f"{title} · {edition}" if edition != "—" else title
-        else:
-            meta = edition
-        rows.append(
-            "<tr>"
-            f"<td>{_html.escape(str(row['num']))}</td>"
-            f"<td>{_sources_table_cell_html(str(row['label']))}</td>"
-            f"<td>{_html.escape(meta)}</td>"
-            f"<td>{_html.escape(str(row.get('pages') or ''))}</td>"
-            f"<td>{_sources_table_cell_html(str(row.get('path') or ''))}</td>"
-            "</tr>"
-        )
+    plain = {0, 2, 3, 4, 5}
+    body = []
+    for values in rows:
+        cells = []
+        for col, value in enumerate(values):
+            cell = _html.escape(value) if col in plain else _sources_table_cell_html(value)
+            cells.append(f"<td>{cell}</td>")
+        body.append("<tr>" + "".join(cells) + "</tr>")
     head = (
         "<h2>Sources</h2><table><thead><tr>"
-        "<th>N°</th><th>Document</th><th>Titre / édition / date</th>"
-        "<th>Pages citées</th><th>Chemin</th>"
-        "</tr></thead><tbody>"
+        + "".join(f"<th>{_html.escape(h)}</th>" for h in SOURCES_HEADERS)
+        + "</tr></thead><tbody>"
     )
-    return head + "".join(rows) + "</tbody></table>"
+    html = head + "".join(body) + "</tbody></table>"
+    legend = _legend_lines(cite_plan)
+    if legend:
+        html += "<p><b>Légende</b></p><ul>" + "".join(
+            f"<li>{_html.escape(line)}</li>" for line in legend
+        ) + "</ul>"
+    trace = cite_plan.get("trace_lines") or []
+    if trace:
+        html += "<h2>Traçabilité</h2><ul>" + "".join(
+            f"<li>{_sources_table_cell_html(line)}</li>" for line in trace
+        ) + "</ul>"
+    return html
 
 
 def blocks_to_html(
@@ -2209,6 +2273,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="numero",
         help="affichage des citations (numero=[n p.N], chemin=chemin complet)",
     )
+    docx_p.add_argument(
+        "--trace",
+        action="store_true",
+        help="annexe Traçabilité : sha de la source, date et outil d'extraction",
+    )
 
     pdf_p = subs.add_parser("pdf", parents=[common], help="Markdown -> PDF")
     pdf_p.add_argument("--title", default="", help="titre du document")
@@ -2224,6 +2293,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("numero", "chemin"),
         default="numero",
         help="affichage des citations (numero=[n p.N], chemin=chemin complet)",
+    )
+    pdf_p.add_argument(
+        "--trace",
+        action="store_true",
+        help="annexe Traçabilité : sha de la source, date et outil d'extraction",
     )
 
     xlsx_p = subs.add_parser("xlsx", parents=[common], help="JSON/CSV -> XLSX")
@@ -2242,7 +2316,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if opts.format in ("docx", "pdf"):
-            raw = read_utf8(source)
+            # Le bloc Sources genere (sources_table.py) reste dans le .md : Word et
+            # PDF ont leur propre tableau Sources, construit depuis le meme plan.
+            raw = _load_cite_methods().strip_sources_block(read_utf8(source))
             text, math_store = materialize_math(raw)
             text = unescape_latex_markdown(text)
             blocks = parse_markdown(text, strip_anchors=opts.strip_anchors)
@@ -2267,6 +2343,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path.cwd(),
                 links=link_sources,
                 cite_style=cite_style,
+                trace=getattr(opts, "trace", False),
             )
             if opts.format == "docx":
                 reference = Path(opts.reference) if opts.reference else None

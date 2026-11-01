@@ -821,7 +821,9 @@ def _write(kind: str, args: list[str], root: Path, out_path: str) -> str:
         "Produit un .docx depuis un Markdown de l'affaire. Seule porte vers un "
         ".docx. out_path sous output/. Si markdown_path désigne un fichier déjà "
         "là, ce fichier fait foi : markdown= ne l'écrase pas. markdown= ne sert "
-        "que si le .md est absent. Pas extracts/pv.md. Pas de mkdir."
+        "que si le .md est absent. Pas extracts/pv.md. Pas de mkdir. "
+        "trace=true ajoute une annexe Traçabilité (sha de la source, date et "
+        "outil d'extraction), désactivée par défaut."
     )
 )
 def doc_write_docx(
@@ -833,6 +835,7 @@ def doc_write_docx(
     strip_anchors: bool = False,
     links: str = "true",
     case_dir: str = "",
+    trace: bool = False,
 ) -> str:
     """Markdown -> DOCX dans output/. `markdown` = texte deja valide (preferable)."""
     root = resolve_case(case_dir)
@@ -850,6 +853,8 @@ def doc_write_docx(
         args.append("--strip-anchors")
     if _office_links_disabled(links):
         args.append("--no-links")
+    if trace:
+        args.append("--trace")
     return _write("docx", args, root, out_path)
 
 
@@ -893,7 +898,8 @@ def doc_write_xlsx(
         "Produit un PDF local depuis un Markdown, sans LibreOffice ni service "
         "externe. out_path sous output/. Si markdown_path désigne un fichier "
         "déjà là, ce fichier fait foi : markdown= ne l'écrase pas. "
-        "Pas extracts/pv.md."
+        "Pas extracts/pv.md. trace=true ajoute une annexe Traçabilité "
+        "(sha de la source, date et outil d'extraction), désactivée par défaut."
     )
 )
 def doc_write_pdf(
@@ -904,6 +910,7 @@ def doc_write_pdf(
     strip_anchors: bool = False,
     links: str = "true",
     case_dir: str = "",
+    trace: bool = False,
 ) -> str:
     """Markdown -> PDF dans output/."""
     root = resolve_case(case_dir)
@@ -917,6 +924,8 @@ def doc_write_pdf(
         args.append("--strip-anchors")
     if _office_links_disabled(links):
         args.append("--no-links")
+    if trace:
+        args.append("--trace")
     return _write("pdf", args, root, out_path)
 
 

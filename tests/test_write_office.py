@@ -875,7 +875,11 @@ def test_docx_sources_table_path_is_plain_text(tmp_path: Path):
         for table in document.tables
         if table.cell(0, 0).text.strip() == "N°"
     )
-    path_cell = sources_table.cell(1, 4).text
+    headers = [cell.text for cell in sources_table.rows[0].cells]
+    assert headers == [
+        "N°", "Document", "Titre / édition / date", "Page", "Méthode", "Statut", "Chemin",
+    ]
+    path_cell = sources_table.cell(1, headers.index("Chemin")).text
     assert "extracts/" in path_cell
     rels = document.part.rels
     targets = [
@@ -1046,8 +1050,8 @@ def test_pdf_sources_table_keeps_columns_with_long_document_name(tmp_path: Path)
     finally:
         document.close()
     flat = text.replace("\n", " ")
-    assert "Pages citées" in flat
-    assert "Chemin" in flat
+    for heading in ("N°", "Document", "Page", "Méthode", "Statut", "Chemin"):
+        assert heading in flat, heading
     assert "extracts/ECSS_A.pdf.md" in text
     gotor = [link for link in links if link.get("kind") == pymupdf.LINK_GOTOR]
     found = {(link["file"].replace("\\", "/"), link["page"]) for link in gotor}
@@ -1139,3 +1143,121 @@ def test_write_office_reprise_keeps_path_rendering(tmp_path: Path):
             pdf.close()
         assert "[1 p." not in text
         assert "Sources" not in text
+
+
+def _methods_note(case: Path, *, with_block: bool = False) -> Path:
+    md = case / "output" / "methodes.md"
+    md.write_text(
+        "# Note\n\n"
+        "Ratio 0.612 [../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:12].\n\n"
+        "Vue [../extracts/ECSS-M-ST-10-01C15November2008.pdf.md#page:14].\n",
+        encoding="utf-8",
+    )
+    if with_block:
+        assert run_script(
+            "sources_table.py", ["--file", "output/methodes.md", "--root", ".", "--write"], case
+        ).returncode == 0
+    return md
+
+
+def test_docx_sources_rows_method_status_legend_and_asterisk(tmp_path: Path):
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = _methods_note(case)
+    out = case / "output" / "methodes.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = Document(str(out))
+    text = "\n".join(p.text for p in document.paragraphs)
+    assert "[1 p.12]" in text and "[1 p.14*]" in text
+    assert "[1 p.12*]" not in text
+    table = next(t for t in document.tables if t.cell(0, 0).text.strip() == "N°")
+    rows = [[cell.text for cell in row.cells] for row in table.rows[1:]]
+    assert [(r[0], r[3], r[4], r[5]) for r in rows] == [
+        ("1", "12", "native", "fiable"),
+        ("1", "14", "vlm", "à confirmer"),
+    ]
+    assert rows[0][6].endswith("ECSS-M-ST-10-01C15November2008.pdf.md")
+    assert rows[1][6] == ""
+    assert "Légende" in text
+    assert "native : texte lu directement dans le PDF, fiable" in text
+    assert "vlm : page lue par un modèle de vision, à confirmer sur la source" in text
+    assert "* après un numéro de citation" in text
+    assert "Traçabilité" not in text
+
+
+def test_pdf_sources_rows_method_status_legend_and_asterisk(tmp_path: Path):
+    import pymupdf
+
+    case = _setup_cite_case(tmp_path)
+    md = _methods_note(case)
+    out = case / "output" / "methodes.pdf"
+    assert write("pdf", ["--in", str(md), "--out", str(out)], case).returncode == 0
+    document = pymupdf.open(str(out))
+    try:
+        flat = " ".join(page.get_text() for page in document).replace("\n", " ")
+    finally:
+        document.close()
+    flat = flat.replace("\ufb01", "fi")  # ligature fi du PDF
+    assert "[1 p.12]" in flat and "[1 p.14*]" in flat
+    for needle in ("Méthode", "Statut", "à confirmer", "Légende", "modèle de vision", "* après un numéro"):
+        assert needle in flat, needle
+    assert "Traçabilité" not in flat
+
+
+def test_export_ignores_generated_sources_block_and_keeps_markdown(tmp_path: Path):
+    import pymupdf
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    md = _methods_note(case, with_block=True)
+    before = md.read_bytes()
+    assert b"agent-lab:sources debut" in before
+    docx_out = case / "output" / "methodes.docx"
+    pdf_out = case / "output" / "methodes.pdf"
+    assert write("docx", ["--in", str(md), "--out", str(docx_out), "--trace"], case).returncode == 0
+    assert write("pdf", ["--in", str(md), "--out", str(pdf_out), "--trace"], case).returncode == 0
+    assert md.read_bytes() == before
+    document = Document(str(docx_out))
+    text = "\n".join(p.text for p in document.paragraphs)
+    cells = "\n".join(c.text for t in document.tables for r in t.rows for c in r.cells)
+    assert "Sources et méthodes d'extraction" not in text + cells
+    assert "agent-lab:sources" not in text + cells
+    assert sum(1 for t in document.tables if t.cell(0, 0).text.strip() == "N°") == 1
+    pdf = pymupdf.open(str(pdf_out))
+    try:
+        flat = " ".join(page.get_text() for page in pdf)
+    finally:
+        pdf.close()
+    assert "Sources et méthodes d" not in flat
+    assert "Traçabilité" in text and "Traçabilité" in flat
+
+
+def test_trace_annex_lists_document_trace(tmp_path: Path):
+    import hashlib
+    import json as _json
+
+    from docx import Document
+
+    case = _setup_cite_case(tmp_path)
+    source = case / "sources" / "ECSS-M-ST-10-01C15November2008.pdf"
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    (case / "extracts" / "ECSS-M-ST-10-01C15November2008.pdf.meta.json").write_text(
+        _json.dumps(
+            {
+                "source": "ECSS-M-ST-10-01C15November2008.pdf",
+                "sha256": digest,
+                "extracted_at": "2026-10-30T10:00:00+01:00",
+                "extractor": "extract.py 2.0.1",
+            }
+        ),
+        encoding="utf-8",
+    )
+    md = _methods_note(case)
+    out = case / "output" / "methodes.docx"
+    assert write("docx", ["--in", str(md), "--out", str(out), "--trace"], case).returncode == 0
+    text = "\n".join(p.text for p in Document(str(out)).paragraphs)
+    assert "Traçabilité" in text
+    assert f"source sha {digest[:8]}, extrait le 2026-10-30, extract.py 2.0.1" in text
+    assert "Pages citées par méthode : native 1, vlm 1" in text
+    assert "Citations non résolues : aucune" in text

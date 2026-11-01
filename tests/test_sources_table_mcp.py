@@ -52,3 +52,22 @@ def test_lab_versions_snapshots_before_sources_table():
         assert office.search(name), name
     for name in ("lab_doc_write_xlsx", "lab_doc_check_citations"):
         assert not office.search(name), name
+
+
+def test_doc_write_trace_flag_is_opt_in(tmp_path: Path, monkeypatch):
+    case = _case(tmp_path)
+    calls: list[list[str]] = []
+
+    def fake_run(name, args, cwd):
+        calls.append([name, *args])
+        return 0, "", ""
+
+    monkeypatch.setattr(mcp, "run_script", fake_run)
+    mcp.doc_write_docx("output/note.docx", markdown_path="output/note.md", case_dir=str(case))
+    mcp.doc_write_pdf("output/note.pdf", markdown_path="output/note.md", case_dir=str(case))
+    assert all("--trace" not in call for call in calls)
+    calls.clear()
+    mcp.doc_write_docx("output/note.docx", markdown_path="output/note.md", case_dir=str(case), trace=True)
+    mcp.doc_write_pdf("output/note.pdf", markdown_path="output/note.md", case_dir=str(case), trace=True)
+    assert [call[1] for call in calls] == ["docx", "pdf"]
+    assert all("--trace" in call for call in calls)

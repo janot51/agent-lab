@@ -50,7 +50,13 @@ from cite_methods import (  # noqa: E402
     sources_block_line_numbers,
     sources_block_spans,
 )
-from cite_render import is_numberable_page_cite, is_reprise_note, render_plan  # noqa: E402
+from cite_render import (  # noqa: E402
+    is_numberable_page_cite,
+    is_reprise_note,
+    render_plan,
+    status_cell,
+    trace_lines,
+)
 
 BEGIN = "<!-- agent-lab:sources debut sha:{sha} -->"
 END = "<!-- agent-lab:sources fin -->"
@@ -94,9 +100,7 @@ def block_inner_lines(plan: dict[str, Any], unnumbered: int) -> list[str]:
         lines.append("| N° | Document | Page | Méthode | Statut |")
         lines.append("|---|---|---|---|---|")
         for row in rows:
-            status = row["status"]
-            if row.get("resolved") not in (None, "ok"):
-                status = f"{status} ({row['resolved']})"
+            status = status_cell(row)
             lines.append(
                 f"| {row['num']} | {_cell(row['label'])} | {row['page']} | "
                 f"{_cell(row['method_label'])} | {_cell(status)} |"
@@ -108,34 +112,7 @@ def block_inner_lines(plan: dict[str, Any], unnumbered: int) -> list[str]:
         if any(r["status"] == "à confirmer" for r in rows):
             lines.append(f"- {plan.get('asterisk_note', '')}".rstrip())
     lines += ["", "Trace :", ""]
-    docs = plan.get("documents") or []
-    for doc in docs:
-        if doc["sha8"] == doc["extracted_at"] == doc["extractor"] == "—":
-            lines.append(f"- [{doc['num']}] {_cell(doc['label'])} : métadonnées d'extraction absentes")
-            continue
-        lines.append(
-            f"- [{doc['num']}] {_cell(doc['label'])} : source sha {doc['sha8']}, "
-            f"extrait le {doc['extracted_at']}, {doc['extractor']}"
-        )
-    counts: dict[str, int] = {}
-    for row in rows:
-        if row.get("resolved") == "ok":
-            counts[row["method_label"]] = counts.get(row["method_label"], 0) + 1
-    if counts:
-        lines.append(
-            "- Pages citées par méthode : "
-            + ", ".join(f"{key} {value}" for key, value in counts.items())
-        )
-    unresolved: list[str] = []
-    for row in rows:
-        if row.get("resolved") not in (None, "ok"):
-            unresolved.append(f"[{row['num']}] {_cell(row['label'])} p.{row['page']} : {row['resolved']}")
-    for doc in docs:
-        if doc.get("stale") is True:
-            unresolved.append(f"[{doc['num']}] {_cell(doc['label'])} : extrait périmé")
-    lines.append(
-        "- Citations non résolues : " + ("; ".join(unresolved) if unresolved else "aucune")
-    )
+    lines += [f"- {_cell(line)}" for line in trace_lines(plan)]
     lines.append(f"- Citations hors table (mail, calcul, annotation, texte, sans crochets) : {unnumbered}")
     return lines
 
