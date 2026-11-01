@@ -74,3 +74,31 @@ def test_unknown_method_is_listed_not_invented():
     keys = [e["key"] for e in cm.legend_entries([("bidule", "")])]
     assert keys == ["bidule"]
     assert "non documentée" in cm.legend_entries([("bidule", "")])[0]["text"]
+
+
+BLOCK = (
+    "<!-- agent-lab:sources debut sha:0123456789ab -->\n"
+    "| 1 | x | 2 | native | fiable |\n"
+    "<!-- agent-lab:sources fin -->\n"
+)
+
+
+def test_block_spans_and_strip():
+    text = "Corps\n\n" + BLOCK + "Suite\n"
+    assert cm.sources_block_line_numbers(text) == {3, 4, 5}
+    assert cm.strip_sources_block(text) == "Corps\n\nSuite\n"
+    crlf = text.replace("\n", "\r\n")
+    assert cm.strip_sources_block(crlf) == "Corps\r\n\r\nSuite\r\n"
+
+
+def test_broken_block_excludes_nothing():
+    text = "Corps\n" + BLOCK.replace("<!-- agent-lab:sources fin -->\n", "")
+    spans, broken = cm.sources_block_spans(text.splitlines())
+    assert spans == [] and broken
+    assert cm.sources_block_line_numbers(text) == set()
+    assert cm.strip_sources_block(text) == text
+
+
+def test_block_markers_inside_prose_are_not_markers():
+    text = "Le marqueur <!-- agent-lab:sources debut --> en ligne\n"
+    assert cm.sources_block_line_numbers(text) == set()

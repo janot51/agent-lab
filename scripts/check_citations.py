@@ -55,7 +55,11 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from cite_methods import WEAK_METHODS, needs_confirmation  # noqa: E402
+from cite_methods import (  # noqa: E402
+    WEAK_METHODS,
+    needs_confirmation,
+    sources_block_line_numbers,
+)
 
 VERSION = "1.0.0"
 
@@ -709,8 +713,12 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
     web_defs = web_info.definitions
     ref_bounds = web_info.section_bounds
     used_web_labels: set[str] = set()
+    # Bloc genere par sources_table.py : table de rendu, pas une affirmation.
+    generated = sources_block_line_numbers(text)
 
     for line_no, line in visible_lines(text):
+        if line_no in generated:
+            continue
         if line_in_ref_externes_section(line_no, ref_bounds):
             cite_on_def = web_ref_on_definition_with_citation(
                 line_no, line, rel_or_error

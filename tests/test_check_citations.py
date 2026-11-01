@@ -961,3 +961,49 @@ def test_none_page_value_is_a_confirmer(tmp_path: Path):
     assert code == 0
     assert codes(report) == ["A_CONFIRMER"]
     assert report["findings"][0]["method"] == "none"
+
+
+GENERATED_BLOCK = (
+    "<!-- agent-lab:sources debut sha:0123456789ab -->\n"
+    "**Sources et méthodes d'extraction**\n\n"
+    "| N° | Document | Page | Méthode | Statut |\n"
+    "|---|---|---|---|---|\n"
+    "| 1 | spec | 2 | layout | fiable |\n"
+    "| 2 | scan | 12 | vlm | à confirmer |\n\n"
+    "Comptes : layout 1, vlm 1. Extrait 2026-11-01, sha 1a2b3c4d.\n"
+    "<!-- agent-lab:sources fin -->\n"
+)
+
+
+def test_generated_sources_block_is_not_checked(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "spec.pdf.md", PAGE)
+    (case / "output" / "note.md").write_text(
+        "Contexte [extracts/spec.pdf.md#page:2].\n\n" + GENERATED_BLOCK,
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["SANS_VALEUR"]
+
+
+def test_unterminated_block_is_checked_like_any_text(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        GENERATED_BLOCK.replace("<!-- agent-lab:sources fin -->\n", ""),
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert "SANS_CITATION" in codes(report, "violation")
+
+
+def test_numbers_after_the_block_are_still_checked(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        GENERATED_BLOCK + "\nAjout 3,3 V\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert values_for(report, "SANS_CITATION") == {"3,3"}

@@ -42,6 +42,14 @@ from check_citations import (  # noqa: E402
     resolve_under_root,
     visible_lines,
 )
+from cite_methods import (  # noqa: E402
+    ASTERISK_NOTE,
+    a_confirmer_text,
+    legend_entries,
+    method_display,
+    sources_block_line_numbers,
+    status_of,
+)
 from note_map import (  # noqa: E402
     SHORT_DATE_TAIL,
     _CLICKABLE_SOURCE,
@@ -134,7 +142,10 @@ def numbered_citations(text: str) -> list[dict[str, Any]]:
     first_key_path: dict[str, str] = {}
     out: list[dict[str, Any]] = []
 
+    generated = sources_block_line_numbers(text)
     for line_no, line in visible_lines(text):
+        if line_no in generated:
+            continue
         table = is_table_row(line)
         cites = citations_in(line)
         bound_map = bound_numbers(line, table, cites)

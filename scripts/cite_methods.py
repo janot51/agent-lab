@@ -94,3 +94,60 @@ def a_confirmer_text(method: str, disputed: str = "") -> str:
     if not needs_confirmation(method, disputed):
         return ""
     return f"{STATUS_CHECK} ({method_display(method, disputed)})"
+
+
+# --------------------------------------------------------------------------- #
+# Bloc « Sources et méthodes » genere par sources_table.py dans output/*.md
+# --------------------------------------------------------------------------- #
+import re  # noqa: E402
+
+BLOCK_BEGIN_RE = re.compile(
+    r"^<!-- agent-lab:sources debut(?: sha:(?P<sha>[0-9a-f]{12}))? -->\s*$"
+)
+BLOCK_END_RE = re.compile(r"^<!-- agent-lab:sources fin -->\s*$")
+
+
+def sources_block_spans(lines: list[str]) -> tuple[list[tuple[int, int]], bool]:
+    """Index 0-bases (debut, fin) inclusifs de chaque bloc complet.
+
+    Le booleen vaut True si un marqueur de debut n'a pas de fin : le bloc est
+    alors ignore (rien n'est exclu du controle) et sources_table refuse d'ecrire.
+    """
+    spans: list[tuple[int, int]] = []
+    open_at: int | None = None
+    broken = False
+    for index, line in enumerate(lines):
+        if open_at is None:
+            if BLOCK_BEGIN_RE.match(line):
+                open_at = index
+            elif BLOCK_END_RE.match(line):
+                broken = True
+        elif BLOCK_END_RE.match(line):
+            spans.append((open_at, index))
+            open_at = None
+        elif BLOCK_BEGIN_RE.match(line):
+            broken = True
+    if open_at is not None:
+        broken = True
+    return spans, broken
+
+
+def sources_block_line_numbers(text: str) -> set[int]:
+    """Numeros de ligne 1-bases couverts par un bloc complet."""
+    spans, _broken = sources_block_spans(text.splitlines())
+    covered: set[int] = set()
+    for start, end in spans:
+        covered.update(range(start + 1, end + 2))
+    return covered
+
+
+def strip_sources_block(text: str) -> str:
+    """Texte sans les blocs complets (export Word/PDF : pas de doublon)."""
+    lines = text.splitlines(keepends=True)
+    spans, _broken = sources_block_spans([ln.rstrip("\r\n") for ln in lines])
+    if not spans:
+        return text
+    drop: set[int] = set()
+    for start, end in spans:
+        drop.update(range(start, end + 1))
+    return "".join(line for index, line in enumerate(lines) if index not in drop)

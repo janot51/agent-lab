@@ -395,3 +395,17 @@ def test_write_office_export_leaves_markdown_sha256(tmp_path: Path):
     assert run_script("write_office.py", ["docx", "--in", str(md), "--out", str(docx)], case).returncode == 0
     assert run_script("write_office.py", ["pdf", "--in", str(md), "--out", str(pdf)], case).returncode == 0
     assert digest_md() == before
+
+
+def test_citations_inside_generated_block_are_not_numbered():
+    sys.path.insert(0, str(HOME / "scripts"))
+    from cite_render import numbered_citations  # noqa: WPS433
+
+    text = (
+        "Corps 0,612 [../extracts/spec_courte.pdf.md#page:1].\n\n"
+        "<!-- agent-lab:sources debut sha:0123456789ab -->\n"
+        "| 9 | [../extracts/injection.pdf.md#page:1] | 1 | native | fiable |\n"
+        "<!-- agent-lab:sources fin -->\n"
+    )
+    raws = [c["raw"] for c in numbered_citations(text)]
+    assert raws == ["[../extracts/spec_courte.pdf.md#page:1]"]
