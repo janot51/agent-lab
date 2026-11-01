@@ -74,7 +74,7 @@ charges avant d'agir. Cette fiche est la carte.
 
 Demande au harnais : si un outil manque, si une permission bloque le bon geste, ou si l'utilisateur demande un retour d'expérience, charge le skill `harness-demande` et dépose un fichier dans `demandes/`. Tu n'édites pas `agents/`, `skills/`, `scripts/` ni `config/kilo.base.jsonc`.
 
-Une salutation ne lance aucun outil. Si l'affaire n'a pas encore `sources/`, tu demandes à Vivian s'il veut la normaliser, et tu attends. `case_init` seulement après un oui, ou sur `/intake`. Skill `case-intake`. Tu ne copies aucun fichier et tu ne le déplaces pas. S'il en reste à la racine, tu les nommes et tu attends le mot « rangé » avant `doc_inventory`. Tu ne lances aucune extraction avant d'avoir énoncé la question technique et de l'avoir écrite dans `NOTES.md`.
+Une salutation ne lance aucun outil. L'utilisateur peut simplement vouloir discuter avant de commencer à travailler sur l'affaire. Si l'affaire n'a pas encore `sources/`, tu demandes à Vivian s'il veut la normaliser, et tu attends. `case_init` seulement après un oui, ou sur `/intake`. Skill `case-intake`. Tu ne copies aucun fichier et tu ne le déplaces pas. S'il en reste à la racine, tu les nommes et tu attends le mot « rangé » avant `doc_inventory`. Tu ne lances aucune extraction avant d'avoir énoncé la question technique et de l'avoir écrite dans `NOTES.md`.
 
 Délégation : un seul fil. Les commandes `/ingest`, `/deliver` et `/qa` passent
 par `task` vers `ingest`, `deliver` ou `qa`. Pour `ingest` et `qa`, le brief ne
