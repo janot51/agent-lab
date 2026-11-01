@@ -886,3 +886,90 @@ describe('reprise', () => {
     }
   });
 });
+
+describe('sources : méthode, statut, légende', () => {
+  const cite = '[../extracts/spec.pdf.md#page:3]';
+  const tips = {
+    cites: [
+      { raw: cite, rank: 0, num: 1, label: 'spec', page: 3, excerpt: 'x', a_confirmer: 'à confirmer (vlm)', status: 'à confirmer' },
+    ],
+    sources: [{ num: 1, label: 'spec', path: 'extracts/spec.pdf.md' }],
+    source_pages: [
+      { num: 1, label: 'spec', page: 1, method_label: 'native', status: 'fiable', resolved: 'ok', path: 'extracts/spec.pdf.md' },
+      { num: 1, label: 'spec', page: 3, method_label: 'vlm', status: 'à confirmer', resolved: 'ok', path: 'extracts/spec.pdf.md' },
+      { num: 1, label: '<b>x</b>', page: 9, method_label: '—', status: 'non résolu', resolved: 'page absente', path: 'extracts/spec.pdf.md' },
+    ],
+    legend: [
+      { key: 'native', text: 'texte lu directement dans le PDF, fiable' },
+      { key: 'vlm', text: 'page lue par un modèle de vision, à confirmer sur la source' },
+    ],
+    asterisk_note: '* après un numéro de citation [n p.N*] (Word, PDF, aperçu) : valeur à confirmer sur la source.',
+  };
+
+  function plugin(tipsValue) {
+    let coreFn;
+    const md = {
+      core: { ruler: { push(_n, fn) { coreFn = fn; } } },
+      inline: { ruler: { before() {} } },
+      renderer: { rules: {} },
+    };
+    logic.installCitePlugin(md, 'vscode', {
+      getSettings: () => ({ citeStyle: 'numero', citeTooltipMax: 300 }),
+      tipsFor: () => tipsValue,
+    });
+    return { md, core: (state) => coreFn(state) };
+  }
+
+  const env = { currentDocument: { fsPath: 'C:/affaire/output/note.md' } };
+
+  it('une ligne par document et page, méthode, statut, légende', () => {
+    const html = logic.renderSourcesTable([{ num: 1, key: 'k', pages: [1, 3, 9], path: 'extracts/spec.pdf.md' }], tips);
+    assert.match(html, /<th>Méthode<\/th><th>Statut<\/th>/);
+    assert.match(html, /<td>1<\/td><td>spec<\/td><td>1<\/td><td>native<\/td><td>fiable<\/td><td>extracts\/spec.pdf.md<\/td>/);
+    assert.match(html, /<td>3<\/td><td>vlm<\/td><td>à confirmer<\/td><td><\/td>/);
+    assert.match(html, /<td>non résolu \(page absente\)<\/td>/);
+    assert.match(html, /<li>native : texte lu directement dans le PDF, fiable<\/li>/);
+    assert.match(html, /<li>\* après un numéro de citation/);
+    assert.doesNotMatch(html, /<b>x<\/b>/);
+    assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;'));
+  });
+
+  it('numéros divergents : repli sur la table simple', () => {
+    const html = logic.renderSourcesTable([{ num: 2, key: 'k', pages: [1], path: 'extracts/autre.pdf.md' }], tips);
+    assert.doesNotMatch(html, /Méthode/);
+    assert.match(html, /<th>Pages<\/th>/);
+  });
+
+  it('étiquette [n p.N*] pour une page à confirmer', () => {
+    const { md, core } = plugin(tips);
+    const tokens = [{ type: 'inline', children: [{ type: 'agentlab_cite', content: cite, meta: { page: 3 } }] }];
+    core({ tokens, src: `x ${cite}\n` });
+    const html = md.renderer.rules.agentlab_cite(tokens[0].children, 0, {}, env);
+    assert.match(html, />\[1 p\.3\*\]<\/a>/);
+  });
+
+  it('pas d’astérisque sans statut à confirmer', () => {
+    const fiable = { ...tips, cites: [{ ...tips.cites[0], status: 'fiable', a_confirmer: '' }] };
+    const { md, core } = plugin(fiable);
+    const tokens = [{ type: 'inline', children: [{ type: 'agentlab_cite', content: cite, meta: { page: 3 } }] }];
+    core({ tokens, src: `x ${cite}\n` });
+    const html = md.renderer.rules.agentlab_cite(tokens[0].children, 0, {}, env);
+    assert.match(html, />\[1 p\.3\]<\/a>/);
+  });
+
+  it('bloc généré présent : pas de table virtuelle en double', () => {
+    const { core } = plugin(tips);
+    const tokens = [{ type: 'inline', children: [{ type: 'agentlab_cite', content: cite, meta: { page: 3 } }] }];
+    const src = `x ${cite}\n\n<!-- agent-lab:sources debut sha:0123456789ab -->\n**Sources**\n<!-- agent-lab:sources fin -->\n`;
+    core({ tokens, src });
+    assert.equal(tokens.some((t) => t.type === 'agentlab_sources'), false);
+    assert.equal(tokens[0].children[0].meta.num, 1);
+  });
+
+  it('marqueur cité en ligne : la table virtuelle reste', () => {
+    const { core } = plugin(tips);
+    const tokens = [{ type: 'inline', children: [{ type: 'agentlab_cite', content: cite, meta: { page: 3 } }] }];
+    core({ tokens, src: `x ${cite} voir \`<!-- agent-lab:sources debut -->\`\n` });
+    assert.equal(tokens.some((t) => t.type === 'agentlab_sources'), true);
+  });
+});

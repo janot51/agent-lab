@@ -343,6 +343,76 @@ function isRepriseDoc(docPath) {
   return after.startsWith('reprise/') || after === 'reprise.md';
 }
 
+/** Marqueur du bloc Sources généré par sources_table.py (jumeau de cite_methods.py). */
+const SOURCES_BLOCK_BEGIN_RE = /^<!-- agent-lab:sources debut(?: sha:[0-9a-f]{12})? -->\s*$/m;
+
+/**
+ * @param {string} src
+ */
+function hasGeneratedSourcesBlock(src) {
+  return SOURCES_BLOCK_BEGIN_RE.test(String(src || ''));
+}
+
+/**
+ * Statut affiché d'une ligne source_pages (jumeau de cite_render.status_cell).
+ * @param {object} row
+ */
+function sourcePageStatus(row) {
+  const status = String(row.status || '');
+  if (row.resolved && row.resolved !== 'ok') {
+    return `${status} (${row.resolved})`;
+  }
+  return status;
+}
+
+/**
+ * Table document + page avec méthode et statut, puis légende, depuis cite_render --json.
+ * @param {Array<object>} entries
+ * @param {object} tips
+ * @returns {string} '' si les numéros de tips ne correspondent pas à l'aperçu
+ */
+function renderSourcePagesTable(entries, tips) {
+  const pages = tips && Array.isArray(tips.source_pages) ? tips.source_pages : [];
+  if (!pages.length) {
+    return '';
+  }
+  const want = new Set(entries.map((e) => e.num));
+  const got = new Set(pages.map((r) => r.num));
+  if (want.size !== got.size || [...want].some((n) => !got.has(n))) {
+    return '';
+  }
+  const seen = new Set();
+  const rows = pages.map((row) => {
+    const first = !seen.has(row.num);
+    seen.add(row.num);
+    return (
+      '<tr>' +
+      `<td>${escapeHtml(String(row.num))}</td>` +
+      `<td>${escapeHtml(String(row.label || ''))}</td>` +
+      `<td>${escapeHtml(String(row.page))}</td>` +
+      `<td>${escapeHtml(String(row.method_label || '—'))}</td>` +
+      `<td>${escapeHtml(sourcePageStatus(row))}</td>` +
+      `<td>${first ? escapeHtml(String(row.path || '')) : ''}</td>` +
+      '</tr>'
+    );
+  });
+  let html =
+    '<table class="agentlab-sources">' +
+    '<thead><tr><th>N°</th><th>Document</th><th>Page</th><th>Méthode</th><th>Statut</th><th>Chemin</th></tr></thead>' +
+    `<tbody>${rows.join('')}</tbody></table>`;
+  const legend = Array.isArray(tips.legend) ? tips.legend : [];
+  const items = legend.map((e) => `${e.key} : ${e.text}`);
+  if (pages.some((r) => r.status === 'à confirmer') && tips.asterisk_note) {
+    items.push(String(tips.asterisk_note));
+  }
+  if (items.length) {
+    html +=
+      '<p class="agentlab-sources-legend-title"><strong>Légende</strong></p>' +
+      `<ul class="agentlab-sources-legend">${items.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`;
+  }
+  return html;
+}
+
 /**
  * @param {Array<object>} entries
  * @param {object | null} tips
@@ -350,6 +420,10 @@ function isRepriseDoc(docPath) {
 function renderSourcesTable(entries, tips) {
   if (!entries || !entries.length) {
     return '';
+  }
+  const detailed = renderSourcePagesTable(entries, tips);
+  if (detailed) {
+    return detailed;
   }
   const rows = entries.map((entry) => {
     let label = '';
@@ -433,7 +507,8 @@ function installCitePlugin(md, uriScheme, options) {
   if (md.core && md.core.ruler) {
     md.core.ruler.push('agentlab_cite_number', (state) => {
       const numbered = applyCitationNumbering(state.tokens);
-      if (numbered && numbered.length) {
+      // Le bloc généré par sources_table.py est déjà dans la note : pas de doublon.
+      if (numbered && numbered.length && !hasGeneratedSourcesBlock(state.src)) {
         state.tokens.push({
           type: 'agentlab_sources',
           block: true,
@@ -467,7 +542,8 @@ function installCitePlugin(md, uriScheme, options) {
     const title = tipEntry
       ? buildCiteTitle({ ...tipEntry, num }, maxTip)
       : defaultCitationTitle(cite, page);
-    const label = `[${num} p.${page}]`;
+    const star = tipEntry && tipEntry.status === 'à confirmer' ? '*' : '';
+    const label = `[${num} p.${page}${star}]`;
     return (
       `<a class="agentlab-cite agentlab-cite-num" href="${escapeHtml(href)}" title="${escapeHtml(title)}">` +
       `${escapeHtml(label)}</a>`
@@ -541,6 +617,9 @@ module.exports = {
   findCiteTipEntry,
   isRepriseDoc,
   renderSourcesTable,
+  renderSourcePagesTable,
+  hasGeneratedSourcesBlock,
+  sourcePageStatus,
   displayPathFromRaw,
   documentFsPath,
   installCitePlugin,
