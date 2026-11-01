@@ -255,7 +255,6 @@ def append_web_permission_block(perm: dict[str, Any], enabled: bool) -> None:
         perm[key] = action
     for key in trapped:
         perm[key] = "deny"
-    perm["scix_*"] = "deny"
 
 
 def _merge_web_permissions(target: dict[str, Any], enabled: bool) -> None:

@@ -2118,11 +2118,27 @@ def test_mcp_scix_uses_node_not_npx(monkeypatch):
     assert "scix-mcp/build/index.js" in cmd[1]
 
 
-def test_mcp_papers_uses_python_web_module(monkeypatch):
-    config = _config_lab_web(monkeypatch, "1")
+def test_substitutions_python_web_resolves_venv_web(tmp_path, monkeypatch):
+    fake_home = tmp_path / "agent-lab-home"
+    fake_home.mkdir()
+    if os.name == "nt":
+        web_py = fake_home / ".venv-web" / "Scripts" / "python.exe"
+    else:
+        web_py = fake_home / ".venv-web" / "bin" / "python"
+    web_py.parent.mkdir(parents=True, exist_ok=True)
+    web_py.write_text("# stub\n", encoding="utf-8")
+    monkeypatch.setattr(detect_kilo, "HOME", fake_home)
+    subs = detect_kilo.substitutions()
+    assert subs["{{PYTHON_WEB}}"] == web_py.resolve().as_posix()
+
+
+def test_mcp_papers_command_uses_python_web_from_config(monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
     cmd = config["mcp"]["papers"]["command"]
     assert cmd[-2:] == ["-m", "paper_search_mcp.server"]
-    assert "venv-web" in cmd[0] or Path(cmd[0]).name.startswith("python")
+    subs = detect_kilo.substitutions()
+    assert cmd[0] == subs["{{PYTHON_WEB}}"]
 
 
 def test_global_web_permission_order(monkeypatch):
@@ -2347,8 +2363,8 @@ def test_kilo_effective_matches_7a2cf83_fixture_after_apply_v7(
     """Égalité stricte avec tests/fixtures/kilo_effective_7a2cf83.json après apply_v7.
 
     Regénérer la fixture :
-      git worktree add /tmp/al-7a2cf83 7a2cf83
-      python3 scripts/regenerate_kilo_effective_fixture.py
+      git worktree add ../agent-lab-7a2cf83 7a2cf83
+      python3 scripts/regenerate_kilo_effective_fixture.py ../agent-lab-7a2cf83
     """
     monkeypatch.setenv("LAB_WEB", lab_web)
     monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)

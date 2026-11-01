@@ -504,17 +504,47 @@ def check_lab_web(doc: Doctor) -> None:
         import subprocess
 
         web_py = venv_web_python()
+        papers = mcp.get(detect_kilo.MCP_PAPERS) or {}
+        pcmd = papers.get("command") if isinstance(papers, dict) else None
+        plist = pcmd if isinstance(pcmd, list) else []
+        cmd_ok = False
+        if plist and web_py.is_file():
+            try:
+                cmd_ok = Path(plist[0]).resolve() == web_py.resolve()
+            except OSError:
+                cmd_ok = plist[0] == str(web_py)
+        elif plist:
+            cmd_ok = plist[0] == str(web_py)
+        doc.add(
+            "MCP papers lance le python .venv-web",
+            cmd_ok,
+            " ".join(str(x) for x in plist) if plist else "absent",
+            fix=f'"{HOME / "install.ps1"}" -InstallWeb puis -ApplyConfig',
+            critical=detect_kilo.lab_web_enabled(),
+        )
         papers_ok = False
-        papers_detail = "absent"
+        papers_detail = "absent (.venv-web)"
         if web_py.is_file():
-            proc = subprocess.run(
-                [str(web_py), "-c", "import paper_search_mcp.server"],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            papers_ok = proc.returncode == 0
-            papers_detail = "ok" if papers_ok else (proc.stderr or proc.stdout or "echec")[:200]
+            try:
+                proc = subprocess.run(
+                    [str(web_py), "-c", "import paper_search_mcp.server"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                papers_ok = proc.returncode == 0
+                if papers_ok:
+                    papers_detail = "ok"
+                else:
+                    err = (proc.stderr or proc.stdout or "echec").strip()
+                    tail = err.splitlines()[-5:]
+                    papers_detail = "\n".join(tail) if tail else err[:200]
+            except subprocess.TimeoutExpired as exc:
+                err = (exc.stderr or exc.stdout or "").strip()
+                tail = err.splitlines()[-5:]
+                papers_detail = "timeout (30s)\n" + (
+                    "\n".join(tail) if tail else "(pas de stderr)"
+                )
         doc.add(
             "Module paper_search_mcp (.venv-web)",
             papers_ok,

@@ -69,7 +69,7 @@ rpds-py==2026.9.1
 SecretStorage==3.5.0
 shellingham==1.5.4
 socksio==1.0.0
-soupsieve==3.0.4
+soupsieve==2.10
 sse-starlette==3.6.0
 starlette==1.10.0
 typer==0.27.3
