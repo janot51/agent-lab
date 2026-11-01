@@ -51,6 +51,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from cite_methods import WEAK_METHODS, needs_confirmation  # noqa: E402
+
 VERSION = "1.0.0"
 
 NUM_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
@@ -160,9 +166,6 @@ UNITS: tuple[str, ...] = tuple(
     )
 )
 
-WEAK_METHODS = {"vlm", "ocr", "none"}
-
-
 @dataclass
 class Finding:
     level: str  # ok | violation | warning
@@ -171,6 +174,10 @@ class Finding:
     message: str
     line: int = 0
     value: str = ""
+    # Methode d'extraction de la page citee (ancre de l'extrait), vide si la
+    # citation n'a pas de page resolue (FICHIER, PAGE, mail, calcul, web…).
+    method: str = ""
+    disputed: str = ""
 
     def as_dict(self) -> dict[str, str | int]:
         return {
@@ -180,6 +187,8 @@ class Finding:
             "line": self.line,
             "value": self.value,
             "message": self.message,
+            "method": self.method,
+            "disputed": self.disputed,
         }
 
 
@@ -935,6 +944,8 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                     )
                 )
                 continue
+            method = str(page["method"])
+            disputed = str(page["disputed"])
             if not numbers:
                 report.findings.append(
                     Finding(
@@ -943,18 +954,20 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                         path=label,
                         line=line_no,
                         message="citation sans nombre colle",
+                        method=method,
+                        disputed=disputed,
                     )
                 )
                 continue
-            method = str(page["method"])
-            disputed = str(page["disputed"])
-            weak = method in WEAK_METHODS or bool(disputed)
+            weak = needs_confirmation(method, disputed)
             present: set[str] = page["numbers"]  # type: ignore[assignment]
             spans = span_values(meta_of(extract), page_no)
             for raw, value in numbers:
                 if value not in present:
                     report.findings.append(
                         Finding(
+                            method=method,
+                            disputed=disputed,
                             level="violation",
                             code="ABSENT",
                             path=label,
@@ -971,6 +984,8 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                 if spans is not None and value not in spans:
                     report.findings.append(
                         Finding(
+                            method=method,
+                            disputed=disputed,
                             level="violation",
                             code="ABSENT",
                             path=label,
@@ -987,6 +1002,8 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                 if wiki:
                     report.findings.append(
                         Finding(
+                            method=method,
+                            disputed=disputed,
                             level="warning",
                             code="WIKI",
                             path=label,
@@ -998,6 +1015,8 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                 elif conclusion:
                     report.findings.append(
                         Finding(
+                            method=method,
+                            disputed=disputed,
                             level="warning",
                             code="CONCLUSION",
                             path=label,
@@ -1010,6 +1029,8 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                     extra = f" vlm_disputed:{disputed}" if disputed else ""
                     report.findings.append(
                         Finding(
+                            method=method,
+                            disputed=disputed,
                             level="warning",
                             code="A_CONFIRMER",
                             path=label,
@@ -1021,6 +1042,8 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                 else:
                     report.findings.append(
                         Finding(
+                            method=method,
+                            disputed=disputed,
                             level="ok",
                             code="OK",
                             path=label,

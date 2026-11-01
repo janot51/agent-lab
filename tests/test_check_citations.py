@@ -921,3 +921,43 @@ def test_ref_externes_definition_never_cited_in_body_is_web_ref(tmp_path: Path):
     assert len(uncited) == 1
     assert "W1" in uncited[0]["message"]
     assert uncited[0]["line"] == 4
+
+
+def test_method_is_structured_on_every_resolved_page_cite(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "spec.pdf.md", PAGE)
+    write_extract(
+        case,
+        "scan.pdf.md",
+        "<!-- page:1 method:vlm vlm_disputed:1,97 -->\n\n1,97\n",
+    )
+    write_extract(case, "memo.docx.md", "<!-- page:1 method:python-docx -->\n\nGain 3,5 dB\n")
+    (case / "output" / "note.md").write_text(
+        "Contexte [extracts/spec.pdf.md#page:2].\n\n"
+        "NEP 1.97 pW/rtHz [extracts/scan.pdf.md#page:1].\n\n"
+        "Gain 3,5 dB [extracts/memo.docx.md#page:1].\n\n"
+        "Rien [extracts/spec.pdf.md#page:9].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    by_code = {f["code"]: f for f in report["findings"]}
+    assert by_code["SANS_VALEUR"]["method"] == "layout"
+    assert by_code["SANS_VALEUR"]["disputed"] == ""
+    assert by_code["A_CONFIRMER"]["method"] == "vlm"
+    assert by_code["A_CONFIRMER"]["disputed"] == "1,97"
+    assert by_code["OK"]["method"] == "python-docx"
+    assert by_code["PAGE"]["method"] == ""
+    assert code == 1
+
+
+def test_none_page_value_is_a_confirmer(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(case, "vide.pdf.md", "<!-- page:1 method:none -->\n\n12,5 mm\n")
+    (case / "output" / "note.md").write_text(
+        "Cote 12,5 mm [extracts/vide.pdf.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["A_CONFIRMER"]
+    assert report["findings"][0]["method"] == "none"
