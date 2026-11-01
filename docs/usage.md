@@ -46,8 +46,22 @@ Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
    les mêmes crochets. Dans le **Word** ou le **PDF** livré, la citation s’affiche
    `[n p.N]` (même numéro pour `sources/…` et `extracts/…`), le clic ouvre la même
    page, le survol Word montre un extrait de la page, et un tableau **Sources** en fin
-   de document reprend le chemin complet (texte brut, non cliquable). Les notes sous
-   `output/reprise/` gardent le chemin complet sans numéro ni tableau. Pour retrouver
+   de document reprend le chemin complet (texte brut, non cliquable). Ce tableau a
+   une ligne par document et par page citée, avec la **méthode** d’extraction de la
+   page (`native`, `layout`, `vlm`, `vlm contesté`, `none`, `python-docx`…) et un
+   **statut** `fiable` ou `à confirmer` ; une légende le suit. Une citation dont la
+   page est à confirmer s’affiche `[n p.N*]`. L’option `--trace` (tool :
+   `trace=true`) ajoute une annexe **Traçabilité** : empreinte de la source, date et
+   outil d’extraction, pages par méthode, citations non résolues. L’export ne modifie
+   jamais le `.md`. Les notes sous
+   `output/reprise/` gardent le chemin complet sans numéro ni tableau.
+   Pour garder ce tableau **dans le Markdown** lui-même : tool `doc_sources_table`
+   (`file=output/<note>.md`), ou `sources_table.py --file output/<note>.md --root .
+   --write`. Il régénère en fin de note un bloc « Sources et méthodes d’extraction »
+   entre `<!-- agent-lab:sources debut … -->` et `<!-- agent-lab:sources fin -->`.
+   Ne le retouche pas à la main : la retouche est signalée puis écrasée au passage
+   suivant. Ce bloc n’est ni contrôlé, ni numéroté, ni exporté (Word et PDF ont leur
+   propre tableau), et l’aperçu VS Code n’ajoute alors pas sa table en double. Pour retrouver
    l’ancien affichage : `write_office.py` avec `--cite-style chemin`, ou
    `agentlab.citeStyle` = `chemin` dans l’aperçu. Depuis le chat : tool
    `doc_open_source` ou script de repli. Cursor ne charge pas cette extension :

@@ -163,6 +163,18 @@ comme « à confirmer », avec la source et la page. Une valeur non vérifiée q
 entre sans marque dans un PV client est un défaut grave : elle devient
 indistinguable d'une mesure.
 
+Le tableau Sources du Word et du PDF indique, pour chaque page citée, la méthode
+d'extraction et un statut `fiable` ou `à confirmer` ; une citation de page à
+confirmer s'affiche `[n p.N*]`. Ce marquage est calculé depuis les ancres : il
+ne remplace pas la mention « à confirmer » dans le texte.
+
+Pour un tableau Sources dans le Markdown lui-même, appelle `doc_sources_table`
+avec `file=output/<note>.md`, après validation du texte. N'écris jamais ce bloc
+toi-même et ne le retouche pas : il est régénéré entre ses deux marqueurs
+`<!-- agent-lab:sources … -->`. Annexe de traçabilité dans le livrable :
+`trace=true` sur `doc_write_docx` ou `doc_write_pdf`, seulement si
+l'utilisateur la demande.
+
 Les ancres de provenance sont conservées par défaut dans le rendu, en petit.
 Ne passe `strip_anchors=True` que pour un document destiné à l'extérieur, et
 dis-le à l'utilisateur.

@@ -79,7 +79,12 @@ Constat, encore dans le code au 23 septembre :
 1. ~~`agents/deliver.md` autorise `edit` sur `extracts/**/*.md`.~~ **Traité
    (lot 1)** : `deliver` n’édite plus `extracts/**`.
 2. `case_lint.py` ne lit pas `output/`. Un `method:vlm` / `vlm_disputed` peut
-   entrer dans le Markdown livré sans « à confirmer ».
+   entrer dans le Markdown livré sans « à confirmer ». **En partie traité
+   (tableau Sources par méthode)** : le Word, le PDF et l'aperçu marquent
+   `[n p.N*]` et donnent méthode et statut par page citée ; `doc_sources_table`
+   pose le même tableau dans le `.md`. Le texte lui-même n'est toujours pas
+   contrôlé par `case_lint`, et l'appel en fin de `/deliver` reste à brancher
+   (`kilo.base.jsonc`, `agents/*.md`).
 3. `agents/qa.md` a `edit: deny`. Si `chef` n’écrit pas le bloc contradictions
    dans `NOTES.md`, il meurt à la compaction.
 4. ~~Hors des quatre agents, `kilo.base.jsonc` a `"**/*.py": "ask"`.~~ **Traité
