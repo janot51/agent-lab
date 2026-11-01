@@ -32,12 +32,13 @@ if str(SCRIPTS) not in sys.path:
 from check_citations import (  # noqa: E402
     ANCHOR_RE,
     NUM_RE,
+    bind_anchors,
     canon,
     cite_label,
     citations_in,
-    claim_numbers,
     draft_path,
     is_table_row,
+    line_anchors,
     resolve_under_root,
     visible_lines,
 )
@@ -110,20 +111,19 @@ def doc_key(label: str) -> str:
 def bound_numbers(
     line: str, table: bool, cites: list[Any] | None = None
 ) -> dict[Any, list[tuple[str, str]]]:
-    """Même découpage que check() sur toutes les citations de la ligne."""
+    """Même découpage que check() : [Wn] et [MODÈLE] coupent la liaison."""
     ordered = cites if cites is not None else citations_in(line)
     bound: dict[Any, list[tuple[str, str]]] = {}
-    prev_end = 0
-    for index, match in enumerate(ordered):
-        before = claim_numbers(line[prev_end : match.start()], table)
-        if before:
-            numbers = before
-        elif index == len(ordered) - 1:
-            numbers = claim_numbers(line[match.end() :], table)
-        else:
-            numbers = []
-        bound[match] = numbers
-        prev_end = match.end()
+    if not ordered:
+        return bound
+    anchors = line_anchors(line)
+    cite_by_span = {(m.start(), m.end()): m for m in ordered}
+    for anchor, numbers in bind_anchors(line, anchors, table):
+        if anchor.kind != "cite" or anchor.match is None:
+            continue
+        key = cite_by_span.get((anchor.start, anchor.end))
+        if key is not None:
+            bound[key] = numbers
     return bound
 
 

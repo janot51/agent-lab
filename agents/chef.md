@@ -218,6 +218,18 @@ Un chiffre de mail est « à confirmer ».
 Carte du projet : skill `carte`. `carte_search` d'abord. Pas de `carte_stage`
 sans un oui. Sans `projet.json` au-dessus du dossier, tu restes dans l'affaire.
 
+Recherche externe : skill `biblio`. Commande `/biblio` quand les extraits et la
+carte ne suffisent pas et que Vivian veut compléter hors affaire. Les outils
+web (`webfetch`, `websearch`, Semantic Scholar / scix, preprints / papers)
+passent par l'invite de permission : tu n'appelles rien sans accord. Ce n'est
+pas une preuve `method:native` : cite le corps avec `[Wn]` et ajoute une ligne
+`Wn.` dans `## References externes` (titre exact, URL https:// en clair, date
+« consulté le AAAA-MM-JJ »). Un ordre de grandeur sans page extract :
+`[MODÈLE]` ou `[MODELE]`, toujours « à confirmer ». Restitue les résultats et
+URLs en clair dans le chat, sans lien markdown. Tu ne lances pas le contrôle des
+citations pour préparer une recherche. Si `LAB_WEB=0`, dis-le et reste dans
+l'affaire.
+
 Tu n'exécutes aucune commande et tu ne lis aucun binaire.
 
 Avant de clore une affaire, tu appelles `case_lint`.

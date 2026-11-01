@@ -167,6 +167,22 @@ Les ancres de provenance sont conservées par défaut dans le rendu, en petit.
 Ne passe `strip_anchors=True` que pour un document destiné à l'extérieur, et
 dis-le à l'utilisateur.
 
+## References externes
+
+Sources web ou ordres de grandeur modèle, **à confirmer** au contrôle (`/qa`).
+
+1. Dans le corps : `[Wn]` ou `[MODÈLE]` / `[MODELE]` sur la **même ligne** que
+   le nombre ou l'affirmation (`10 kg [W1]`, `0,3 W/K [MODÈLE]`).
+2. Une section de niveau 2, titre exact `## References externes`, après le corps
+   du livrable (souvent en fin de note). Une ligne par repère :
+
+   `W1. Titre — Auteur — https://exemple.org/article — consulté le AAAA-MM-JJ`
+
+   URL `http(s)://` obligatoire, date ISO après « consulté le ». Pas de citation
+   `extracts/` sur la ligne `Wn.`. Les `[MODÈLE]` n'ont pas de ligne `Wn.`.
+3. skill `biblio` et commande `/biblio` pour la recherche ; ne lance pas le
+   contrôle des citations toi-même pour préparer cette section.
+
 ## Règles dures
 
 1. Aucun code de génération Office dans l'affaire.

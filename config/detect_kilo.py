@@ -143,24 +143,24 @@ def apply_lab_agent_policy(config: dict[str, Any]) -> None:
 MCP_SCIX = "scix"
 MCP_PAPERS = "papers"
 
-SCIX_TOOLS = (
-    "scix_search",
-    "scix_get_paper",
-    "scix_get_citations",
-    "scix_get_references",
-    "scix_export",
-    "scix_health_check",
+SCIX_SERVER_TOOLS = (
+    "search",
+    "get_paper",
+    "get_citations",
+    "get_references",
+    "export",
+    "health_check",
 )
 PAPERS_ASK_TOOLS = (
-    "papers_search_arxiv",
-    "papers_search_openalex",
-    "papers_search_crossref",
-    "papers_get_crossref_paper_by_doi",
-    "papers_search_hal",
+    "search_arxiv",
+    "search_openalex",
+    "search_crossref",
+    "get_crossref_paper_by_doi",
+    "search_hal",
 )
 PAPERS_DENY_TOOLS = (
-    "papers_download_scihub",
-    "papers_download_with_fallback",
+    "download_scihub",
+    "download_with_fallback",
 )
 
 WEB_AGENTS_ASK = ("chef", "eliza")
@@ -178,7 +178,7 @@ def mcp_tool_permission_key(server: str, tool: str) -> str:
 
 def web_permission_key_names() -> frozenset[str]:
     keys = {"webfetch", "websearch", "*", "scix_*", "papers_*", "papers_download_*", "papers_read_*"}
-    for tool in SCIX_TOOLS:
+    for tool in SCIX_SERVER_TOOLS:
         keys.add(mcp_tool_permission_key(MCP_SCIX, tool))
     for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
         keys.add(mcp_tool_permission_key(MCP_PAPERS, tool))
@@ -189,7 +189,7 @@ def web_permission_block(enabled: bool, *, agent: bool = False) -> dict[str, str
     """Permissions web. Derniere regle qui matche (Kilo 7)."""
     if not enabled:
         block: dict[str, str] = {"webfetch": "deny", "websearch": "deny"}
-        for tool in SCIX_TOOLS:
+        for tool in SCIX_SERVER_TOOLS:
             block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
         for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
             block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
@@ -207,7 +207,7 @@ def web_permission_block(enabled: bool, *, agent: bool = False) -> dict[str, str
     }
     if agent:
         block = {"*": "deny", **block}
-    for tool in SCIX_TOOLS:
+    for tool in SCIX_SERVER_TOOLS:
         block[mcp_tool_permission_key(MCP_SCIX, tool)] = "ask"
     for tool in PAPERS_ASK_TOOLS:
         block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "ask"
@@ -224,7 +224,7 @@ def agent_web_ask_permissions() -> dict[str, str]:
 
 def agent_web_deny_permissions() -> dict[str, str]:
     block = {"webfetch": "deny", "websearch": "deny", "scix_*": "deny", "papers_*": "deny"}
-    for tool in SCIX_TOOLS:
+    for tool in SCIX_SERVER_TOOLS:
         block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
     for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
         block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
@@ -291,8 +291,9 @@ def apply_lab_web(config: dict[str, Any], subs: dict[str, str] | None = None) ->
         if not isinstance(spec, dict) or spec.get("disable"):
             continue
         if enabled:
-            continue
-        _merge_web_permissions(spec, deny)
+            _merge_web_permissions(spec, agent_web_ask_permissions())
+        else:
+            _merge_web_permissions(spec, deny)
 
 
 def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> None:

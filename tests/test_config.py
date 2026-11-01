@@ -541,6 +541,7 @@ def test_slash_commands_exist_and_are_routed(built: dict):
         "cherche",
         "reprendre",
         "tableau",
+        "biblio",
         "vision",
     } <= set(commands)
     assert commands["lint"]["agent"] == "lint"
@@ -2061,7 +2062,7 @@ def _config_lab_web(monkeypatch, value: str) -> dict:
 
 def _web_tool_keys() -> list[str]:
     keys = ["webfetch", "websearch"]
-    for tool in detect_kilo.SCIX_TOOLS:
+    for tool in detect_kilo.SCIX_SERVER_TOOLS:
         keys.append(detect_kilo.mcp_tool_permission_key(detect_kilo.MCP_SCIX, tool))
     for tool in detect_kilo.PAPERS_ASK_TOOLS:
         keys.append(detect_kilo.mcp_tool_permission_key(detect_kilo.MCP_PAPERS, tool))
@@ -2079,7 +2080,7 @@ def test_web_tools_are_ask_never_allow(monkeypatch):
     for key in _web_tool_keys():
         assert perm.get(key) == "ask", key
         assert perm.get(key) != "allow"
-    assert perm.get("papers_papers_download_scihub") == "deny"
+    assert perm.get("papers_download_scihub") == "deny"
     assert perm.get("papers_download_*") == "deny"
 
 
@@ -2093,7 +2094,7 @@ def test_lab_web_off_denies_web_tools(monkeypatch):
     for name in detect_kilo.WEB_AGENTS_ASK:
         agent_perm = config["agent"][name]["permission"]
         assert agent_perm.get("webfetch") == "deny"
-        assert agent_perm.get("scix_scix_search") == "deny"
+        assert agent_perm.get("scix_search") == "deny"
 
 
 def test_lab_web_off_removes_mcp_servers(monkeypatch):
@@ -2126,9 +2127,9 @@ def test_mcp_papers_uses_python_module(monkeypatch):
 def test_global_web_permission_order(monkeypatch):
     config = _config_lab_web(monkeypatch, "1")
     keys = list(config["permission"])
-    assert keys.index("scix_*") < keys.index("scix_scix_search")
-    assert keys.index("papers_*") < keys.index("papers_papers_search_arxiv")
-    assert keys.index("papers_papers_search_arxiv") < keys.index("papers_download_*")
+    assert keys.index("scix_*") < keys.index("scix_search")
+    assert keys.index("papers_*") < keys.index("papers_search_arxiv")
+    assert keys.index("papers_search_arxiv") < keys.index("papers_download_*")
 
 
 def test_apply_cleanup_web_permissions_no_allow(tmp_path, monkeypatch):
@@ -2137,7 +2138,7 @@ def test_apply_cleanup_web_permissions_no_allow(tmp_path, monkeypatch):
     existing = {
         "permission": {
             "webfetch": "allow",
-            "scix_scix_search": "allow",
+            "scix_search": "allow",
             "websearch": "allow",
         }
     }
@@ -2147,21 +2148,20 @@ def test_apply_cleanup_web_permissions_no_allow(tmp_path, monkeypatch):
     assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
     written = _load_jsonc(tmp_path / "kilo.jsonc")
     assert written["permission"]["webfetch"] == "ask"
-    assert written["permission"]["scix_scix_search"] == "ask"
+    assert written["permission"]["scix_search"] == "ask"
     assert written["permission"]["websearch"] == "ask"
 
 
-def test_chef_eliza_web_tools_ask_in_frontmatter():
+def test_chef_eliza_web_tools_ask_in_frontmatter(monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
     for name in ("chef", "eliza"):
-        text = (HOME / "agents" / f"{name}.md").read_text(encoding="utf-8")
-        match = _AGENT_FRONTMATTER_RE.match(text)
-        meta = yaml.safe_load(match.group(1)) or {}
-        perm = meta["permission"]
+        perm = config["agent"][name]["permission"]
         assert perm["webfetch"] == "ask"
-        assert perm["scix_scix_search"] == "ask"
-        assert perm["papers_papers_download_scihub"] == "deny"
+        assert perm["scix_search"] == "ask"
+        assert perm["papers_download_scihub"] == "deny"
         keys = list(perm.keys())
-        assert keys.index("*") < keys.index("scix_scix_search")
+        assert keys.index("*") < keys.index("scix_search")
 
 
 def test_restricted_agents_deny_web_tools(built: dict):
@@ -2170,8 +2170,8 @@ def test_restricted_agents_deny_web_tools(built: dict):
             continue
         perm = built["agent"][name]["permission"]
         assert perm.get("webfetch") == "deny"
-        assert perm.get("scix_scix_search") == "deny"
-        assert perm.get("papers_papers_search_arxiv") == "deny"
+        assert perm.get("scix_search") == "deny"
+        assert perm.get("papers_search_arxiv") == "deny"
 
 
 def test_apply_header_documents_lab_web(tmp_path, monkeypatch):
@@ -2187,6 +2187,63 @@ def test_env_example_documents_lab_web():
     assert "LAB_WEB pilote" in text
     assert "LAB_WEB=0" in text
     assert "LAB_WEB=1" in text
+
+
+def test_biblio_command_between_retour_and_vision(built: dict):
+    raw = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
+    assert raw.index('"retour"') < raw.index('"biblio"') < raw.index('"vision"')
+    cmd = built["command"]["biblio"]
+    assert cmd["agent"] == "eliza"
+    assert cmd.get("subtask") is not True
+    assert "model" not in cmd
+    tpl = cmd["template"]
+    assert "skill biblio" in tpl
+    assert "References externes" in tpl
+    assert "doc_check_citations" not in tpl
+    assert "$ARGUMENTS" in tpl
+
+
+def test_recherche_externe_in_chef_and_eliza():
+    markers = (
+        "Recherche externe",
+        "skill `biblio`",
+        "/biblio",
+        "References externes",
+        "[Wn]",
+        "[MODÈLE]",
+        "sans lien markdown",
+        "LAB_WEB=0",
+    )
+    for name in ("chef", "eliza"):
+        text = _agent_markdown_body(name)
+        for marker in markers:
+            assert marker in text, f"{name} manque {marker}"
+        flat = " ".join(text.split())
+        assert "contrôle des citations pour préparer" in flat
+        assert "[titre](url)" not in text
+
+
+def test_doc_write_references_externes_section():
+    text = (HOME / "skills" / "doc-write" / "SKILL.md").read_text(encoding="utf-8")
+    assert "## References externes" in text
+    assert "[Wn]" in text
+    assert "consulté le" in text
+    assert "skill `biblio`" in text
+
+
+def test_biblio_skill_surface():
+    text = (HOME / "skills" / "biblio" / "SKILL.md").read_text(encoding="utf-8")
+    assert "name: biblio" in text
+    assert "References externes" in text
+    assert "scix_search" in text or "scix" in text
+    assert "papers_download_scihub" in text
+    assert "[titre](url)" in text  # interdit, cité dans les interdits
+
+
+def test_harness_demande_mentions_web_biblio():
+    text = (HOME / "skills" / "harness-demande" / "SKILL.md").read_text(encoding="utf-8")
+    assert "LAB_WEB=0" in text
+    assert "biblio" in text
 
 
 def test_env_example_documents_websearch_provider():
