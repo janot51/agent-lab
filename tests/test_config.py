@@ -1747,7 +1747,7 @@ def test_case_digest_tool_is_declared():
 def test_tool_count_is_documented():
     tools = _mcp_tool_functions()
     count = len(tools)
-    assert count == 29
+    assert count == 30
     paths = (
         HOME / "README.md",
         HOME / "docs/install.md",
@@ -1759,15 +1759,17 @@ def test_tool_count_is_documented():
         HOME / "install.ps1",
     )
     for path in paths:
-        assert "29 tools" in path.read_text(encoding="utf-8"), path
+        assert "30 tools" in path.read_text(encoding="utf-8"), path
     harness = (HOME / "docs/harness.md").read_text(encoding="utf-8")
-    assert "Vingt-neuf tools" in harness
+    assert "Trente tools" in harness
     assert "Dix-sept tools documentaires" not in harness
     for path in paths + (HOME / "docs/harness.md",):
         text = path.read_text(encoding="utf-8")
+        assert "29 tools" not in text, path
         assert "28 tools" not in text, path
         assert "27 tools" not in text, path
         assert "25 tools" not in text, path
+        assert "Vingt-neuf" not in text, path
         assert "Vingt-huit" not in text, path
         assert "Vingt-sept" not in text, path
 

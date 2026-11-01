@@ -278,7 +278,7 @@ Ne jamais mélanger les deux dialectes.
 
 ## Surface MCP, volontairement étroite
 
-Vingt-neuf tools au total sur `lab` (`doctor.py` vérifie la liste), dont `case_digest`.
+Trente tools au total sur `lab` (`doctor.py` vérifie la liste), dont `case_digest` et `doc_sources_table`.
 Arguments **scalaires**
 seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.

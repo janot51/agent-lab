@@ -21,7 +21,9 @@ import {
 
 const FILE_TOOLS = new Set(["write", "edit", "multiedit"])
 const PATCH_TOOLS = new Set(["apply_patch", "patch"])
-const OFFICE_TOOL = /doc_write_(docx|pdf)$/
+// Tools MCP qui reecrivent un .md de l'affaire (stage_markdown, bloc Sources) :
+// instantane de l'affaire avant execution.
+const OFFICE_TOOL = /doc_(write_(docx|pdf)|sources_table)$/
 const PATCH_FILE = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm
 
 type Target = { root: string; rel: string; abs: string }

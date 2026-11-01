@@ -397,7 +397,7 @@ Etapes suivantes, dans l'ordre :
   1. Copier .env.example vers .env et renseigner LAB_ALBERT_URL (+ setx ALBERT_API_KEY), gateway Sidonie, MODEL_VISION.
      detect_kilo.py lit .env au --apply ; un .env edite plus tard ne suffit pas.
   2. .\install.ps1 -ApplyConfig     (sauvegarde automatique de kilo.jsonc)
-  3. FERMER et rouvrir VS Code. Verifier 29 tools MCP 'lab'.
+  3. FERMER et rouvrir VS Code. Verifier 30 tools MCP 'lab'.
   4. Ouvrir un dossier d'AFFAIRE (pas ce depot). Voir docs/usage.md
   5. Une fois par machine : .\acceptance.ps1 puis derouler docs/ACCEPTANCE.md dans Kilo.
      Doc complete : docs/README.md

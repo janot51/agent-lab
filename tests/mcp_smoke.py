@@ -73,6 +73,7 @@ async def run(case: Path) -> int:
                 "case_init",
                 "case_lint",
                 "doc_check_citations",
+                "doc_sources_table",
                 "doc_describe_image",
                 "doc_extract",
                 "doc_extract_annot",

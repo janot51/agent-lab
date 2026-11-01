@@ -1692,6 +1692,41 @@ def doc_check_citations(file: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
+        "Régénère en fin de output/<note>.md le bloc « Sources et méthodes "
+        "d'extraction » (entre <!-- agent-lab:sources debut --> et "
+        "<!-- agent-lab:sources fin -->) : une ligne par document et page cités, "
+        "méthode d'extraction lue dans les ancres, statut fiable ou à confirmer, "
+        "légende et trace. Aucun texte rédigé par le modèle. Idempotent ; une "
+        "retouche manuelle du bloc est signalée puis écrasée. Le bloc n'est pas "
+        "contrôlé, pas numéroté et pas exporté en Word/PDF. Refuse NOTES.md et "
+        "output/reprise/. À lancer en fin de livraison, après le contrôle."
+    )
+)
+def doc_sources_table(file: str, case_dir: str = "") -> str:
+    """Bloc Sources et méthodes, généré depuis les extraits."""
+    root = resolve_case(case_dir)
+    rel = (file or "").strip().replace("\\", "/")
+    if not rel:
+        return fail(2, "file vide", "passer output/<note>.md")
+    if rel.startswith("-"):
+        return fail(2, f"file refuse : {rel}", "file = output/<note>.md, sans option")
+    code, stdout, stderr = run_script(
+        "sources_table.py",
+        ["--file", rel, "--root", ".", "--write"],
+        root,
+    )
+    if code == 0:
+        return stdout.strip() or f"Bloc Sources regenere : {rel}"
+    return fail(
+        code,
+        stderr or stdout,
+        "file = output/<note>.md (pas NOTES.md ni output/reprise/) ; "
+        "marqueurs casses : supprimer le bloc entier puis relancer",
+    )
+
+
+@server.tool(
+    description=(
         "Pistes (suggest), tableau de bord (tableau, écrit TABLEAU.md à la racine du projet) "
         "ou reprises de brouillon (reprise : liste, choix, vérification)."
     ),
