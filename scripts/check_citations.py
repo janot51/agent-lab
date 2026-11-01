@@ -190,7 +190,7 @@ class LineAnchor:
 @dataclass
 class WebDefinitions:
     definitions: dict[str, str]
-    section_lines: set[int]
+    section_bounds: tuple[int, int] | None
     ref_findings: list[Finding]
 
 
@@ -277,17 +277,6 @@ def claim_numbers(text: str, table: bool) -> list[tuple[str, str]]:
             continue
         if table or is_decimal(raw) or has_unit_after(text, match.end()):
             found.append((raw, value))
-            continue
-        rest = text[match.end() :].lstrip()
-        range_tail = re.match(
-            r"^[àa]\s*([-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?)",
-            rest,
-            re.IGNORECASE,
-        )
-        if range_tail:
-            tail_end = match.end() + (len(text[match.end() :]) - len(rest)) + range_tail.end()
-            if has_unit_after(text, tail_end):
-                found.append((raw, value))
     return found
 
 
@@ -495,34 +484,76 @@ def bind_anchors(
     return bound
 
 
+def ref_externes_section_bounds(text: str) -> tuple[int, int] | None:
+    """Bornes inclusives (numéros de ligne) via visible_lines, hors fences."""
+    visible = visible_lines(text)
+    start: int | None = None
+    for line_no, line in visible:
+        if REF_EXTERNES_HEADING_RE.match(line.strip()):
+            start = line_no
+            break
+    if start is None:
+        return None
+    end = start
+    for line_no, line in visible:
+        if line_no <= start:
+            continue
+        if HEADING_LTE2_RE.match(line):
+            break
+        end = line_no
+    return (start, end)
+
+
+def line_in_ref_externes_section(
+    line_no: int, bounds: tuple[int, int] | None
+) -> bool:
+    if bounds is None:
+        return False
+    start, end = bounds
+    return start <= line_no <= end
+
+
+def skip_ref_externes_definition_line(line: str) -> bool:
+    stripped = line.strip()
+    return bool(WEB_DEF_HEAD_RE.match(stripped)) and not citations_in(line)
+
+
+def web_ref_on_definition_with_citation(
+    line_no: int, line: str, file_path: str
+) -> Finding | None:
+    stripped = line.strip()
+    head = WEB_DEF_HEAD_RE.match(stripped)
+    if not head or not citations_in(line):
+        return None
+    web_id = f"W{head.group(1)}"
+    return Finding(
+        level="violation",
+        code="WEB_REF",
+        path=file_path,
+        line=line_no,
+        message=(
+            f"{web_id} : la definition References externes ne doit pas "
+            "porter de citation extracts/"
+        ),
+    )
+
+
 def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
-    lines = text.splitlines()
-    section_lines: set[int] = set()
+    bounds = ref_externes_section_bounds(text)
     definitions: dict[str, str] = {}
     ref_findings: list[Finding] = []
-    start_idx: int | None = None
-    for index, line in enumerate(lines):
-        if REF_EXTERNES_HEADING_RE.match(line.strip()):
-            start_idx = index
-            break
-    if start_idx is None:
-        return WebDefinitions(definitions, section_lines, ref_findings)
+    if bounds is None:
+        return WebDefinitions(definitions, None, ref_findings)
 
-    end_idx = len(lines)
-    for index in range(start_idx + 1, len(lines)):
-        if HEADING_LTE2_RE.match(lines[index]):
-            end_idx = index
-            break
-
-    for line_no in range(start_idx + 1, end_idx + 1):
-        section_lines.add(line_no)
-
+    start, end = bounds
     seen_ids: set[str] = set()
-    for line_no in range(start_idx + 1, end_idx):
-        line = lines[line_no].strip()
-        if not line:
+    for line_no, line in visible_lines(text):
+        if line_no <= start or line_no > end:
             continue
-        head = WEB_DEF_HEAD_RE.match(line)
+        stripped = line.strip()
+        if not stripped:
+            continue
+        head = WEB_DEF_HEAD_RE.match(stripped)
         if not head:
             continue
         web_id = f"W{head.group(1)}"
@@ -532,7 +563,7 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
                     level="violation",
                     code="WEB_REF",
                     path=file_path,
-                    line=line_no + 1,
+                    line=line_no,
                     message=f"{web_id} defini deux fois dans References externes",
                 )
             )
@@ -546,7 +577,7 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
                     level="violation",
                     code="WEB_REF",
                     path=file_path,
-                    line=line_no + 1,
+                    line=line_no,
                     message=(
                         f"{web_id} : definition incomplete "
                         "(URL http(s):// et date consulte le AAAA-MM-JJ requises)"
@@ -554,7 +585,7 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
                 )
             )
         definitions[web_id] = url
-    return WebDefinitions(definitions, section_lines, ref_findings)
+    return WebDefinitions(definitions, bounds, ref_findings)
 
 
 def web_url_for(web_id: str, web_defs: dict[str, str]) -> str:
@@ -626,11 +657,17 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
     web_info = parse_web_definitions(text, rel_or_error)
     report.findings.extend(web_info.ref_findings)
     web_defs = web_info.definitions
-    ref_section_lines = web_info.section_lines
+    ref_bounds = web_info.section_bounds
 
     for line_no, line in visible_lines(text):
-        if line_no in ref_section_lines:
-            continue
+        if line_in_ref_externes_section(line_no, ref_bounds):
+            cite_on_def = web_ref_on_definition_with_citation(
+                line_no, line, rel_or_error
+            )
+            if cite_on_def is not None:
+                report.findings.append(cite_on_def)
+            if skip_ref_externes_definition_line(line):
+                continue
         table = is_table_row(line)
         anchors = line_anchors(line)
         if not anchors:

@@ -39,6 +39,14 @@ def codes(report: dict, level: str | None = None) -> list[str]:
     ]
 
 
+def values_for(report: dict, code: str) -> set[str]:
+    return {
+        f["value"]
+        for f in report["findings"]
+        if f["code"] == code and f.get("value")
+    }
+
+
 PAGE = """<!-- page:2 method:layout -->
 
 | Lambda (nm) | R (A/W) |
@@ -521,7 +529,8 @@ def test_web_label_is_a_warning_a_confirmer(tmp_path: Path):
     code, report = check(case)
     assert code == 0
     web = [f for f in report["findings"] if f["code"] == "WEB"]
-    assert len(web) == 2
+    assert len(web) == 1
+    assert values_for(report, "WEB") == {"15"}
     assert all(f["level"] == "warning" for f in web)
     assert "à confirmer" in web[0]["message"]
 
@@ -583,7 +592,7 @@ def test_web_definition_without_url_or_date_is_web_ref_violation(tmp_path: Path)
     )
     code, report = check(case)
     assert code == 1
-    assert codes(report, "violation").count("WEB_REF") >= 1
+    assert codes(report, "violation").count("WEB_REF") == 1
 
 
 def test_duplicate_web_definition_is_web_ref_violation(tmp_path: Path):
@@ -597,10 +606,11 @@ def test_duplicate_web_definition_is_web_ref_violation(tmp_path: Path):
     )
     code, report = check(case)
     assert code == 1
-    assert any(
-        f["code"] == "WEB_REF" and "deux fois" in f["message"]
-        for f in report["findings"]
-    )
+    dupes = [
+        f for f in report["findings"]
+        if f["code"] == "WEB_REF" and "deux fois" in f["message"]
+    ]
+    assert len(dupes) == 1
 
 
 def test_references_externes_section_is_not_a_claim(tmp_path: Path):
@@ -669,9 +679,9 @@ def test_ref_and_web_on_same_line_bind_separately(tmp_path: Path):
     )
     code, report = check(case)
     assert code == 0
+    assert values_for(report, "WEB") == {"15"}
+    assert values_for(report, "OK") == {"12,5"}
     assert "ABSENT" not in codes(report, "violation")
-    assert "OK" in codes(report)
-    assert "WEB" in codes(report)
 
 
 def test_web_before_ref_does_not_bind_to_ref(tmp_path: Path):
@@ -690,10 +700,8 @@ def test_web_before_ref_does_not_bind_to_ref(tmp_path: Path):
     code, report = check(case)
     assert code == 0
     assert "ABSENT" not in codes(report, "violation")
-    web_vals = [f["value"] for f in report["findings"] if f["code"] == "WEB"]
-    assert "10" in web_vals or any("10" in v for v in web_vals)
-    ok_vals = [f["value"] for f in report["findings"] if f["code"] == "OK"]
-    assert "12,5" in ok_vals or "12.5" in ok_vals
+    assert values_for(report, "WEB") == {"15"}
+    assert values_for(report, "OK") == {"12,5"}
 
 
 def test_ref_before_web_number_is_web(tmp_path: Path):
@@ -711,9 +719,98 @@ def test_ref_before_web_number_is_web(tmp_path: Path):
     )
     code, report = check(case)
     assert code == 0
-    assert "WEB" in codes(report)
-    web_vals = [f["value"] for f in report["findings"] if f["code"] == "WEB"]
-    assert len(web_vals) >= 2
+    assert values_for(report, "WEB") == {"15"}
+    assert values_for(report, "OK") == {"12,5"}
+
+
+def test_ref_only_range_unchanged(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:1 method:native -->\n\nMasse 15 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "10 à 15 kg [extracts/a.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert "ABSENT" not in codes(report, "violation")
+
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:1 method:native -->\n\nMarge 2 W.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "La version 3 a 2 W [extracts/a.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert "ABSENT" not in codes(report, "violation")
+
+
+def test_ref_externes_head_then_unlabelled_mass(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n\n"
+        "La masse est de 12 kg.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["SANS_CITATION"]
+    assert report["findings"][0]["value"] == "12"
+
+
+def test_ref_externes_h3_inside_section_still_checked(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n\n"
+        "### Analyse\n"
+        "La masse est de 12 kg.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["SANS_CITATION"]
+
+
+def test_ref_externes_heading_in_fence_ignored(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "La masse est de 12 kg.\n\n"
+        "```markdown\n"
+        "## Références externes\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert "SANS_CITATION" in codes(report, "violation")
+    assert values_for(report, "SANS_CITATION") == {"12"}
+
+
+def test_ref_externes_definition_with_ref_citation(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:1 method:native -->\n\nMasse 12 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "## Références externes\n"
+        "W1. Masse 12 kg [extracts/a.md#page:1] — https://exemple.org — "
+        "consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["WEB_REF"]
 
 
 def test_cite_matchers_ignore_web_labels():
@@ -749,9 +846,8 @@ def test_binding_counts_include_web_and_modele(tmp_path: Path):
     code, report = check(case)
     assert code == 0
     binding = report["binding"]
-    assert binding["web"] >= 1
-    assert binding["modele"] >= 1
-    assert binding["lies"] + binding["web"] + binding["modele"] <= binding["checked"] + 10
+    assert binding["web"] == 1
+    assert binding["modele"] == 1
 
 
 def test_mcp_reports_web_and_modele_codes():
