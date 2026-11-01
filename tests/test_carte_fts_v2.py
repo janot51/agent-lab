@@ -316,3 +316,30 @@ def test_fts_portee_toutes_finds_never_queried_case(two_cases):
     wide = fts(a, "--query", "motjamais", "--portee", "toutes")
     assert "(autre affaire : activites/b) activites/b/extracts/jamais.md p.4" in wide.stdout
     assert "[" not in wide.stdout.split("(autre affaire : activites/b)", 1)[1].splitlines()[0]
+
+
+def load_mcp():
+    import importlib.util
+    import sys
+
+    from conftest import HOME
+
+    spec = importlib.util.spec_from_file_location("agent_lab_doc_pr19", HOME / "mcp" / "agent_lab_doc.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    sys.modules["agent_lab_doc_pr19"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_mcp_carte_tools_expose_offset_and_portee(two_cases):
+    _project, a, b = two_cases
+    write_extract(b, "extracts/m.md", page(1, "motmcp"))
+    mod = load_mcp()
+    assert "ECHEC" in mod.carte_fts("motmcp", offset="-1", case_dir=str(a))
+    assert "ECHEC" in mod.carte_fts("motmcp", portee="projet", case_dir=str(a))
+    assert "ECHEC" in mod.carte_search("motmcp", offset="x", case_dir=str(a))
+    wide = mod.carte_fts("motmcp", portee="toutes", case_dir=str(a))
+    assert "autre affaire : activites/b" in wide
+    page2 = mod.carte_search("motmcp", offset="8", case_dir=str(a))
+    assert "ECHEC" not in page2
