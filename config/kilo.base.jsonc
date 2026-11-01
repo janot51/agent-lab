@@ -95,6 +95,25 @@
       },
       "enabled": true,
       "timeout": 600000
+    },
+    "scix": {
+      "type": "local",
+      "command": [
+        "node",
+        "{{AGENT_LAB_HOME}}/node_modules-web/node_modules/scix-mcp/build/index.js"
+      ],
+      "environment": {
+        "SCIX_API_TOKEN": "{env:SCIX_API_TOKEN}"
+      },
+      "enabled": true,
+      "timeout": 600000
+    },
+    "papers": {
+      "type": "local",
+      "command": ["{{PYTHON}}", "-m", "paper_search_mcp.server"],
+      "environment": {},
+      "enabled": true,
+      "timeout": 600000
     }
   },
 
@@ -267,6 +286,26 @@
     // tool de alwaysAllow (config/mcp.json).
     "lab_wiki_stage": "ask",
     "agent-lab-doc_wiki_stage": "ask",
+    // Web : piloté par LAB_WEB via detect_kilo (web_search n'est pas ici).
+    "scix_*": "deny",
+    "papers_*": "deny",
+    "webfetch": "ask",
+    "websearch": "ask",
+    "scix_scix_search": "ask",
+    "scix_scix_get_paper": "ask",
+    "scix_scix_get_citations": "ask",
+    "scix_scix_get_references": "ask",
+    "scix_scix_export": "ask",
+    "scix_scix_health_check": "ask",
+    "papers_papers_search_arxiv": "ask",
+    "papers_papers_search_openalex": "ask",
+    "papers_papers_search_crossref": "ask",
+    "papers_papers_get_crossref_paper_by_doi": "ask",
+    "papers_papers_search_hal": "ask",
+    "papers_download_*": "deny",
+    "papers_read_*": "deny",
+    "papers_papers_download_scihub": "deny",
+    "papers_papers_download_with_fallback": "deny",
     "task": {
       "ingest": "allow",
       "deliver": "allow",

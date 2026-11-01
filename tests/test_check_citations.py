@@ -898,6 +898,7 @@ def test_ref_externes_definition_without_numbers_no_valued_web(tmp_path: Path):
         encoding="utf-8",
     )
     code, report = check(case)
+    assert code == 0
     assert values_for(report, "WEB") == set()
 
 
@@ -919,3 +920,4 @@ def test_ref_externes_definition_never_cited_in_body_is_web_ref(tmp_path: Path):
     ]
     assert len(uncited) == 1
     assert "W1" in uncited[0]["message"]
+    assert uncited[0]["line"] == 4

@@ -140,6 +140,208 @@ def apply_lab_agent_policy(config: dict[str, Any]) -> None:
     apply_grok_opt_in(agents)
 
 
+MCP_SCIX = "scix"
+MCP_PAPERS = "papers"
+
+SCIX_TOOLS = (
+    "scix_search",
+    "scix_get_paper",
+    "scix_get_citations",
+    "scix_get_references",
+    "scix_export",
+    "scix_health_check",
+)
+PAPERS_ASK_TOOLS = (
+    "papers_search_arxiv",
+    "papers_search_openalex",
+    "papers_search_crossref",
+    "papers_get_crossref_paper_by_doi",
+    "papers_search_hal",
+)
+PAPERS_DENY_TOOLS = (
+    "papers_download_scihub",
+    "papers_download_with_fallback",
+)
+
+WEB_AGENTS_ASK = ("chef", "eliza")
+WEB_AGENTS_DENY = ("qa", "ingest", "deliver", "lint", "vision", "grok")
+
+
+def lab_web_enabled() -> bool:
+    value = env_value("LAB_WEB", "0").strip().lower()
+    return value in ("1", "true", "yes", "on")
+
+
+def mcp_tool_permission_key(server: str, tool: str) -> str:
+    return f"{server}_{tool}"
+
+
+def web_permission_key_names() -> frozenset[str]:
+    keys = {"webfetch", "websearch", "*", "scix_*", "papers_*", "papers_download_*", "papers_read_*"}
+    for tool in SCIX_TOOLS:
+        keys.add(mcp_tool_permission_key(MCP_SCIX, tool))
+    for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
+        keys.add(mcp_tool_permission_key(MCP_PAPERS, tool))
+    return frozenset(keys)
+
+
+def web_permission_block(enabled: bool, *, agent: bool = False) -> dict[str, str]:
+    """Permissions web. Derniere regle qui matche (Kilo 7)."""
+    if not enabled:
+        block: dict[str, str] = {"webfetch": "deny", "websearch": "deny"}
+        for tool in SCIX_TOOLS:
+            block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
+        for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
+            block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
+        block["scix_*"] = "deny"
+        block["papers_*"] = "deny"
+        block["papers_download_*"] = "deny"
+        block["papers_read_*"] = "deny"
+        return block
+
+    block: dict[str, str] = {
+        "scix_*": "deny",
+        "papers_*": "deny",
+        "webfetch": "ask",
+        "websearch": "ask",
+    }
+    if agent:
+        block = {"*": "deny", **block}
+    for tool in SCIX_TOOLS:
+        block[mcp_tool_permission_key(MCP_SCIX, tool)] = "ask"
+    for tool in PAPERS_ASK_TOOLS:
+        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "ask"
+    block["papers_download_*"] = "deny"
+    block["papers_read_*"] = "deny"
+    for tool in PAPERS_DENY_TOOLS:
+        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
+    return block
+
+
+def agent_web_ask_permissions() -> dict[str, str]:
+    return web_permission_block(True, agent=True)
+
+
+def agent_web_deny_permissions() -> dict[str, str]:
+    block = {"webfetch": "deny", "websearch": "deny", "scix_*": "deny", "papers_*": "deny"}
+    for tool in SCIX_TOOLS:
+        block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
+    for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
+        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
+    block["papers_download_*"] = "deny"
+    block["papers_read_*"] = "deny"
+    return block
+
+
+def _merge_web_permissions(target: dict[str, Any], block: dict[str, str]) -> None:
+    perm = target.setdefault("permission", {})
+    for key, action in block.items():
+        perm[key] = action
+
+
+def apply_lab_web_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
+    mcp = config.setdefault("mcp", {})
+    if not lab_web_enabled():
+        mcp.pop(MCP_SCIX, None)
+        mcp.pop(MCP_PAPERS, None)
+        return
+    home = subs.get("{{AGENT_LAB_HOME}}", HOME.as_posix())
+    python = subs.get("{{PYTHON}}", Path(sys.executable).as_posix())
+    mcp[MCP_SCIX] = {
+        "type": "local",
+        "command": [
+            "node",
+            f"{home}/node_modules-web/node_modules/scix-mcp/build/index.js",
+        ],
+        "environment": {"SCIX_API_TOKEN": "{env:SCIX_API_TOKEN}"},
+        "enabled": True,
+        "timeout": 600000,
+    }
+    mcp[MCP_PAPERS] = {
+        "type": "local",
+        "command": [python, "-m", "paper_search_mcp.server"],
+        "environment": {},
+        "enabled": True,
+        "timeout": 600000,
+    }
+
+
+def apply_lab_web(config: dict[str, Any], subs: dict[str, str] | None = None) -> None:
+    """LAB_WEB pilote MCP scix/papers, web_search et permissions web."""
+    if subs is None:
+        subs = substitutions()
+    enabled = lab_web_enabled()
+    apply_lab_web_mcp(config, subs)
+    perm = config.setdefault("permission", {})
+    for key, value in web_permission_block(enabled).items():
+        perm[key] = value
+    if enabled:
+        config["web_search"] = True
+    else:
+        config["web_search"] = False
+
+    agents = config.get("agent") or {}
+    deny = agent_web_deny_permissions()
+    for name in WEB_AGENTS_DENY:
+        spec = agents.get(name)
+        if isinstance(spec, dict) and not spec.get("disable"):
+            _merge_web_permissions(spec, deny)
+    for name in WEB_AGENTS_ASK:
+        spec = agents.get(name)
+        if not isinstance(spec, dict) or spec.get("disable"):
+            continue
+        if enabled:
+            continue
+        _merge_web_permissions(spec, deny)
+
+
+def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Re-applique les verrous web du patch apres deep_merge (--apply)."""
+    patch_perm = patch.get("permission") or {}
+    merged_perm = merged.setdefault("permission", {})
+    for key in web_permission_key_names():
+        if key in patch_perm:
+            merged_perm[key] = patch_perm[key]
+        elif not lab_web_enabled():
+            merged_perm[key] = "deny"
+    if lab_web_enabled():
+        merged["web_search"] = patch.get("web_search", True)
+    else:
+        merged["web_search"] = False
+
+    patch_mcp = patch.get("mcp") or {}
+    merged_mcp = merged.setdefault("mcp", {})
+    for name in (MCP_SCIX, MCP_PAPERS):
+        if name in patch_mcp:
+            merged_mcp[name] = patch_mcp[name]
+        else:
+            merged_mcp.pop(name, None)
+
+    patch_agents = patch.get("agent") or {}
+    merged_agents = merged.setdefault("agent", {})
+    deny = agent_web_deny_permissions()
+    for name, agent_patch in patch_agents.items():
+        if not isinstance(agent_patch, dict):
+            continue
+        if agent_patch.get("disable"):
+            continue
+        merged_agent = merged_agents.get(name)
+        if not isinstance(merged_agent, dict) or merged_agent.get("disable"):
+            continue
+        agent_perm = merged_agent.setdefault("permission", {})
+        if name in WEB_AGENTS_DENY or (
+            name in WEB_AGENTS_ASK and not lab_web_enabled()
+        ):
+            for key, action in deny.items():
+                agent_perm[key] = action
+            continue
+        if name in WEB_AGENTS_ASK and lab_web_enabled():
+            patch_perm_agent = agent_patch.get("permission") or {}
+            for key in web_permission_key_names():
+                if key in patch_perm_agent:
+                    agent_perm[key] = patch_perm_agent[key]
+
+
 def apply_grok_opt_in(agents: dict[str, Any]) -> None:
     """Grok n'est au menu que si MODEL_GROK est un id provider/modele.
 
@@ -236,7 +438,7 @@ KILO_JSONC_HEADER = (
     "// VS Code Web Tools > Browser Automation "
     "(kilo-code.new.browserAutomation.enabled) :\n"
     "// FALSE obligatoire. Playwright MCP timeout 60 s bloque chaque prompt.\n"
-    "// web_search / webfetch independants. Ne pas reactiver.\n"
+    "// web_search / webfetch / MCP scix et papers : pilotés par LAB_WEB.\n"
 )
 
 
@@ -445,6 +647,7 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
     if agents:
         config["agent"] = render_agents(agents, subs)
     apply_lab_agent_policy(config)
+    apply_lab_web(config, subs)
 
     todo = [
         key.strip("{}")
@@ -1034,6 +1237,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         return 1
 
     merged = deep_merge(existing or {}, config)
+    cleanup_web_permissions(merged, config)
     system_notes = repair_system_agents(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)

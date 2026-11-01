@@ -195,6 +195,7 @@ class LineAnchor:
 @dataclass
 class WebDefinitions:
     definitions: dict[str, str]
+    definition_lines: dict[str, int]
     section_bounds: tuple[int, int] | None
     ref_findings: list[Finding]
 
@@ -579,9 +580,10 @@ def web_ref_on_definition_with_citation(
 def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
     bounds = ref_externes_section_bounds(text)
     definitions: dict[str, str] = {}
+    definition_lines: dict[str, int] = {}
     ref_findings: list[Finding] = []
     if bounds is None:
-        return WebDefinitions(definitions, None, ref_findings)
+        return WebDefinitions(definitions, definition_lines, None, ref_findings)
 
     start, end = bounds
     seen_ids: set[str] = set()
@@ -623,7 +625,8 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
                 )
             )
         definitions[web_id] = url
-    return WebDefinitions(definitions, bounds, ref_findings)
+        definition_lines[web_id] = line_no
+    return WebDefinitions(definitions, definition_lines, bounds, ref_findings)
 
 
 def web_url_for(web_id: str, web_defs: dict[str, str]) -> str:
@@ -1033,6 +1036,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                     level="warning",
                     code="WEB_REF",
                     path=rel_or_error,
+                    line=web_info.definition_lines.get(web_id, 0),
                     message=(
                         f"{web_id} : reference externe definie "
                         "mais jamais citee [Wn] dans le corps"

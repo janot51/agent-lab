@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -411,6 +412,109 @@ def check_generated_config(doc: Doctor) -> None:
     )
 
 
+def check_lab_web(doc: Doctor) -> None:
+    sys.path.insert(0, str(HOME / "config"))
+    import detect_kilo
+
+    lab_web = detect_kilo.env_value("LAB_WEB", "0")
+    doc.add("Interrupteur LAB_WEB", True, lab_web, critical=False)
+    config, _ = detect_kilo.build_config()
+    perm = config.get("permission") or {}
+    web_keys = detect_kilo.web_permission_key_names()
+    allows = [key for key in web_keys if perm.get(key) == "allow"]
+    agent_allows: list[str] = []
+    for name, spec in (config.get("agent") or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        agent_perm = spec.get("permission") or {}
+        for key in web_keys:
+            if agent_perm.get(key) == "allow":
+                agent_allows.append(f"{name}:{key}")
+    doc.add(
+        "Permissions web jamais en allow dans la config generee",
+        not allows and not agent_allows,
+        "conforme"
+        if not allows and not agent_allows
+        else "allow : " + ", ".join(allows + agent_allows[:5]),
+        critical=detect_kilo.lab_web_enabled(),
+    )
+    mcp = config.get("mcp") or {}
+    if detect_kilo.lab_web_enabled():
+        scix = mcp.get(detect_kilo.MCP_SCIX) or {}
+        cmd = scix.get("command") if isinstance(scix, dict) else None
+        cmd_list = cmd if isinstance(cmd, list) else []
+        doc.add(
+            "MCP scix lance node (pas npx -y)",
+            bool(cmd_list) and cmd_list[0] == "node" and "npx" not in cmd_list,
+            " ".join(str(x) for x in cmd_list) if cmd_list else "absent",
+            critical=False,
+        )
+        papers = mcp.get(detect_kilo.MCP_PAPERS) or {}
+        pcmd = papers.get("command") if isinstance(papers, dict) else None
+        plist = pcmd if isinstance(pcmd, list) else []
+        doc.add(
+            "MCP papers via python -m paper_search_mcp.server",
+            len(plist) >= 2 and plist[-2:] == ["-m", "paper_search_mcp.server"],
+            " ".join(str(x) for x in plist) if plist else "absent",
+            critical=False,
+        )
+        token = env_value("SCIX_API_TOKEN").strip()
+        doc.add(
+            "SCIX_API_TOKEN (LAB_WEB=1)",
+            bool(token),
+            "present" if token else "absent",
+            fix="setx SCIX_API_TOKEN <cle> puis rouvrir VS Code",
+            critical=False,
+        )
+        provider = env_value("KILO_WEBSEARCH_PROVIDER").strip().lower()
+        doc.add(
+            "KILO_WEBSEARCH_PROVIDER",
+            True,
+            provider or "(vide)",
+            critical=False,
+        )
+        if provider and provider != "exa":
+            doc.add(
+                "KILO_WEBSEARCH_PROVIDER recommande exa (LAB_WEB=1)",
+                False,
+                provider,
+                fix="KILO_WEBSEARCH_PROVIDER=exa dans .env",
+                critical=False,
+            )
+        doc.add(
+            "Node.js pour MCP scix",
+            shutil.which("node") is not None,
+            shutil.which("node") or "node introuvable",
+            fix="Installer Node.js LTS",
+            critical=False,
+        )
+        import importlib.util
+
+        doc.add(
+            "Module paper_search_mcp importable",
+            importlib.util.find_spec("paper_search_mcp") is not None,
+            "ok"
+            if importlib.util.find_spec("paper_search_mcp")
+            else "installer requirements-web.txt",
+            fix=f'"{venv_python()}" -m pip install -r requirements-web.txt',
+            critical=False,
+        )
+    else:
+        for name in (detect_kilo.MCP_SCIX, detect_kilo.MCP_PAPERS):
+            doc.add(
+                f"MCP {name} absent (LAB_WEB=0)",
+                name not in mcp,
+                "absent" if name not in mcp else "encore declare",
+                critical=False,
+            )
+        doc.add(
+            "web_search desactive (LAB_WEB=0)",
+            config.get("web_search") is False,
+            str(config.get("web_search")),
+            critical=False,
+        )
+
+
 def check_mcp_handshake(doc: Doctor) -> None:
     """Le seul controle qui prouve vraiment que le MCP fonctionne : on parle au
     serveur et on lui demande sa liste de tools."""
@@ -602,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
     check_templates(doc)
     check_skills_and_agents(doc)
     check_generated_config(doc)
+    check_lab_web(doc)
     check_mcp_handshake(doc)
     check_gateway(doc)
     check_wiki(doc)

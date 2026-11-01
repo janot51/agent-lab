@@ -1,0 +1,2 @@
+# Dépendances MCP web (LAB_WEB=1) — installer à part du venv principal si besoin
+paper-search-mcp==0.1.4

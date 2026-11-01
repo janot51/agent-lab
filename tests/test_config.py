@@ -921,7 +921,7 @@ def test_apply_writes_browser_automation_warning(tmp_path, built):
     text = (tmp_path / "kilo.jsonc").read_text(encoding="utf-8")
     assert "kilo-code.new.browserAutomation.enabled" in text
     assert "FALSE obligatoire" in text
-    assert "Ne pas reactiver" in text
+    assert "pilotés par LAB_WEB" in text
     parsed = _load_jsonc(tmp_path / "kilo.jsonc")
     assert parsed["default_agent"] == "eliza"
 
@@ -2051,3 +2051,151 @@ def test_install_tui_preserves_other_keybinds(tmp_path):
     assert data["attention"] == {"enabled": False}
     assert "shift+insert" in data["keybinds"]["input_paste"]
     assert list(tmp_path.glob("tui.jsonc.bak-*"))
+
+
+def _config_lab_web(monkeypatch, value: str) -> dict:
+    monkeypatch.setenv("LAB_WEB", value)
+    config, _ = detect_kilo.build_config()
+    return config
+
+
+def _web_tool_keys() -> list[str]:
+    keys = ["webfetch", "websearch"]
+    for tool in detect_kilo.SCIX_TOOLS:
+        keys.append(detect_kilo.mcp_tool_permission_key(detect_kilo.MCP_SCIX, tool))
+    for tool in detect_kilo.PAPERS_ASK_TOOLS:
+        keys.append(detect_kilo.mcp_tool_permission_key(detect_kilo.MCP_PAPERS, tool))
+    return keys
+
+
+def test_web_search_not_in_base_jsonc():
+    raw = _load_jsonc(HOME / "config" / "kilo.base.jsonc")
+    assert "web_search" not in raw
+
+
+def test_web_tools_are_ask_never_allow(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    perm = config["permission"]
+    for key in _web_tool_keys():
+        assert perm.get(key) == "ask", key
+        assert perm.get(key) != "allow"
+    assert perm.get("papers_papers_download_scihub") == "deny"
+    assert perm.get("papers_download_*") == "deny"
+
+
+def test_lab_web_off_denies_web_tools(monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "0")
+    config, _ = detect_kilo.build_config()
+    perm = config["permission"]
+    for key in _web_tool_keys():
+        assert perm.get(key) == "deny", key
+    assert config["web_search"] is False
+    for name in detect_kilo.WEB_AGENTS_ASK:
+        agent_perm = config["agent"][name]["permission"]
+        assert agent_perm.get("webfetch") == "deny"
+        assert agent_perm.get("scix_scix_search") == "deny"
+
+
+def test_lab_web_off_removes_mcp_servers(monkeypatch):
+    config = _config_lab_web(monkeypatch, "0")
+    assert detect_kilo.MCP_SCIX not in config["mcp"]
+    assert detect_kilo.MCP_PAPERS not in config["mcp"]
+
+
+def test_lab_web_on_adds_mcp_servers(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    assert detect_kilo.MCP_SCIX in config["mcp"]
+    assert detect_kilo.MCP_PAPERS in config["mcp"]
+    assert config["web_search"] is True
+
+
+def test_mcp_scix_uses_node_not_npx(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    cmd = config["mcp"]["scix"]["command"]
+    assert cmd[0] == "node"
+    assert "npx" not in cmd
+    assert "scix-mcp/build/index.js" in cmd[1]
+
+
+def test_mcp_papers_uses_python_module(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    cmd = config["mcp"]["papers"]["command"]
+    assert cmd[-2:] == ["-m", "paper_search_mcp.server"]
+
+
+def test_global_web_permission_order(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    keys = list(config["permission"])
+    assert keys.index("scix_*") < keys.index("scix_scix_search")
+    assert keys.index("papers_*") < keys.index("papers_papers_search_arxiv")
+    assert keys.index("papers_papers_search_arxiv") < keys.index("papers_download_*")
+
+
+def test_apply_cleanup_web_permissions_no_allow(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "permission": {
+            "webfetch": "allow",
+            "scix_scix_search": "allow",
+            "websearch": "allow",
+        }
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert written["permission"]["webfetch"] == "ask"
+    assert written["permission"]["scix_scix_search"] == "ask"
+    assert written["permission"]["websearch"] == "ask"
+
+
+def test_chef_eliza_web_tools_ask_in_frontmatter():
+    for name in ("chef", "eliza"):
+        text = (HOME / "agents" / f"{name}.md").read_text(encoding="utf-8")
+        match = _AGENT_FRONTMATTER_RE.match(text)
+        meta = yaml.safe_load(match.group(1)) or {}
+        perm = meta["permission"]
+        assert perm["webfetch"] == "ask"
+        assert perm["scix_scix_search"] == "ask"
+        assert perm["papers_papers_download_scihub"] == "deny"
+        keys = list(perm.keys())
+        assert keys.index("*") < keys.index("scix_scix_search")
+
+
+def test_restricted_agents_deny_web_tools(built: dict):
+    for name in detect_kilo.WEB_AGENTS_DENY:
+        if built["agent"][name].get("disable"):
+            continue
+        perm = built["agent"][name]["permission"]
+        assert perm.get("webfetch") == "deny"
+        assert perm.get("scix_scix_search") == "deny"
+        assert perm.get("papers_papers_search_arxiv") == "deny"
+
+
+def test_apply_header_documents_lab_web(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "0")
+    config, _ = detect_kilo.build_config()
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    header = (tmp_path / "kilo.jsonc").read_text(encoding="utf-8").split("{", 1)[0]
+    assert "pilotés par LAB_WEB" in header
+
+
+def test_env_example_documents_lab_web():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "LAB_WEB pilote" in text
+    assert "LAB_WEB=0" in text
+    assert "LAB_WEB=1" in text
+
+
+def test_env_example_documents_websearch_provider():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "KILO_WEBSEARCH_PROVIDER" in text
+    assert "exa" in text
+
+
+def test_env_example_albert_context_example():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "LAB_MODEL_CONTEXT=albert/deepseek-v4-flash=131072" in text
+

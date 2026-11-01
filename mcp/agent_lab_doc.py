@@ -1667,7 +1667,7 @@ def doc_open_source(cite: str, case_dir: str = "") -> str:
         "n'est pas prêt. A_CONFIRMER (vlm, ocr), WIKI, MAIL, ANNOT, CALCUL, "
         "WEB, MODELE et CONCLUSION restent des avertissements. WEB_REF signale "
         "une reference externe [Wn] manquante ou mal formee dans "
-        "## References externes. N'écrit pas."
+        "## References externes, ou un Wn. jamais cite [Wn] dans le corps. N'écrit pas."
     )
 )
 def doc_check_citations(file: str, case_dir: str = "") -> str:
