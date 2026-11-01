@@ -18,8 +18,13 @@ sur une autre ligne reste SANS_CITATION. Pas de fragment #annot.
 Provenances externes : [Wn] est un avertissement WEB (source externe a confirmer,
 URL rappelée depuis ## References externes). [MODELE] ou [MODÈLE] est un
 avertissement MODELE (connaissance du modele a confirmer). Les [Wn] sans
-definition valide dans ## References externes declenchent WEB_REF. Les chiffres
-de cette section ne sont pas des affirmations.
+definition valide dans ## References externes declenchent WEB_REF. Seul le
+premier titre de niveau 2 « ## References externes » (visible, hors fences)
+ouvre la section ; une definition Wn jamais citee [Wn] dans le corps declenche
+un avertissement WEB_REF. Sur une ligne de definition Wn. sans citation REF,
+les nombres restants apres retrait de l'URL et de la date sont des avertissements
+WEB (pas SANS_CITATION). Les autres lignes de la section suivent le controle
+habituel.
 Une citation analysis/<script>.py#calcul ou ../analysis/<script>.py#calcul est un avertissement CALCUL :
 le script doit exister, le nombre n'est pas relu sur une page.
 
@@ -518,6 +523,39 @@ def skip_ref_externes_definition_line(line: str) -> bool:
     return bool(WEB_DEF_HEAD_RE.match(stripped)) and not citations_in(line)
 
 
+def definition_line_claim_text(line: str) -> str:
+    text = line.strip()
+    text = HTTP_URL_RE.sub("", text)
+    text = CONSULTE_LE_RE.sub("", text)
+    return text
+
+
+def web_warnings_on_definition_line(
+    line_no: int,
+    line: str,
+    web_defs: dict[str, str],
+) -> list[Finding]:
+    stripped = line.strip()
+    head = WEB_DEF_HEAD_RE.match(stripped)
+    if not head:
+        return []
+    web_id = f"W{head.group(1)}"
+    url = web_url_for(web_id, web_defs)
+    findings: list[Finding] = []
+    for raw, _value in claim_numbers(definition_line_claim_text(line), False):
+        findings.append(
+            Finding(
+                level="warning",
+                code="WEB",
+                path=url,
+                line=line_no,
+                value=raw,
+                message="source externe — à confirmer",
+            )
+        )
+    return findings
+
+
 def web_ref_on_definition_with_citation(
     line_no: int, line: str, file_path: str
 ) -> Finding | None:
@@ -658,6 +696,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
     report.findings.extend(web_info.ref_findings)
     web_defs = web_info.definitions
     ref_bounds = web_info.section_bounds
+    used_web_labels: set[str] = set()
 
     for line_no, line in visible_lines(text):
         if line_in_ref_externes_section(line_no, ref_bounds):
@@ -667,6 +706,9 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
             if cite_on_def is not None:
                 report.findings.append(cite_on_def)
             if skip_ref_externes_definition_line(line):
+                report.findings.extend(
+                    web_warnings_on_definition_line(line_no, line, web_defs)
+                )
                 continue
         table = is_table_row(line)
         anchors = line_anchors(line)
@@ -688,6 +730,7 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
 
         for anchor, numbers in bound:
             if anchor.kind == "web":
+                used_web_labels.add(anchor.web_id)
                 url = web_url_for(anchor.web_id, web_defs)
                 if anchor.web_id not in web_defs:
                     report.findings.append(
@@ -983,6 +1026,19 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             message=f"nombre present (method:{method})",
                         )
                     )
+    for web_id in web_defs:
+        if web_id not in used_web_labels:
+            report.findings.append(
+                Finding(
+                    level="warning",
+                    code="WEB_REF",
+                    path=rel_or_error,
+                    message=(
+                        f"{web_id} : reference externe definie "
+                        "mais jamais citee [Wn] dans le corps"
+                    ),
+                )
+            )
     return report, 0, ""
 
 

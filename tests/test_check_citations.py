@@ -864,3 +864,58 @@ def test_mcp_reports_web_and_modele_codes():
     assert "WEB" in desc
     assert "MODELE" in desc
     assert "WEB_REF" in desc
+
+
+def test_ref_externes_definition_numbers_surface_as_web(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Contexte sans etiquette web.\n\n"
+        "## Références externes\n"
+        "W1. La masse est de 12 kg — https://example.org — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == {"12"}
+
+    (case / "output" / "note.md").write_text(
+        "Contexte sans etiquette web.\n\n"
+        "## Références externes\n"
+        "    W1. La masse est de 12 kg — https://example.org — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == {"12"}
+
+
+def test_ref_externes_definition_without_numbers_no_valued_web(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Citation [W1] dans le corps.\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert values_for(report, "WEB") == set()
+
+
+def test_ref_externes_definition_never_cited_in_body_is_web_ref(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Aucune etiquette web dans le corps.\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    uncited = [
+        f
+        for f in report["findings"]
+        if f["code"] == "WEB_REF"
+        and "jamais citee" in f["message"]
+    ]
+    assert len(uncited) == 1
+    assert "W1" in uncited[0]["message"]
