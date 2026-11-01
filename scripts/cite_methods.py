@@ -40,7 +40,10 @@ LEGEND: tuple[tuple[str, str], ...] = (
     ),
 )
 
-ASTERISK_NOTE = "* après un numéro de citation : valeur à confirmer sur la source (méthode vlm, ocr, none ou vlm contesté)."
+ASTERISK_NOTE = (
+    "* après un numéro de citation [n p.N*] (Word, PDF, aperçu) : valeur à confirmer "
+    "sur la source (méthode vlm, ocr, none ou vlm contesté)."
+)
 
 
 def needs_confirmation(method: str, disputed: str = "") -> bool:

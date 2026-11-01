@@ -203,3 +203,28 @@ Suite.
     assert.ok(out[0].includes("output/reprise/note_srr.md"))
   })
 })
+
+describe("bloc Sources genere (sources_table.py)", () => {
+  const note = "# Note\n\n## A\n\nx\n\n## B\n\ny\n\n## References externes\n\n- [W1] z\n"
+  const block =
+    "\n<!-- agent-lab:sources debut sha:0123456789ab -->\n" +
+    "**Sources et méthodes d'extraction** — bloc généré par agent-lab, ne pas modifier à la main.\n\n" +
+    "| N° | Document | Page | Méthode | Statut |\n|---|---|---|---|---|\n| 1 | spec | 1 | native | fiable |\n\n" +
+    "Légende :\n\n- native : texte lu directement dans le PDF, fiable\n\n" +
+    "Trace :\n\n- Citations non résolues : aucune\n" +
+    "<!-- agent-lab:sources fin -->\n"
+
+  it("le bloc n'ajoute aucun titre ##", () => {
+    assert.equal(countH2(note + block), countH2(note))
+  })
+
+  it("n'est pas bloque sur une note de 3 sections, sans reprise", () => {
+    assert.equal(draftWriteBlocked("output/note.md", note, note + block, false), null)
+  })
+
+  it("regeneration du bloc sur une note deja munie du bloc", () => {
+    const before = note + block
+    const after = note + block.replace("native | fiable", "layout | fiable")
+    assert.equal(draftWriteBlocked("output/note.md", before, after, false), null)
+  })
+})
