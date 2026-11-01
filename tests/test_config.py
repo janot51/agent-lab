@@ -2252,6 +2252,42 @@ def test_env_example_documents_websearch_provider():
     assert "exa" in text
 
 
+def test_qa_template_mentions_web_codes(built: dict):
+    tpl = built["command"]["qa"]["template"]
+    assert "WEB" in tpl
+    assert "MODELE" in tpl
+    assert "WEB_REF" in tpl
+
+
+def test_qa_agent_mentions_web_modele_web_ref():
+    text = (HOME / "agents" / "qa.md").read_text(encoding="utf-8")
+    assert "WEB" in text
+    assert "MODELE" in text
+    assert "WEB_REF" in text
+
+
+def test_lab_qa_skill_mentions_web_modele_web_ref():
+    text = (HOME / "skills" / "lab-qa" / "SKILL.md").read_text(encoding="utf-8")
+    assert "WEB" in text
+    assert "MODELE" in text
+    assert "WEB_REF" in text
+
+
+def test_docs_mention_biblio_and_provenances():
+    usage = (HOME / "docs" / "usage.md").read_text(encoding="utf-8")
+    assert "/biblio" in usage
+    assert "References externes" in usage
+    ref = (HOME / "docs" / "reference.md").read_text(encoding="utf-8")
+    assert "| `/biblio` |" in ref
+    assert "WEB_REF" in ref
+    assert "`biblio`" in ref
+    install = (HOME / "docs" / "install.md").read_text(encoding="utf-8")
+    assert "LAB_WEB=1" in install
+    dep = (HOME / "docs" / "depannage.md").read_text(encoding="utf-8")
+    assert "LAB_WEB=0" in dep
+    assert "WEB_REF" in dep
+
+
 def test_env_example_albert_context_example():
     text = (HOME / ".env.example").read_text(encoding="utf-8")
     assert "LAB_MODEL_CONTEXT=albert/deepseek-v4-flash=131072" in text

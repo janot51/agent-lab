@@ -148,6 +148,11 @@ Wiki Confluence (optionnel) : `CONFLUENCE_USER` et `CONFLUENCE_TOKEN` dans
 le relit. Ensuite `python scripts/wiki.py diagnose`. Si l'admin refuse le
 token « outil IA », exporter la page en PDF dans `sources/` puis `doc_extract`.
 
+Recherche web (optionnel) : `LAB_WEB=1` dans `.env`, token `SCIX_API_TOKEN` si
+Semantic Scholar est utilisé, puis `install.ps1 -ApplyConfig` et fermer rouvrir
+Kilo. `requirements-web.txt` installe les dépendances MCP `scix` et `papers`.
+Avec `LAB_WEB=0` (défaut), les outils web sont refusés dans `kilo.jsonc`.
+
 ## Menu Envoyer vers (Windows, optionnel)
 
 Après `-ApplyConfig` :

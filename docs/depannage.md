@@ -63,6 +63,9 @@ bloquent pas.
 | L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
 | Retirer un mail ou une page déjà ancrée | Effacer le `.md` à la main laisse la ligne du journal | `mail_unstage(id=…)` ou `wiki_unstage(page_id=…)`, seulement après un oui. Le tool liste les citations restantes sans les réécrire |
 | Recherche Confluence sans lien cliquable | La liste est seulement dans le widget `question` (texte brut, titre + id) | Les URL sont dans le message de chat, `[titre](url)`, avant le widget. Relancer `/wiki` |
+| `/biblio` ou webfetch refusé | `LAB_WEB=0`, ou permission refusée dans Kilo | `.env` : `LAB_WEB=1`, `install.ps1 -ApplyConfig`, fermer rouvrir Kilo. Chaque outil web demande une approbation (`ask`) |
+| `[Wn]` sans section References externes | Livrable rédigé sans skill `doc-write` / `biblio` | Ajouter `## References externes` et une ligne `W1. … — https://… — consulté le AAAA-MM-JJ`. `/qa` signale `WEB_REF` |
+| L'agent cite le web comme une mesure | Confusion preuve / externe | Chiffre `[Wn]` ou `[MODÈLE]` = « à confirmer ». Preuve = `extracts/…#page:N` |
 | Lien mail « lire » qui ne s'ouvre pas | Le href a été réécrit en `C:/`, `/C:/` ou `file:///` : le webview retire ces formes | Le href doit rester `extracts/mail/_preview/….txt`, chemin relatif, sans lecteur. Relancer la recherche |
 | L'agent télécharge des PJ Confluence | Hors contrat v1 | URL + noms seulement. Cherry-pick manuel |
 | L'agent rend la page 2 pour « figure 2 » | Confusion figure / page | `figure="2"` (légende localisée). `pages` = index de feuille PDF seulement |

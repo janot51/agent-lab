@@ -498,6 +498,22 @@ choisissent. Aucun des deux n’est une mesure.
 
 Équivalent : `/wiki qualification photodiode`
 
+### Recherche externe (`/biblio`)
+
+> /biblio masse comparable instruments X-IFU
+
+Avec `LAB_WEB=1` dans `.env`, puis `install.ps1 -ApplyConfig` et fermer rouvrir
+Kilo : la commande `/biblio` charge le skill `biblio`. Chaque appel web
+(`webfetch`, `websearch`, Semantic Scholar, preprints) passe par l'invite de
+permission. Les URLs reviennent **en clair** dans le chat, pas en lien markdown.
+
+Pour ancrer dans un livrable : le corps porte `[Wn]` ou `[MODÈLE]` sur la même
+ligne que le nombre ; en fin de note, une section `## References externes` avec
+des lignes `W1. Titre — https://… — consulté le AAAA-MM-JJ`. Ce n'est pas une
+preuve `method:native` : `/qa` rend `WEB`, `MODELE` ou `WEB_REF` selon le cas.
+
+Si `LAB_WEB=0`, l'agent reste dans l'affaire (extraits, wiki, mail, carte).
+
 ### Mail (PST locaux)
 
 #### Mails isolés (`.msg`, `.eml`)
