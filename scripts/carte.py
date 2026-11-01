@@ -859,6 +859,20 @@ def index_sources(case: Path, pairs: list[tuple[Path, Path]]) -> None:
         changed = True
     if changed:
         save_cache(project, data)
+    refresh_case_index(case)
+
+
+def refresh_case_index(case: Path) -> None:
+    """Apres doc_extract : l'index FTS de l'affaire suit sans attendre une requete."""
+    try:
+        _root, affaire, roles = case_key(case)
+        conn = db_connect(fts_database(case))
+        try:
+            fts_refresh(conn, case, affaire, roles)
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise CarteError(6, f"index FTS non mis a jour : {exc}") from exc
 
 
 def remember_snapshot(project: Path, marker: dict[str, Any], rel: str, text: str) -> None:

@@ -256,3 +256,30 @@ def test_migration_v1_to_v2(two_cases):
     assert "ref/norme.pdf" in found.stdout, found.stdout + found.stderr
     assert not (agent / "carte.json").exists()
     assert (agent / "carte.json.v1").is_file()
+
+
+def load_carte():
+    import importlib.util
+
+    from conftest import HOME
+
+    spec = importlib.util.spec_from_file_location("carte_mod", HOME / "scripts" / "carte.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_index_sources_refreshes_fts(two_cases):
+    project, a, _b = two_cases
+    md = write_extract(a, "extracts/doc.txt.md", page(1, "motindexe"), source_name="doc.txt")
+    mod = load_carte()
+    mod.index_sources(a, [(a / "sources" / "doc.txt", md)])
+    conn = sqlite3.connect(project / ".agent-lab" / "fts.sqlite")
+    try:
+        rows = conn.execute(
+            "SELECT affaire, path FROM pages WHERE pages MATCH 'motindexe'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert rows == [("activites/a", "activites/a/extracts/doc.txt.md")]
