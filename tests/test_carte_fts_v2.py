@@ -12,7 +12,6 @@ import pytest
 
 from conftest import run_script
 
-PR19 = pytest.mark.xfail(strict=True, reason="PR19 : corrige par carte/FTS v2")
 CITE_RE = re.compile(r"^- \[([^\]]+)\] method:")
 
 
@@ -171,7 +170,6 @@ def test_fts_truncation_is_explicit(two_cases):
     assert len(cites(second.stdout)) == 5
 
 
-@PR19
 def test_carte_accent_insensitive(two_cases):
     project, a, _b = two_cases
     (project / "sujets" / "Écart thermique.txt").write_text("Écart de mesure\n", encoding="utf-8")
@@ -179,7 +177,6 @@ def test_carte_accent_insensitive(two_cases):
     assert "sujets/Écart thermique.txt" in out.stdout, out.stdout + out.stderr
 
 
-@PR19
 def test_carte_truncation_is_explicit(two_cases):
     project, a, _b = two_cases
     for i in range(12):
@@ -192,7 +189,6 @@ def test_carte_truncation_is_explicit(two_cases):
     assert len(listed) == 4, second.stdout
 
 
-@PR19
 def test_carte_partial_fallback_is_announced(two_cases):
     project, a, _b = two_cases
     (project / "sujets" / "bus.txt").write_text("Lien spacewire du bus\n", encoding="utf-8")
@@ -205,7 +201,6 @@ def test_carte_partial_fallback_is_announced(two_cases):
     assert "sujets/bus.txt" in partial.stdout
 
 
-@PR19
 def test_migration_v1_to_v2(two_cases):
     project, a, _b = two_cases
     pdf = project / "ref" / "norme.pdf"
@@ -283,3 +278,41 @@ def test_index_sources_refreshes_fts(two_cases):
     finally:
         conn.close()
     assert rows == [("activites/a", "activites/a/extracts/doc.txt.md")]
+
+
+def test_carte_groups_hits_by_case(two_cases):
+    _project, a, b = two_cases
+    write_extract(a, "extracts/x.md", page(1, "# Titre\n\nzzgroupe dans A"))
+    write_extract(b, "extracts/y.md", page(1, "# Titre\n\nzzgroupe dans B"))
+    out = carte(a, "search", "--query", "zzgroupe")
+    assert out.returncode == 0, out.stderr
+    assert "affaire activites/a :" in out.stdout
+    assert "affaire activites/b :" in out.stdout
+    assert "- activites/a/extracts/x.md (extrait)" in out.stdout
+
+
+def test_case_of_entry():
+    mod = load_carte()
+    assert mod.case_of_entry("activites/b/extracts/x.md") == "activites/b"
+    assert mod.case_of_entry("sujets/i2c/NOTES.md") == "sujets/i2c"
+    assert mod.case_of_entry("reference/bus.txt") == ""
+    assert mod.case_of_entry("extracts/x.md") == ""
+
+
+def test_build_fts_match_quotes_identifiers():
+    mod = load_carte()
+    assert mod.build_fts_match("REQ-77") == '"REQ-77"'
+    assert mod.build_fts_match("thermique REQ-77.") == 'thermique "REQ-77"'
+    assert mod.build_fts_match('"req-77" OR "alim"') == '"req-77" OR "alim"'
+    assert mod.build_fts_match("stab* FPGA_TOP 5.2.1") == 'stab* "FPGA_TOP" "5.2.1"'
+    assert mod.build_fts_match("ecart bus", prefix=True) == "ecart* bus*"
+
+
+def test_fts_portee_toutes_finds_never_queried_case(two_cases):
+    _project, a, b = two_cases
+    write_extract(b, "extracts/jamais.md", page(4, "motjamais"))
+    default = fts(a, "--query", "motjamais")
+    assert "aucun hit" in default.stdout
+    wide = fts(a, "--query", "motjamais", "--portee", "toutes")
+    assert "(autre affaire : activites/b) activites/b/extracts/jamais.md p.4" in wide.stdout
+    assert "[" not in wide.stdout.split("(autre affaire : activites/b)", 1)[1].splitlines()[0]

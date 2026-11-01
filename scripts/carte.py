@@ -350,26 +350,143 @@ def layer_for(role: str, kind: str) -> str:
 
 
 def cache_path(project: Path) -> Path:
+    """Ancien catalogue v1 (JSON). Lu une seule fois, pour la migration."""
     return project / ".agent-lab" / "carte.json"
 
 
-def load_cache(project: Path) -> dict[str, Any]:
-    path = cache_path(project)
-    if not path.is_file():
-        return {"version": 1, "entries": {}}
+def carte_db(project: Path) -> Path:
+    """Le catalogue vit dans la meme base que la FTS du projet."""
+    path = project / ".agent-lab" / "fts.sqlite"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+CASE_LAYOUT = ("sources", "extracts", "output", "analysis")
+_ENTRY_FIELDS = ("role", "kind", "layer", "description", "terms", "mtime_ns", "size")
+
+
+def case_of_entry(rel: str) -> str:
+    """Affaire englobante d'un chemin de carte, '' si aucune.
+
+    activites/b/extracts/x.md -> activites/b ; sujets/i2c/NOTES.md -> sujets/i2c.
+    """
+    parts = [part for part in rel.split("/") if part]
+    for index, part in enumerate(parts[:-1]):
+        if index and part.casefold() in CASE_LAYOUT:
+            return "/".join(parts[:index])
+    if len(parts) > 1 and parts[-1] == "NOTES.md":
+        return "/".join(parts[:-1])
+    return ""
+
+
+def _fts_row(entry: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    rel = str(entry.get("path") or "")
+    pure = rel.split("/")
+    return (
+        rel,
+        pure[-1] if pure else "",
+        str(entry.get("description") or ""),
+        " ".join(pure[:-1]),
+        str(entry.get("terms") or ""),
+    )
+
+
+def _write_entries(
+    conn: sqlite3.Connection, entries: list[dict[str, Any]], gone: list[str]
+) -> None:
+    """Une transaction : carte_entries et carte_fts restent alignees."""
+    conn.execute("BEGIN IMMEDIATE")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        for rel in gone:
+            conn.execute("DELETE FROM carte_entries WHERE path = ?", (rel,))
+            conn.execute("DELETE FROM carte_fts WHERE path = ?", (rel,))
+        for entry in entries:
+            rel = str(entry["path"])
+            conn.execute(
+                "INSERT OR REPLACE INTO carte_entries"
+                "(path, role, kind, layer, affaire, description, terms, mtime_ns, size) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    rel,
+                    str(entry.get("role") or ""),
+                    str(entry.get("kind") or ""),
+                    str(entry.get("layer") or ""),
+                    case_of_entry(rel),
+                    str(entry.get("description") or ""),
+                    str(entry.get("terms") or ""),
+                    int(entry.get("mtime_ns") or 0),
+                    int(entry.get("size") or 0),
+                ),
+            )
+            conn.execute("DELETE FROM carte_fts WHERE path = ?", (rel,))
+            conn.execute(
+                "INSERT INTO carte_fts(path, name, description, dirs, terms) VALUES (?,?,?,?,?)",
+                _fts_row(entry),
+            )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _import_carte_json(conn: sqlite3.Connection, project: Path) -> None:
+    """Migration unique : carte.json v1 -> tables carte_*, puis carte.json.v1."""
+    old = cache_path(project)
+    if not old.is_file():
+        return
+    try:
+        data = json.loads(old.read_text(encoding="utf-8"))
+        raw = data.get("entries") if isinstance(data, dict) else None
     except (OSError, json.JSONDecodeError):
-        return {"version": 1, "entries": {}}
-    if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
-        return {"version": 1, "entries": {}}
-    return data
+        raw = None
+    if isinstance(raw, dict):
+        present = {row[0] for row in conn.execute("SELECT path FROM carte_entries")}
+        entries = [
+            {**value, "path": rel}
+            for rel, value in raw.items()
+            if isinstance(value, dict) and isinstance(rel, str) and rel not in present
+        ]
+        if entries:
+            _write_entries(conn, entries, [])
+    conn.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES ('carte_json_migre', ?)", (now_iso(),)
+    )
+    os.replace(old, old.with_name("carte.json.v1"))
+
+
+def load_cache(project: Path) -> dict[str, Any]:
+    conn = db_connect(carte_db(project))
+    try:
+        _import_carte_json(conn, project)
+        entries = {
+            row["path"]: {"path": row["path"], **{key: row[key] for key in _ENTRY_FIELDS}}
+            for row in conn.execute("SELECT * FROM carte_entries")
+        }
+    finally:
+        conn.close()
+    return {"version": 2, "entries": entries}
 
 
 def save_cache(project: Path, data: dict[str, Any]) -> None:
-    path = cache_path(project)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    """N'ecrit que les entrees qui changent. Rien a ecrire : aucune ecriture."""
+    entries = data.get("entries") or {}
+    conn = db_connect(carte_db(project))
+    try:
+        current = {row["path"]: row for row in conn.execute("SELECT * FROM carte_entries")}
+        gone = sorted(set(current) - set(entries))
+        changed = []
+        for rel, entry in entries.items():
+            row = current.get(rel)
+            if row is None or any(
+                (row[key] or (0 if key in ("mtime_ns", "size") else ""))
+                != (entry.get(key) or (0 if key in ("mtime_ns", "size") else ""))
+                for key in _ENTRY_FIELDS
+            ):
+                changed.append({**entry, "path": rel})
+        if changed or gone:
+            _write_entries(conn, changed, gone)
+    finally:
+        conn.close()
 
 
 def rebuild_index(project: Path, marker: dict[str, Any]) -> dict[str, Any]:
@@ -450,7 +567,7 @@ def rebuild_index(project: Path, marker: dict[str, Any]) -> dict[str, Any]:
                         stat.st_size,
                         terms,
                     )
-    data = {"version": 1, "built_at": now_iso(), "entries": entries}
+    data = {"version": 2, "built_at": now_iso(), "entries": entries}
     save_cache(project, data)
     return data
 
@@ -480,46 +597,6 @@ def tokens_of(query: str) -> list[str]:
     return TOKEN_RE.findall(query.casefold())
 
 
-def haystack(entry: dict[str, Any]) -> tuple[str, str, str, str]:
-    path = str(entry.get("path") or "").casefold()
-    return (
-        path,
-        Path(path).name.casefold(),
-        str(entry.get("description") or "").casefold(),
-        str(entry.get("terms") or "").casefold(),
-    )
-
-
-def score_of(entry: dict[str, Any], tokens: list[str]) -> int:
-    """Un ou deux mots : tous doivent matcher, dans le chemin, le titre ou les termes."""
-    path, name, desc, terms = haystack(entry)
-    if not tokens or not all(
-        token in path or token in desc or token in terms for token in tokens
-    ):
-        return 0
-    file_bonus = 0 if entry.get("kind") == "dossier" else 1
-    if all(token in name for token in tokens):
-        return 4 + file_bonus
-    if terms and all(token in terms for token in tokens):
-        return 3 + file_bonus
-    if desc and all(token in desc for token in tokens):
-        return 3 + file_bonus
-    return 1 + file_bonus
-
-
-def rank_score(entry: dict[str, Any], tokens: list[str], df: dict[str, int]) -> float:
-    """Trois mots ou plus : le mot rare dans un extrait pèse plus qu'un mot partout."""
-    path, name, desc, terms = haystack(entry)
-    blob = f"{path}\n{desc}\n{terms}"
-    matched = [token for token in tokens if df.get(token) and token in blob]
-    if not matched:
-        return 0.0
-    score = sum(1.0 / df[token] for token in matched)
-    if all(token in name for token in tokens):
-        score += 4
-    return score
-
-
 def focus_order(focus: str) -> list[str]:
     if focus == "sujet":
         return ["reference", "sujets", "activites"]
@@ -532,44 +609,92 @@ def focus_order(focus: str) -> list[str]:
     return ["reference", "sujets", "activites"]
 
 
-def search(case: Path, query: str, focus: str) -> str:
+PARTIAL_NOTICE = "aucun resultat avec tous les mots ; resultats partiels"
+# Poids bm25 par colonne de carte_fts : path (non indexe), name, description, dirs, terms.
+CARTE_BM25 = "bm25(carte_fts, 0.0, 10.0, 5.0, 3.0, 1.0)"
+
+
+def _carte_hits(
+    conn: sqlite3.Connection, match: str, roles: list[str], offset: int
+) -> dict[str, tuple[list[sqlite3.Row], int, int]]:
+    """Par role : (hits de la page, total, nombre d'affaires)."""
+    out: dict[str, tuple[list[sqlite3.Row], int, int]] = {}
+    where = (
+        "FROM carte_fts JOIN carte_entries e ON e.path = carte_fts.path "
+        "WHERE carte_fts MATCH ? AND e.role = ?"
+    )
+    for role in roles:
+        total, n_aff = conn.execute(
+            f"SELECT count(*), count(DISTINCT e.affaire) {where}", (match, role)
+        ).fetchone()
+        rows = conn.execute(
+            f"SELECT e.path, e.kind, e.layer, e.affaire, e.description, {CARTE_BM25} AS score "
+            f"{where} ORDER BY score, (e.kind = 'dossier'), e.path LIMIT ? OFFSET ?",
+            (match, role, MAX_HITS, offset),
+        ).fetchall()
+        out[role] = (rows, int(total), int(n_aff))
+    return out
+
+
+def _group_by_affaire(rows: list[sqlite3.Row]) -> list[tuple[str, list[sqlite3.Row]]]:
+    """Garde l'ordre du meilleur hit de chaque affaire."""
+    groups: dict[str, list[sqlite3.Row]] = {}
+    for row in rows:
+        groups.setdefault(str(row["affaire"] or ""), []).append(row)
+    return list(groups.items())
+
+
+def search(case: Path, query: str, focus: str, offset: int = 0) -> str:
     tokens = tokens_of(query)
     if not tokens:
         raise CarteError(2, "requete vide")
+    offset = max(0, int(offset))
     project, marker = project_of(case)
-    data = rebuild_index(project, marker)
-    entries = list(data["entries"].values())
+    roles = focus_order(focus)
+    rebuild_index(project, marker)
+    match = build_fts_match(query, prefix=True)
+    if not match:
+        raise CarteError(2, "requete vide")
+    conn = db_connect(carte_db(project))
+    partial = False
+    try:
+        try:
+            results = _carte_hits(conn, match, roles, offset)
+            words = [p for p in _QUERY_PART_RE.findall(match) if p not in _FTS_OPERATORS | {"(", ")"}]
+            if len(words) >= 2 and not any(total for _rows, total, _n in results.values()):
+                results = _carte_hits(conn, _or_match(match), roles, offset)
+                partial = any(total for _rows, total, _n in results.values())
+        except sqlite3.OperationalError as exc:
+            raise CarteError(
+                2,
+                f"requete carte invalide : {query} ({exc}). Mots simples, ou "
+                '"phrase exacte" entre guillemets.',
+            ) from exc
+    finally:
+        conn.close()
     lines = [f"CARTE focus={focus or 'auto'}", ""]
+    if partial:
+        lines.extend([PARTIAL_NOTICE, ""])
     shown = 0
-    broad = len(tokens) >= 3
-    for role in focus_order(focus):
-        pool = [entry for entry in entries if entry.get("role") == role]
-        df: dict[str, int] = {}
-        if broad:
-            for token in tokens:
-                df[token] = sum(
-                    1
-                    for entry in pool
-                    if token in "\n".join(haystack(entry))
-                )
-        ranked = []
-        for entry in pool:
-            score = rank_score(entry, tokens, df) if broad else score_of(entry, tokens)
-            if score:
-                ranked.append((score, str(entry.get("path") or ""), entry))
-        ranked.sort(key=lambda item: (-item[0], item[1]))
-        hits = ranked[:MAX_HITS]
-        if not hits:
+    for role in roles:
+        rows, total, n_aff = results[role]
+        if not rows:
             continue
-        shown += len(hits)
+        shown += len(rows)
         lines.append(f"## {role}")
-        for _score, _path, entry in hits:
-            label = str(entry.get("kind") or "fichier")
-            if entry.get("layer") == "conclusion":
-                label += ", conclusion datee"
-            desc = str(entry.get("description") or "")
-            suffix = f" — {desc}" if desc else ""
-            lines.append(f"- {entry['path']} ({label}){suffix}")
+        if offset or total > len(rows):
+            lines.append(truncation_line(len(rows), total, n_aff, offset))
+        groups = _group_by_affaire(rows)
+        for affaire, members in groups:
+            if len(groups) > 1:
+                lines.append(f"affaire {affaire or '(hors affaire)'} :")
+            for row in members:
+                label = str(row["kind"] or "fichier")
+                if row["layer"] == "conclusion":
+                    label += ", conclusion datee"
+                desc = str(row["description"] or "")
+                suffix = f" — {desc}" if desc else ""
+                lines.append(f"- {row['path']} ({label}){suffix}")
         lines.append("")
     if not shown:
         lines.append("Aucun hit.")
@@ -1431,10 +1556,33 @@ def _forget_affaire(conn: sqlite3.Connection, affaire: str) -> None:
         raise
 
 
+def discover_cases(root: Path, roles: dict[str, list[str]]) -> list[str]:
+    """Affaires du projet : dossiers sous un role qui contiennent extracts/."""
+    found: list[str] = []
+    base = root.resolve()
+    for roots in roles.values():
+        for raw_root in roots:
+            start = (base / raw_root).resolve()
+            if not start.is_dir() or not start.is_relative_to(base):
+                continue
+            for current, dirnames, _files in os.walk(start):
+                cur = Path(current)
+                if (cur / "extracts").is_dir():
+                    found.append(cur.relative_to(base).as_posix())
+                dirnames[:] = [
+                    name
+                    for name in dirnames
+                    if name.casefold() not in DEFAULT_IGNORE
+                    and name.casefold() not in LAYOUT_DIRS
+                    and not name.startswith(".")
+                ]
+    return sorted(set(found))
+
+
 def fts_refresh_all(conn: sqlite3.Connection, root: Path, roles: dict[str, list[str]]) -> None:
-    """portee=toutes : rafraichit chaque affaire connue, oublie celles qui ont disparu."""
-    for row in conn.execute("SELECT affaire FROM affaires").fetchall():
-        affaire = row["affaire"]
+    """portee=toutes : rafraichit chaque affaire du projet, oublie celles qui ont disparu."""
+    known = [row["affaire"] for row in conn.execute("SELECT affaire FROM affaires").fetchall()]
+    for affaire in sorted(set(known) | set(discover_cases(root, roles))):
         folder = root / affaire if affaire else root
         if not (folder / "extracts").is_dir():
             _forget_affaire(conn, affaire)
@@ -1621,7 +1769,7 @@ def render_fts(
             )
         if disputed:
             lines.append(f"  valeurs disputees : {disputed}")
-        lines.append(f"  {row['snip']}")
+        lines.append("  " + " ".join(str(row["snip"] or "").split()))
     if elsewhere:
         lines.append(
             f"{elsewhere} autres hits dans d'autres affaires : portee=toutes "
@@ -1663,6 +1811,7 @@ def main(argv: list[str] | None = None) -> int:
     search_cmd = sub.add_parser("search")
     search_cmd.add_argument("--query", required=True)
     search_cmd.add_argument("--focus", default="")
+    search_cmd.add_argument("--offset", default="0")
 
     get_cmd = sub.add_parser("get")
     get_cmd.add_argument("--path", required=True)
@@ -1693,7 +1842,11 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     try:
         if args.command == "search":
-            emit(search(case, args.query, (args.focus or "").strip()))
+            try:
+                search_offset = int(args.offset or 0)
+            except ValueError as exc:
+                raise CarteError(2, "offset est un entier") from exc
+            emit(search(case, args.query, (args.focus or "").strip(), search_offset))
         elif args.command == "get":
             emit(get_entry(case, args.path))
         elif args.command == "stage":
