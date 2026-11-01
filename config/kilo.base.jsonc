@@ -203,7 +203,7 @@
     "biblio": {
       "description": "Recherche web et sources externes etiquetees Wn",
       "agent": "eliza",
-      "template": "Utilise la skill biblio. Consigne : $ARGUMENTS. Commence par carte_fts ou rappelle ce que les extraits disent deja. Si Vivian veut compléter hors affaire et LAB_WEB=1, annonce chaque outil web avant l'appel (invite ask). Restitue titres et URLs https:// en clair dans le chat, sans lien markdown. Pour ancrer dans un livrable : [Wn] dans le corps et une ligne Wn. dans ## References externes (URL + consulte le AAAA-MM-JJ). Ordre de grandeur sans page : [MODÈLE] ou [MODELE]. Ne lance pas le controle des citations sur demande explicite seulement (/qa). Si LAB_WEB=0, dis-le et reste dans l'affaire.\n\n$ARGUMENTS"
+      "template": "Utilise la skill biblio. Commence par carte_fts ou rappelle ce que les extraits disent déjà. Si Vivian veut compléter hors affaire et LAB_WEB=1, annonce chaque outil web avant l'appel (invite ask). Restitue titres et URLs https:// en clair dans le chat, sans lien markdown. Pour ancrer dans un livrable : [Wn] dans le corps et une ligne Wn. dans ## References externes (URL + consulté le AAAA-MM-JJ). Ordre de grandeur sans page : [MODÈLE] ou [MODELE]. Ne lance pas le contrôle des citations sauf demande explicite (/qa). Si LAB_WEB=0, dis-le et reste dans l'affaire.\n\n$ARGUMENTS"
     },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",

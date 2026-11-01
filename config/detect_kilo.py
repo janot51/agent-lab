@@ -177,7 +177,8 @@ def mcp_tool_permission_key(server: str, tool: str) -> str:
 
 
 def web_permission_key_names() -> frozenset[str]:
-    keys = {"webfetch", "websearch", "*", "scix_*", "papers_*", "papers_download_*", "papers_read_*"}
+    """Cles web pilotées par LAB_WEB. Jamais « * » : Kilo evaluate findLast sur « * » masquerait tout."""
+    keys = {"webfetch", "websearch", "scix_*", "papers_*", "papers_download_*", "papers_read_*"}
     for tool in SCIX_SERVER_TOOLS:
         keys.add(mcp_tool_permission_key(MCP_SCIX, tool))
     for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
@@ -185,58 +186,79 @@ def web_permission_key_names() -> frozenset[str]:
     return frozenset(keys)
 
 
-def web_permission_block(enabled: bool, *, agent: bool = False) -> dict[str, str]:
-    """Permissions web. Derniere regle qui matche (Kilo 7)."""
+def is_web_permission_key(key: str) -> bool:
+    if key in web_permission_key_names():
+        return True
+    if key in ("webfetch", "websearch"):
+        return True
+    return key.startswith("scix_") or key.startswith("papers_")
+
+
+def web_permission_block(enabled: bool) -> dict[str, str]:
+    """Bloc web en fin de permission : globs deny d'abord, puis ask si LAB_WEB=1."""
     if not enabled:
-        block: dict[str, str] = {"webfetch": "deny", "websearch": "deny"}
+        block: dict[str, str] = {
+            "scix_*": "deny",
+            "papers_*": "deny",
+            "papers_download_*": "deny",
+            "papers_read_*": "deny",
+            "webfetch": "deny",
+            "websearch": "deny",
+        }
         for tool in SCIX_SERVER_TOOLS:
             block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
         for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
             block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
-        block["scix_*"] = "deny"
-        block["papers_*"] = "deny"
-        block["papers_download_*"] = "deny"
-        block["papers_read_*"] = "deny"
         return block
 
     block: dict[str, str] = {
         "scix_*": "deny",
         "papers_*": "deny",
-        "webfetch": "ask",
-        "websearch": "ask",
+        "papers_download_*": "deny",
+        "papers_read_*": "deny",
     }
-    if agent:
-        block = {"*": "deny", **block}
+    for tool in PAPERS_DENY_TOOLS:
+        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
+    block["webfetch"] = "ask"
+    block["websearch"] = "ask"
     for tool in SCIX_SERVER_TOOLS:
         block[mcp_tool_permission_key(MCP_SCIX, tool)] = "ask"
     for tool in PAPERS_ASK_TOOLS:
         block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "ask"
-    block["papers_download_*"] = "deny"
-    block["papers_read_*"] = "deny"
-    for tool in PAPERS_DENY_TOOLS:
-        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
     return block
 
 
 def agent_web_ask_permissions() -> dict[str, str]:
-    return web_permission_block(True, agent=True)
+    return web_permission_block(True)
 
 
 def agent_web_deny_permissions() -> dict[str, str]:
-    block = {"webfetch": "deny", "websearch": "deny", "scix_*": "deny", "papers_*": "deny"}
-    for tool in SCIX_SERVER_TOOLS:
-        block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
-    for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
-        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
-    block["papers_download_*"] = "deny"
-    block["papers_read_*"] = "deny"
-    return block
+    return web_permission_block(False)
 
 
-def _merge_web_permissions(target: dict[str, Any], block: dict[str, str]) -> None:
-    perm = target.setdefault("permission", {})
-    for key, action in block.items():
+def strip_web_permission_keys(perm: dict[str, Any]) -> dict[str, str]:
+    """Retire les cles web ; renvoie les cles utilisateur piegees -> deny."""
+    trapped: dict[str, str] = {}
+    for key in list(perm.keys()):
+        if not is_web_permission_key(key):
+            continue
+        if key not in web_permission_key_names():
+            trapped[key] = "deny"
+        del perm[key]
+    return trapped
+
+
+def append_web_permission_block(perm: dict[str, Any], enabled: bool) -> None:
+    """Retire puis reinsere le bloc web en fin de dict (ordre Kilo findLast)."""
+    trapped = strip_web_permission_keys(perm)
+    for key, action in web_permission_block(enabled).items():
         perm[key] = action
+    for key in trapped:
+        perm[key] = "deny"
+
+
+def _merge_web_permissions(target: dict[str, Any], enabled: bool) -> None:
+    append_web_permission_block(target.setdefault("permission", {}), enabled)
 
 
 def apply_lab_web_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
@@ -272,43 +294,26 @@ def apply_lab_web(config: dict[str, Any], subs: dict[str, str] | None = None) ->
         subs = substitutions()
     enabled = lab_web_enabled()
     apply_lab_web_mcp(config, subs)
-    perm = config.setdefault("permission", {})
-    for key, value in web_permission_block(enabled).items():
-        perm[key] = value
-    if enabled:
-        config["web_search"] = True
-    else:
-        config["web_search"] = False
+    append_web_permission_block(config.setdefault("permission", {}), enabled)
+    config["web_search"] = bool(enabled)
 
     agents = config.get("agent") or {}
-    deny = agent_web_deny_permissions()
     for name in WEB_AGENTS_DENY:
         spec = agents.get(name)
         if isinstance(spec, dict) and not spec.get("disable"):
-            _merge_web_permissions(spec, deny)
+            _merge_web_permissions(spec, False)
     for name in WEB_AGENTS_ASK:
         spec = agents.get(name)
         if not isinstance(spec, dict) or spec.get("disable"):
             continue
-        if enabled:
-            _merge_web_permissions(spec, agent_web_ask_permissions())
-        else:
-            _merge_web_permissions(spec, deny)
+        _merge_web_permissions(spec, enabled)
 
 
 def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> None:
     """Re-applique les verrous web du patch apres deep_merge (--apply)."""
-    patch_perm = patch.get("permission") or {}
-    merged_perm = merged.setdefault("permission", {})
-    for key in web_permission_key_names():
-        if key in patch_perm:
-            merged_perm[key] = patch_perm[key]
-        elif not lab_web_enabled():
-            merged_perm[key] = "deny"
-    if lab_web_enabled():
-        merged["web_search"] = patch.get("web_search", True)
-    else:
-        merged["web_search"] = False
+    enabled = lab_web_enabled()
+    append_web_permission_block(merged.setdefault("permission", {}), enabled)
+    merged["web_search"] = bool(enabled) if enabled else False
 
     patch_mcp = patch.get("mcp") or {}
     merged_mcp = merged.setdefault("mcp", {})
@@ -318,29 +323,90 @@ def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> No
         else:
             merged_mcp.pop(name, None)
 
-    patch_agents = patch.get("agent") or {}
     merged_agents = merged.setdefault("agent", {})
-    deny = agent_web_deny_permissions()
-    for name, agent_patch in patch_agents.items():
-        if not isinstance(agent_patch, dict):
+    for name in set(WEB_AGENTS_ASK + WEB_AGENTS_DENY):
+        spec = merged_agents.get(name)
+        if not isinstance(spec, dict) or spec.get("disable"):
             continue
-        if agent_patch.get("disable"):
-            continue
-        merged_agent = merged_agents.get(name)
-        if not isinstance(merged_agent, dict) or merged_agent.get("disable"):
-            continue
-        agent_perm = merged_agent.setdefault("permission", {})
-        if name in WEB_AGENTS_DENY or (
-            name in WEB_AGENTS_ASK and not lab_web_enabled()
-        ):
-            for key, action in deny.items():
-                agent_perm[key] = action
-            continue
-        if name in WEB_AGENTS_ASK and lab_web_enabled():
-            patch_perm_agent = agent_patch.get("permission") or {}
-            for key in web_permission_key_names():
-                if key in patch_perm_agent:
-                    agent_perm[key] = patch_perm_agent[key]
+        agent_enabled = enabled and name in WEB_AGENTS_ASK
+        _merge_web_permissions(spec, agent_enabled)
+
+
+# --------------------------------------------------------------------------- #
+# Evaluation permissions (alignée Kilo 7 : ordre des clés, findLast, agent après global)
+# --------------------------------------------------------------------------- #
+def _permission_merge_rules(
+    global_rules: Any, agent_rules: Any
+) -> Any:
+    if agent_rules is None:
+        return global_rules
+    if global_rules is None:
+        return agent_rules
+    if isinstance(global_rules, str) or isinstance(agent_rules, str):
+        return agent_rules if isinstance(agent_rules, str) else global_rules
+    if isinstance(global_rules, dict) and isinstance(agent_rules, dict):
+        merged: dict[str, Any] = dict(global_rules)
+        for key, value in agent_rules.items():
+            if key in merged:
+                del merged[key]
+            merged[key] = value
+        return merged
+    return agent_rules
+
+
+def kilo_permission_rules(
+    config: dict[str, Any], agent_name: str, tool: str
+) -> Any:
+    global_perm = config.get("permission") or {}
+    agent_perm = (config.get("agent") or {}).get(agent_name, {}) or {}
+    if not isinstance(agent_perm, dict):
+        agent_perm = {}
+    return _permission_merge_rules(
+        global_perm.get(tool), (agent_perm.get("permission") or {}).get(tool)
+    )
+
+
+def kilo_match_last_rule(rules: Any, subject: str) -> str | None:
+    if rules is None:
+        return None
+    if isinstance(rules, str):
+        return rules
+    if not isinstance(rules, dict):
+        return None
+    subject_norm = subject.replace("\\", "/")
+    last: str | None = None
+    for pattern, action in rules.items():
+        pat = str(pattern)
+        if _kilo_glob(subject_norm, pat):
+            last = str(action)
+    return last
+
+
+def _kilo_glob(path: str, pattern: str) -> bool:
+    """Meme traduction que Kilo 7.8 (tests/test_config.kilo_glob)."""
+    import re
+
+    path = path.replace("\\", "/")
+    pattern = pattern.replace("\\", "/")
+    escaped = re.sub(r"([.+^${}()|[\]\\])", r"\\\1", pattern)
+    regex = escaped.replace("*", ".*").replace("?", ".")
+    if regex.endswith(" .*"):
+        regex = regex[:-3] + "( .*)?"
+    return re.fullmatch(regex, path, flags=re.DOTALL | re.IGNORECASE) is not None
+
+
+def kilo_tool_action(
+    config: dict[str, Any], agent_name: str, tool: str, subject: str = "*"
+) -> str | None:
+    rules = kilo_permission_rules(config, agent_name, tool)
+    return kilo_match_last_rule(rules, subject)
+
+
+def kilo_tool_disabled(
+    config: dict[str, Any], agent_name: str, tool: str, subject: str = "*"
+) -> bool:
+    """Masque l'outil si la derniere regle qui matche subject vaut deny."""
+    return kilo_tool_action(config, agent_name, tool, subject) == "deny"
 
 
 def apply_grok_opt_in(agents: dict[str, Any]) -> None:

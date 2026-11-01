@@ -504,7 +504,7 @@ choisissent. Aucun des deux n’est une mesure.
 
 Avec `LAB_WEB=1` dans `.env`, puis `install.ps1 -ApplyConfig` et fermer rouvrir
 Kilo : la commande `/biblio` charge le skill `biblio`. Chaque appel web
-(`webfetch`, `websearch`, Semantic Scholar, preprints) passe par l'invite de
+(`webfetch`, `websearch`, SciX (NASA ADS), preprints) passe par l'invite de
 permission. Les URLs reviennent **en clair** dans le chat, pas en lien markdown.
 
 Pour ancrer dans un livrable : le corps porte `[Wn]` ou `[MODÈLE]` sur la même

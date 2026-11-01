@@ -1,2 +1,10 @@
-# Dépendances MCP web (LAB_WEB=1) — installer à part du venv principal si besoin
+# Dépendances MCP web (LAB_WEB=1) — pip install -r requirements-web.txt
+# Même venv que agent-lab ; mcp aligné sur requirements.txt (>=1.9).
 paper-search-mcp==0.1.4
+beautifulsoup4>=4.12,<5
+feedparser>=6.0,<7
+httpx>=0.27,<1
+lxml>=5,<7
+pypdf>=5,<7
+requests>=2.31,<3
+# fastmcp est requis par paper-search-mcp ; laisser pip résoudre avec mcp du venv.

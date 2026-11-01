@@ -124,20 +124,19 @@ def test_case_insensitive_document_key(tmp_path: Path):
     assert len(keys) == 2
 
 
-def test_bound_numbers_web_label_cuts_page_cite_binding():
+def test_bound_numbers_mixed_ref_web_line_does_not_bind_kg_to_ref():
     sys.path.insert(0, str(HOME / "scripts"))
     from check_citations import citations_in  # noqa: WPS433
     from cite_render import bound_numbers  # noqa: WPS433
 
     line = (
-        "12,5 kg [../extracts/spec_courte.pdf.md#page:1] et "
-        "10 kg [W1].\n"
+        "Masse [../extracts/spec_courte.pdf.md#page:1] : 10 kg [W1].\n"
     )
     cites = citations_in(line)
     bmap = bound_numbers(line, False, cites)
     spec = cites[0]
     nums = [raw for raw, _ in bmap.get(spec, [])]
-    assert nums == ["12,5"]
+    assert nums == []
     assert "10" not in nums
 
 

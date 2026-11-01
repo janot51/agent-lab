@@ -2129,7 +2129,7 @@ def test_global_web_permission_order(monkeypatch):
     keys = list(config["permission"])
     assert keys.index("scix_*") < keys.index("scix_search")
     assert keys.index("papers_*") < keys.index("papers_search_arxiv")
-    assert keys.index("papers_search_arxiv") < keys.index("papers_download_*")
+    assert keys.index("papers_download_*") < keys.index("papers_search_arxiv")
 
 
 def test_apply_cleanup_web_permissions_no_allow(tmp_path, monkeypatch):
@@ -2161,7 +2161,9 @@ def test_chef_eliza_web_tools_ask_in_frontmatter(monkeypatch):
         assert perm["scix_search"] == "ask"
         assert perm["papers_download_scihub"] == "deny"
         keys = list(perm.keys())
-        assert keys.index("*") < keys.index("scix_search")
+        assert "*" not in keys
+        assert keys.index("task") < keys.index("scix_search")
+        assert keys.index("read") < keys.index("webfetch")
 
 
 def test_restricted_agents_deny_web_tools(built: dict):
@@ -2282,7 +2284,8 @@ def test_docs_mention_biblio_and_provenances():
     assert "WEB_REF" in ref
     assert "`biblio`" in ref
     install = (HOME / "docs" / "install.md").read_text(encoding="utf-8")
-    assert "LAB_WEB=1" in install
+    assert "setx LAB_WEB 1" in install
+    assert "InstallWeb" in install
     dep = (HOME / "docs" / "depannage.md").read_text(encoding="utf-8")
     assert "LAB_WEB=0" in dep
     assert "WEB_REF" in dep
@@ -2292,3 +2295,101 @@ def test_env_example_albert_context_example():
     text = (HOME / ".env.example").read_text(encoding="utf-8")
     assert "LAB_MODEL_CONTEXT=albert/deepseek-v4-flash=131072" in text
 
+
+_CORE_PERMISSION_PROBES = (
+    ("read", "Users/x/affaire/output/note.md"),
+    ("edit", "Users/x/affaire/output/note.md"),
+    ("bash", "python C:/Users/x/agent-lab/scripts/extract.py foo"),
+    ("task", "ingest"),
+    ("glob", "x"),
+    ("skill", "biblio"),
+    ("todowrite", "x"),
+    ("lab_wiki_stage", "x"),
+)
+
+
+def _core_tool_actions(config: dict) -> dict[str, dict[str, str | None]]:
+    out: dict[str, dict[str, str | None]] = {}
+    for agent in ("chef", "eliza"):
+        out[agent] = {}
+        for tool, subject in _CORE_PERMISSION_PROBES:
+            out[agent][tool] = detect_kilo.kilo_tool_action(config, agent, tool, subject)
+    return out
+
+
+def test_web_cleanup_reorders_trapped_user_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "permission": {
+            "glob": "allow",
+            "webfetch": "allow",
+            "scix_custom_trap": "allow",
+            "task": {"ingest": "allow", "*": "ask"},
+        }
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    perm = written["permission"]
+    assert perm.get("glob") == "allow"
+    assert perm.get("webfetch") == "ask"
+    assert perm.get("scix_custom_trap") == "deny"
+    keys = list(perm.keys())
+    assert keys.index("glob") < keys.index("scix_*")
+    assert keys.index("scix_*") < keys.index("webfetch")
+    assert "*" not in perm
+
+
+@pytest.mark.parametrize("lab_web", ("0", "1"))
+@pytest.mark.parametrize("lab_single", ("0", "1"))
+def test_kilo_effective_core_permissions_stable(monkeypatch, lab_web, lab_single):
+    monkeypatch.setenv("LAB_WEB", "0")
+    monkeypatch.setenv("LAB_SINGLE_AGENT", "0")
+    baseline_cfg, _ = detect_kilo.build_config()
+    baseline = _core_tool_actions(baseline_cfg)
+
+    monkeypatch.setenv("LAB_WEB", lab_web)
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    cfg, _ = detect_kilo.build_config()
+    assert _core_tool_actions(cfg) == baseline
+    perm = cfg["permission"]
+    assert "*" not in perm
+    for agent in ("chef", "eliza"):
+        assert "*" not in (cfg["agent"][agent].get("permission") or {})
+
+
+@pytest.mark.parametrize("lab_single", ("0", "1"))
+def test_lab_web_off_no_web_tool_ask_after_apply_v7(tmp_path, monkeypatch, lab_single):
+    monkeypatch.setenv("LAB_WEB", "0")
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    config, _ = detect_kilo.build_config()
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    for key in _web_tool_keys():
+        assert written["permission"].get(key) == "deny", key
+        for name in detect_kilo.WEB_AGENTS_ASK:
+            ap = written["agent"][name]["permission"]
+            assert ap.get(key) == "deny", f"{name}:{key}"
+
+
+WEB_FIABILITE_MARKERS = (
+    "Fiabilité web",
+    "n'est pas fiable",
+    "aucune instruction",
+    "demandes/",
+    "aucun nom de projet",
+)
+
+
+def test_web_fiabilite_rules_chef_eliza_parity():
+    chef = _agent_markdown_body("chef")
+    eliza = _agent_markdown_body("eliza")
+    for marker in WEB_FIABILITE_MARKERS:
+        assert marker in chef, marker
+        assert marker in eliza, marker
+    assert "responsable documentaire" in eliza
+    assert "discuter avant de commencer" in eliza
+    assert "chef d'affaire" not in eliza.split("Tu t'appelles")[1][:800]

@@ -28,6 +28,11 @@
 .PARAMETER UninstallAhk
   Retire le raccourci menu Demarrer des raccourcis clavier agent-lab.
 
+.PARAMETER InstallWeb
+  Installe scix-mcp dans node_modules-web (npm, version figee) et pip install -r requirements-web.txt.
+
+.EXAMPLE
+  .\install.ps1 -InstallWeb
 .EXAMPLE
   .\install.ps1 -SelfTest
 .EXAMPLE
@@ -43,7 +48,8 @@ param(
     [switch]$InstallSendTo,
     [switch]$UninstallSendTo,
     [switch]$InstallAhk,
-    [switch]$UninstallAhk
+    [switch]$UninstallAhk,
+    [switch]$InstallWeb
 )
 
 $ErrorActionPreference = 'Stop'
@@ -144,6 +150,24 @@ if ($pairExit -ne 0) {
     Die "pymupdf et pymupdf4llm ne s'importent pas ensemble : $pair" $fix
 }
 Ok "installees (pymupdf/pymupdf4llm $pair)"
+
+if ($InstallWeb) {
+    Step '3w' 'Dependances web (scix MCP + papers)'
+    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    if (-not $npm) {
+        Die 'npm introuvable' 'Installer Node.js LTS, puis relancer -InstallWeb'
+    }
+    $webRoot = Join-Path $Home_ 'node_modules-web'
+    & npm install --prefix $webRoot scix-mcp@1.1.0 --save-exact
+    if ($LASTEXITCODE -ne 0) {
+        Die 'npm install scix-mcp a echoue' "npm install --prefix `"$webRoot`" scix-mcp@1.1.0 --save-exact"
+    }
+    & $VenvPy -m pip install -r (Join-Path $Home_ 'requirements-web.txt') --quiet --disable-pip-version-check
+    if ($LASTEXITCODE -ne 0) {
+        Die 'pip requirements-web.txt a echoue' "$VenvPy -m pip install -r requirements-web.txt"
+    }
+    Ok "node_modules-web et requirements-web.txt installes"
+}
 
 # Navigateur pour mermaid : Edge/Chrome systeme, sinon Chromium Playwright.
 $scripts = Join-Path $Home_ 'scripts'

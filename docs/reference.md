@@ -79,7 +79,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
 | `mail` | « mail », « PST », « Outlook », « analyser le mail de Pierre », « carte EP » |
 | `carte` | « cherche dans le projet », « carte du projet », « spec hors dossier », « campagne d'essais » |
-| `biblio` | « cherche sur le web », « bibliographie », « Semantic Scholar », « preprint », « /biblio », sources `[Wn]` |
+| `biblio` | « cherche sur le web », « bibliographie », « SciX (NASA ADS) », « preprint », « /biblio », sources `[Wn]` |
 | `vision` | « décris cette image », « analyse le schéma », capture / figure / screenshot, « vision », DeepSeek sans vision. Corps : `doc_describe_image(file=chemin)`, prompt figé. `task` agent `vision` est refusé. Repli : `/vision` dans le même chat |
 | `harness-demande` | Outil manquant, permission qui bloque le bon geste, « retour d'expérience », `/retour`. Écrit seulement `demandes/*.md` |
 

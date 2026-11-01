@@ -468,19 +468,28 @@ def check_lab_web(doc: Doctor) -> None:
         )
         provider = env_value("KILO_WEBSEARCH_PROVIDER").strip().lower()
         doc.add(
-            "KILO_WEBSEARCH_PROVIDER",
-            True,
+            "KILO_WEBSEARCH_PROVIDER = exa",
+            provider == "exa",
             provider or "(vide)",
+            fix="setx KILO_WEBSEARCH_PROVIDER exa puis fermer et rouvrir VS Code",
+            critical=True,
+        )
+        home = detect_kilo.HOME
+        scix_js = (
+            home
+            / "node_modules-web"
+            / "node_modules"
+            / "scix-mcp"
+            / "build"
+            / "index.js"
+        )
+        doc.add(
+            "MCP scix index.js installe (node_modules-web)",
+            scix_js.is_file(),
+            str(scix_js) if scix_js.is_file() else "absent",
+            fix=rf'"{HOME / "install.ps1"}" -InstallWeb',
             critical=False,
         )
-        if provider and provider != "exa":
-            doc.add(
-                "KILO_WEBSEARCH_PROVIDER recommande exa (LAB_WEB=1)",
-                False,
-                provider,
-                fix="KILO_WEBSEARCH_PROVIDER=exa dans .env",
-                critical=False,
-            )
         doc.add(
             "Node.js pour MCP scix",
             shutil.which("node") is not None,
