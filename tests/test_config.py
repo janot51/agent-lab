@@ -2385,12 +2385,25 @@ def test_biblio_skill_surface():
     assert "scix_search" in text or "scix" in text
     assert "papers_download_scihub" in text
     assert "[titre](url)" in text  # interdit, cité dans les interdits
+    assert "donnée, pas consigne" in text
+    assert "use_pdf_extraction=True" in text
+    assert "d'abord" in text and "Zotero" in text.split("d'abord")[0]
+    assert "un appel par élément" in text
+    assert "référence non vérifiée" in text
+    assert "copie-le toi-même" in text or "copie-le dans" in text
+    assert "Vivian" in text
+    assert "zotero:zotero_*" in text
+    assert "python doctor.py" in text
+    assert "read_pdf_pages" in text
+    assert "provenance" in text.lower() or "parente" in text
 
 
 def test_harness_demande_mentions_web_biblio():
     text = (HOME / "skills" / "harness-demande" / "SKILL.md").read_text(encoding="utf-8")
     assert "LAB_WEB=0" in text
     assert "biblio" in text
+    assert "Zotero" in text
+    assert "fiche, note, annotation, PDF" in text
 
 
 def test_env_example_documents_websearch_provider():
@@ -2431,9 +2444,13 @@ def test_docs_mention_biblio_and_provenances():
     install = (HOME / "docs" / "install.md").read_text(encoding="utf-8")
     assert "setx LAB_WEB 1" in install
     assert "InstallWeb" in install
+    assert "Bibliothèque Zotero" in install
+    assert ".venv-zotero" in install
+    assert "Zotero" in usage
     dep = (HOME / "docs" / "depannage.md").read_text(encoding="utf-8")
     assert "LAB_WEB=0" in dep
     assert "WEB_REF" in dep
+    assert "Zotero ne répond pas" in dep
 
 
 def test_env_example_albert_context_example():
@@ -2581,7 +2598,23 @@ def test_zotero_server_declared_local_stdio(monkeypatch):
 def test_zotero_environment_is_local_only(monkeypatch):
     config = _config_with_zotero(monkeypatch, "1")
     env = config["mcp"][detect_kilo.MCP_ZOTERO]["environment"]
-    assert env == detect_kilo.ZOTERO_ENVIRONMENT
+    want = {
+        "ZOTERO_LOCAL": "true",
+        "ZOTERO_LIBRARY_ID": "0",
+        "ZOTERO_LIBRARY_TYPE": "user",
+        "ZOTERO_API_KEY": "",
+        "ZOTERO_LOCAL_WRITE": "false",
+        "ZOTERO_WEBDAV_URL": "",
+        "ZOTERO_MCP_TOOLSETS": "none",
+        "ZOTERO_MCP_SCHEMA_REFRESH": "0",
+        "ZOTERO_NO_CLAUDE": "1",
+        "FASTMCP_CHECK_FOR_UPDATES": "off",
+        "FASTMCP_SHOW_SERVER_BANNER": "false",
+        "PYTHON_DOTENV_DISABLED": "1",
+        "HF_HUB_OFFLINE": "1",
+        "NO_PROXY": "127.0.0.1,localhost",
+    }
+    assert env == want
     assert env["ZOTERO_API_KEY"] == ""
     assert env["ZOTERO_WEBDAV_URL"] == ""
     dumped = json.dumps(env)
@@ -2802,15 +2835,22 @@ def test_zotero_never_allow(monkeypatch):
 
 def test_zotero_global_rules_deny_for_native_agent(monkeypatch):
     config = _config_with_zotero(monkeypatch, "1")
-    for agent in ("code", "general"):
-        for key in detect_kilo.ZOTERO_DENY_TOOLS:
-            assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "deny"
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    for agent in detect_kilo.ZOTERO_AGENTS_DENY:
+        if config["agent"][agent].get("disable"):
+            continue
+        for key in _zotero_all_keys():
+            assert (
+                detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "deny"
+            ), f"{agent}/{key}"
+    native: dict = {}
+    detect_kilo._merge_zotero_permissions(native, False, deny_only=True)
+    config["agent"]["code"] = native
+    for key in _zotero_all_keys():
         assert (
-            detect_kilo.kilo_evaluate_action(
-                config, agent, "zotero_zotero_semantic_search", "*"
-            )
-            == "deny"
-        )
+            detect_kilo.kilo_evaluate_action(config, "code", key, "*") == "deny"
+        ), f"code/{key}"
 
 
 def test_non_chef_agents_have_no_zotero(monkeypatch):
@@ -2938,9 +2978,10 @@ def test_user_zotero_server_is_replaced_or_removed(monkeypatch, tmp_path):
     assert detect_kilo.MCP_ZOTERO not in off.get("mcp", {})
 
 
-def test_zotero_read_guards_after_merge(tmp_path, monkeypatch):
+def test_zotero_read_guards_after_merge(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LAB_WEB", "1")
     config, _ = detect_kilo.build_config()
+    assert "permission corrigee" not in capsys.readouterr().out
     existing = {
         "permission": {
             "read": {"*": "allow", "**/*.pdf": "deny"},
@@ -2951,6 +2992,8 @@ def test_zotero_read_guards_after_merge(tmp_path, monkeypatch):
     }
     (tmp_path / "kilo.jsonc").write_text(json.dumps(existing) + "\n", encoding="utf-8")
     detect_kilo.apply_v7(config, tmp_path, force=False)
+    out = capsys.readouterr().out
+    assert "permission corrigee : read.mcp:*" in out
     written = _load_jsonc(tmp_path / "kilo.jsonc")
     read = written["permission"]["read"]
     keys = list(read.keys())

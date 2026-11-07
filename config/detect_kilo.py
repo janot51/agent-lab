@@ -217,7 +217,16 @@ ZOTERO_ASK_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_ASK_SUFFIXES)
 ZOTERO_DENY_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_DENY_SUFFIXES)
 ZOTERO_TOOL_COUNT = 34
 ZOTERO_AGENTS_ASK = ("chef", "eliza")
-ZOTERO_AGENTS_DENY = ("qa", "ingest", "deliver", "lint", "vision", "grok")
+ZOTERO_AGENTS_DENY = (
+    "qa",
+    "ingest",
+    "deliver",
+    "lint",
+    "vision",
+    "grok",
+    "code",
+    "general",
+)
 
 ZOTERO_ENVIRONMENT: dict[str, str] = {
     "ZOTERO_LOCAL": "true",
@@ -530,11 +539,12 @@ def _fix_permission_read_block(read: dict[str, Any]) -> list[str]:
     return notes
 
 
-def apply_zotero_read_guards(config: dict[str, Any]) -> None:
+def apply_zotero_read_guards(config: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
     perm = config.setdefault("permission", {})
     read = perm.get("read")
     if isinstance(read, dict):
-        _fix_permission_read_block(read)
+        notes.extend(_fix_permission_read_block(read))
     agents = config.get("agent") or {}
     for spec in agents.values():
         if not isinstance(spec, dict) or spec.get("disable"):
@@ -544,7 +554,8 @@ def apply_zotero_read_guards(config: dict[str, Any]) -> None:
             continue
         agent_read = agent_perm.get("read")
         if isinstance(agent_read, dict):
-            _fix_permission_read_block(agent_read)
+            notes.extend(_fix_permission_read_block(agent_read))
+    return notes
 
 
 def _permission_action_repr(value: Any) -> str:
@@ -1645,7 +1656,8 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     cleanup_web_permissions(merged, config)
     cleanup_zotero_permissions(merged, config)
     disable_foreign_zotero_servers(merged)
-    apply_zotero_read_guards(merged)
+    for note in apply_zotero_read_guards(merged):
+        print(f"permission corrigee : read.{note}")
     system_notes = repair_system_agents(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)

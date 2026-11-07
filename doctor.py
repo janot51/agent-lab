@@ -777,19 +777,45 @@ def _target_root_label(report: dict[str, Any], target: Path) -> str:
     return ""
 
 
-def _read_first_installed_kilo_json(dirs: list[Path]) -> dict[str, Any] | None:
+def _read_installed_kilo_jsonc(
+    dirs: list[Path],
+) -> tuple[Path | None, dict[str, Any] | None]:
     sys.path.insert(0, str(HOME / "config"))
     import detect_kilo
 
     for directory in dirs:
-        for name in KILO_GLOBAL_CONFIG_FILES:
-            path = directory / name
-            if not path.is_file():
-                continue
-            data = detect_kilo.read_jsonc(path)
-            if isinstance(data, dict) and data:
-                return data
-    return None
+        path = directory / "kilo.jsonc"
+        if not path.is_file():
+            continue
+        data = detect_kilo.read_jsonc(path)
+        if isinstance(data, dict):
+            return path, data
+    return None, None
+
+
+def _allow_fix_suffix(config_path: Path) -> str:
+    home = Path.home()
+    for parent in (".kilocode", ".kilo"):
+        try:
+            if config_path.resolve().is_relative_to(home / parent):
+                return (
+                    f"retirer la cle a la main dans {config_path} : "
+                    "--apply n'y ecrit pas"
+                )
+        except (OSError, ValueError):
+            if str(config_path).replace("\\", "/").startswith(
+                f"{home.as_posix()}/{parent}/"
+            ):
+                return (
+                    f"retirer la cle a la main dans {config_path} : "
+                    "--apply n'y ecrit pas"
+                )
+    if config_path.name == "kilo.jsonc":
+        return r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code"
+    return (
+        f"retirer la cle a la main dans {config_path} : "
+        "--apply n'ecrit que kilo.jsonc"
+    )
 
 
 def check_zotero(doc: Doctor) -> None:
@@ -891,18 +917,16 @@ def check_zotero(doc: Doctor) -> None:
                 critical=False,
             )
 
-    fix_apply = r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code"
     if allow_hits:
-        extra = ""
-        for hit in allow_hits:
-            if "kilo.jsonc" not in hit:
-                extra = " ; retirer la cle a la main dans le fichier concerne"
-                break
+        fixes: list[str] = []
+        for hit in allow_hits[:5]:
+            path_str, _key = hit.split(": ", 1)
+            fixes.append(_allow_fix_suffix(Path(path_str)))
         doc.add(
             "Permissions zotero allow dans config Kilo",
             False,
             "; ".join(allow_hits[:5]),
-            fix=fix_apply + extra,
+            fix=" ; ".join(dict.fromkeys(fixes)),
             critical=True,
         )
 
@@ -946,16 +970,16 @@ def check_zotero(doc: Doctor) -> None:
                 critical=False,
             )
 
-    installed = _read_first_installed_kilo_json(config_dirs)
-    installed_mcp = (
-        (installed or {}).get("mcp") or {} if isinstance(installed, dict) else {}
-    ).get(detect_kilo.MCP_ZOTERO)
+    _installed_path, installed = _read_installed_kilo_jsonc(config_dirs)
+    installed_mcp = None
+    if isinstance(installed, dict):
+        installed_mcp = (installed.get("mcp") or {}).get(detect_kilo.MCP_ZOTERO)
     gen_mcp = (config.get("mcp") or {}).get(detect_kilo.MCP_ZOTERO)
-    if enabled and installed is not None and not installed_mcp:
+    if enabled and _installed_path is not None and not installed_mcp and gen_mcp:
         doc.add(
             "Ecart .env / kilo.jsonc (Zotero)",
             False,
-            "LAB_WEB=1 sans serveur zotero dans le kilo.jsonc installe",
+            f"LAB_WEB=1 sans serveur zotero dans {_installed_path}",
             fix=r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code",
             critical=False,
         )
@@ -963,11 +987,11 @@ def check_zotero(doc: Doctor) -> None:
         doc.add(
             "Ecart .env / kilo.jsonc (Zotero)",
             False,
-            "LAB_WEB=0 avec serveur zotero dans le kilo.jsonc installe",
+            f"LAB_WEB=0 avec serveur zotero dans {_installed_path or 'kilo.jsonc'}",
             fix=r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code",
             critical=False,
         )
-    elif enabled and installed is None and gen_mcp:
+    elif enabled and _installed_path is None and gen_mcp:
         doc.add(
             "Ecart .env / kilo.jsonc (Zotero)",
             False,
@@ -1002,17 +1026,20 @@ def check_zotero(doc: Doctor) -> None:
 
     mcp_block = gen_mcp
     zpy = venv_zotero_python()
+    venv_present = zpy.is_file()
     doc.add(
         "Python .venv-zotero",
-        zpy.is_file(),
-        str(zpy) if zpy.is_file() else "absent",
+        venv_present,
+        str(zpy) if venv_present else "absent",
         fix=f'"{HOME / "install.ps1"}" -InstallWeb',
         critical=False,
     )
+    if not venv_present:
+        return
     spec = mcp_block if isinstance(mcp_block, dict) else {}
     cmd = spec.get("command") if isinstance(spec.get("command"), list) else []
     cmd_ok = False
-    if cmd and zpy.is_file():
+    if cmd:
         try:
             cmd_ok = Path(cmd[0]).resolve() == zpy.resolve()
         except OSError:
@@ -1034,7 +1061,7 @@ def check_zotero(doc: Doctor) -> None:
             name, ver = line.split("==", 1)
             want_versions[name.strip()] = ver.strip()
 
-    if zpy.is_file():
+    if venv_present:
         try:
             proc = subprocess.run(
                 [

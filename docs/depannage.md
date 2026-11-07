@@ -96,6 +96,31 @@ bloquent pas.
 | `--apply` refuse d'écrire : `command/<nom>` / `template` is a required property | Raccourci perso sans template | `git pull` : `--apply` ajoute un stub `$ARGUMENTS` et conserve `model`. `/vision` du harnais, lui, est écrasé (`agent: vision`) : Gemma Albert survit via `MODEL_VISION=albert/gemma-4-31b-it` et le provider `albert` déjà présent |
 | `--apply` refuse d'écrire : `additionalProperties` (`indexing`, `subagent_*`, flags `experimental`) | Schéma figé plus vieux que Kilo | `git pull` : `--apply` conserve ces clés. Ne pas les retirer à la main |
 
+## Zotero ne répond pas
+
+Symptômes : `/biblio` ou un outil `zotero_zotero_*` échoue, ou `python doctor.py`
+signale l'API locale ou le handshake.
+
+| Message doctor | Cause probable | Action |
+|---|---|---|
+| Python `.venv-zotero` absent | `-InstallWeb` pas fait ou VS Code encore ouvert | Fermer VS Code, `.\install.ps1 -InstallWeb`, rouvrir |
+| API 403 | API locale désactivée | Zotero > Réglages > Avances > autoriser les autres applications |
+| HTTP 404 | Zotero 6 (pas d'API `/api/`) | Passer à Zotero 7 |
+| Zotero n'est pas lancé | Application fermée | Ouvrir Zotero |
+| Ecart `.env` / `kilo.jsonc` | `LAB_WEB` sans `--apply` récent | `.\install.ps1 -ApplyConfig`, fermer rouvrir VS Code |
+| Permissions `allow` hors `kilo.jsonc` | Config maison ou globale | Retirer la clé à la main dans le fichier indiqué ; `--apply` n'écrit que `kilo.jsonc` dans le dossier Kilo lu |
+| Config Kilo : autre dossier que Kilo lit | `XDG_CONFIG_HOME` ou v7 APPDATA | NOTE doctor : aligner le dossier ou signaler l'équipe harnais |
+| `KILO_CONFIG*` défini | Surcharge après la globale | Vérifier qu'aucun `zotero_*` n'est en `allow` |
+| Handshake incomplet | Zotero fermé ou verrou pip | Ouvrir Zotero ; refaire `-InstallWeb` si versions incohérentes |
+| `vendor-zotero` / autre Python | Wheels pour une autre version mineure | Régénérer le vendor sur la bonne version de Python |
+
+Après un accord **Toujours** sur un outil Zotero : `.\install.ps1 -ApplyConfig`,
+puis **fermer et rouvrir VS Code** (sinon une `allow` en mémoire court-circuite
+l'`ask`).
+
+En cas de blocage : rester dans l'affaire, proposer de continuer le web seul
+(skill `biblio`).
+
 ## Repli MCP down
 
 Jamais un script dans l'affaire. Depuis la racine de l'affaire :

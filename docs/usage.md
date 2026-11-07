@@ -502,12 +502,23 @@ choisissent. Aucun des deux n’est une mesure.
 
 > /biblio masse comparable instruments X-IFU
 
-Avec `LAB_WEB=1` dans `.env`, puis `install.ps1 -ApplyConfig` et fermer rouvrir
-Kilo : la commande `/biblio` charge le skill `biblio`. Eliza commence par
-`carte_fts` dans l'affaire. Chaque appel hors dossier passe par l'invite de
-permission. Les URLs reviennent **en clair** dans le chat, pas en lien markdown.
+Avec `LAB_WEB=1` dans `.env`, puis `install.ps1 -InstallWeb` (inclut
+`.venv-zotero`), `install.ps1 -ApplyConfig` et fermer rouvrir Kilo : la commande
+`/biblio` charge le skill `biblio`. Eliza commence par `carte_fts` dans
+l'affaire. Chaque appel hors dossier passe par l'invite de permission. Les URLs
+reviennent **en clair** dans le chat, pas en lien markdown.
 
-Trois familles, dans cet ordre. Chacune rend des fiches : titre, auteurs,
+#### Depuis ta bibliothèque Zotero
+
+Ordre : **Zotero d'abord**, puis le web. Outils en lecture seule (`search_items`,
+`search_by_tag`, `get_item_metadata`, puis notes, annotations, pages PDF si
+utile), un appel approuvé à la fois. Dans un livrable : `[Wn]` avec DOI ou URL
+https publique, puis `zotero://select/library/items/<clé>` et « consulté le
+AAAA-MM-JJ ». Sans DOI ni URL publique : « référence non vérifiée » (pas de
+chiffre appuyé). Un PDF Zotero reste `[Wn]` tant que Vivian ne l'a pas copié
+dans `sources/` puis ingéré (`/ingest`) pour une vraie source `[REF]`.
+
+Quatre familles ensuite, dans cet ordre. Chacune rend des fiches : titre, auteurs,
 identifiant, résumé.
 
 1. `websearch`, puis `webfetch` pour lire une URL déjà choisie, une à la fois
@@ -552,7 +563,8 @@ ligne que le nombre ; en fin de note, une section `## References externes` avec
 des lignes `W1. Titre — https://… — consulté le AAAA-MM-JJ`. Ce n'est pas une
 preuve `method:native` : `/qa` rend `WEB`, `MODELE` ou `WEB_REF` selon le cas.
 
-Si `LAB_WEB=0`, l'agent reste dans l'affaire (extraits, wiki, mail, carte).
+Si `LAB_WEB=0`, pas de web ni de Zotero : l'agent reste dans l'affaire
+(extraits, wiki, mail, carte).
 
 ### Mail (PST locaux)
 

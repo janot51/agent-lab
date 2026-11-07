@@ -96,6 +96,25 @@ sélecteur d'Eliza peut alors proposer Grok. Ne pas changer le modèle
 d'Eliza sur une affaire réelle. Ouvrir l'agent **Grok** dans le dossier de
 l'affaire de test.
 
+### Bibliothèque Zotero (avec LAB_WEB)
+
+Avec `LAB_WEB=1`, `install.ps1 -InstallWeb` crée aussi `.venv-zotero`
+(`requirements-zotero.lock.txt`, dossier `vendor-zotero/` en mode hors-ligne).
+`detect_kilo.py --apply` déclare le serveur MCP `zotero` en local stdio. Test
+manuel rapide :
+
+1. `setx LAB_WEB 1`, puis `.\install.ps1 -InstallWeb` — **fermer VS Code**
+   avant l'étape (le serveur garde `.venv-zotero` ouvert).
+2. Ouvrir **Zotero 7**, activer l'API locale (Réglages > Avances).
+3. `.\install.ps1 -ApplyConfig`, fermer et rouvrir VS Code.
+4. `python doctor.py` : ligne Zotero, Python `.venv-zotero`, API
+   `127.0.0.1:23119`, handshake 34 outils si Zotero est ouvert.
+5. Dans une affaire de test : `/biblio` avec une requête connue ; chaque outil
+   Zotero passe par l'invite `ask` ; le chat montre des URLs en clair.
+
+Sans Zotero ou sans venv : doctor affiche une **NOTE** (`-InstallWeb`), pas
+d'échec critique sur le handshake.
+
 ### Qui lit `.env` ?
 
 | Consommateur | Lit `.env` ? | Sinon |
@@ -153,7 +172,8 @@ token `SCIX_API_TOKEN` (SciX / NASA ADS), puis une fois
 `.\install.ps1 -InstallWeb` (npm ci sur `node_modules-web` + venv isole
 `.venv-web` pour `paper-search-mcp`, mcp 1.x),
 fermer toutes les sessions, `.\install.ps1 -ApplyConfig`, rouvrir VS Code.
-Avec `LAB_WEB=0` (défaut), les outils web sont refusés dans `kilo.jsonc`.
+Avec `LAB_WEB=0` (défaut), les outils web **et** le serveur Zotero sont absents
+dans `kilo.jsonc` (tout `zotero_*` en `deny`).
 
 `-InstallWeb` pose deux serveurs. `scix-mcp` 1.1.0 (Node) interroge SciX, le
 catalogue NASA qui prolonge l'Astrophysics Data System : notices, bibcode,
