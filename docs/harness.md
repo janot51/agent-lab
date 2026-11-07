@@ -284,6 +284,16 @@ seulement (les modèles open-weight se
 trompent sur un `dict` inline). `case_dir` optionnel = CWD.
 
 Pas de zoo de serveurs. MarkItDown, MinerU, OCR SaaS, vector store : non au jour 1.
+Avec `LAB_WEB=1`, deux processus locaux s'ajoutent, allowlistés : `scix`
+(`scix-mcp` 1.1.0, catalogue NASA SciX / ADS) et `papers`
+(`paper-search-mcp` 0.1.4 dans `.venv-web` : arXiv, OpenAlex, Crossref, HAL).
+Les lanceurs `scripts/launch_scix.py` et `scripts/launch_papers.py` ajoutent
+les racines du magasin Windows, sans couper la vérification TLS.
+`scripts/papers_query.py` envoie en plus l'API arXiv avec un agent de
+navigateur et un `all:` par mot. Il borne aussi OpenAlex à six ans et
+Crossref au titre des publications.
+Le téléchargement et Sci-Hub restent refusés. Détail : [usage.md](usage.md),
+outils : [reference.md](reference.md).
 
 Le serveur est une façade : l'implémentation réelle est dans `scripts/`. Un
 seul code à maintenir, deux portes (MCP et CLI de repli).

@@ -155,6 +155,44 @@ token `SCIX_API_TOKEN` (SciX / NASA ADS), puis une fois
 fermer toutes les sessions, `.\install.ps1 -ApplyConfig`, rouvrir VS Code.
 Avec `LAB_WEB=0` (défaut), les outils web sont refusés dans `kilo.jsonc`.
 
+`-InstallWeb` pose deux serveurs. `scix-mcp` 1.1.0 (Node) interroge SciX, le
+catalogue NASA qui prolonge l'Astrophysics Data System : notices, bibcode,
+citations. `paper-search-mcp` 0.1.4 (`.venv-web`) interroge arXiv, OpenAlex,
+Crossref et HAL, en recherche seule. Au démarrage, `scripts/launch_scix.py`
+et `scripts/launch_papers.py` ajoutent les racines du magasin Windows : Node
+et `requests` ne le lisent pas seuls, et une inspection TLS d'entreprise
+coupe sinon les deux MCP. Le lanceur papers remplace aussi l'agent HTTP
+d'arXiv : le filtre refuse `paper-search-mcp/1.0` sur l'API. Le
+téléchargement et Sci-Hub restent refusés.
+Choix du catalogue et liste des outils : [usage.md](usage.md)
+(Recherche externe) et [reference.md](reference.md).
+
+`npm ci` ne concerne que SciX. Papers passe par pip dans `.venv-web`.
+
+Sur un poste dont `~\.npmrc` envoie npm vers Artifactory
+(`https://artifactory.cnes.fr/artifactory/api/npm/npm-remote/`), deux pannes
+se succèdent. Le fichier attendu à la fin est
+`node_modules-web\node_modules\scix-mcp\build\index.js`.
+
+1. **Certificat.** La clé `cafile` du `.npmrc` remplace le magasin de Node.
+   Le bundle CNES habituel ne contient que les autorités internes (AC RACINE,
+   AC CARTE, AC TECHNIQUE). Artifactory présente un certificat public :
+   `artifactory.cnes.fr`, émis par `GEANT TLS RSA 1`, racine
+   `HARICA TLS RSA Root CA 2021`. npm s'arrête sur
+   `SELF_SIGNED_CERT_IN_CHAIN` et n'écrit pas `index.js`.
+   `NODE_TLS_REJECT_UNAUTHORIZED=0` ne corrige pas ça : npm vérifie avec le
+   `cafile`. Copier le bundle, y ajouter les trois PEM de la chaîne, relancer
+   `npm.cmd ci --prefix node_modules-web`. Ne pas passer `--cafile` sur la
+   commande : npm oublie alors le `.npmrc`, donc le jeton.
+2. **Jeton.** Une fois le TLS levé, le même `npm ci` peut répondre `E401`
+   (`Incorrect or missing password`). Le registre n'accepte pas une lecture
+   anonyme, et la ligne `_authToken` du `.npmrc` est refusée. Générer un
+   identity token dans Artifactory, remplacer cette ligne, relancer `npm ci`.
+   Le jeton ne va ni dans le dépôt, ni dans le chat.
+
+Puis `.\install.ps1 -ApplyConfig`, fermer et rouvrir VS Code. `doctor.py`
+contrôle `index.js`, Node, `.venv-web` et `SCIX_API_TOKEN`.
+
 ## Menu Envoyer vers (Windows, optionnel)
 
 Après `-ApplyConfig` :

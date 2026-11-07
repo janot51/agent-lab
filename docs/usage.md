@@ -503,9 +503,49 @@ choisissent. Aucun des deux n’est une mesure.
 > /biblio masse comparable instruments X-IFU
 
 Avec `LAB_WEB=1` dans `.env`, puis `install.ps1 -ApplyConfig` et fermer rouvrir
-Kilo : la commande `/biblio` charge le skill `biblio`. Chaque appel web
-(`webfetch`, `websearch`, SciX (NASA ADS), preprints) passe par l'invite de
+Kilo : la commande `/biblio` charge le skill `biblio`. Eliza commence par
+`carte_fts` dans l'affaire. Chaque appel hors dossier passe par l'invite de
 permission. Les URLs reviennent **en clair** dans le chat, pas en lien markdown.
+
+Trois familles, dans cet ordre. Chacune rend des fiches : titre, auteurs,
+identifiant, résumé.
+
+1. `websearch`, puis `webfetch` pour lire une URL déjà choisie, une à la fois
+   (page HTML ou PDF public).
+2. MCP `scix`. SciX (Science Explorer) est le catalogue bibliographique de la
+   NASA, qui prolonge l'Astrophysics Data System. Une notice porte un bibcode
+   (par exemple `2023ApJ...950..123S`), le titre, les auteurs, le résumé, le
+   DOI et le réseau de citations : qui cite l'article, et quels articles il
+   cite. Le serveur est le paquet `scix-mcp` 1.1.0. `scripts/launch_scix.py`
+   le lance avec Node depuis `node_modules-web`, après avoir ajouté les
+   racines du magasin Windows, et avec le jeton Windows `SCIX_API_TOKEN`.
+   Outils ouverts,
+   après accord : `scix_search` (syntaxe Solr : auteur, titre, année, mots du
+   résumé), `scix_get_paper` (bibcode, DOI ou identifiant arXiv),
+   `scix_get_citations`, `scix_get_references`, `scix_export` (BibTeX, RIS, ou
+   un autre format du paquet), `scix_health_check`. Le reste du paquet
+   (bibliothèques personnelles, métriques) reste derrière le refus `scix_*`.
+3. MCP `papers`. Le paquet `paper-search-mcp` 0.1.4 tourne dans `.venv-web`
+   (`scripts/launch_papers.py`), à part du venv principal : il exige
+   la bibliothèque MCP en version 1. Le lanceur ajoute les racines Windows
+   au magasin de `requests`. Quatre catalogues, en recherche seule.
+
+| Catalogue | Ce que c'est | Outil |
+|---|---|---|
+| arXiv | Serveur de preprints de Cornell. L'API `https://export.arxiv.org/api/query` rend le titre, les auteurs, le résumé et l'identifiant. Chaque mot de la requête est exigé. Le filtre d'entreprise refuse l'agent HTTP du paquet : `scripts/papers_query.py` envoie un agent de navigateur, suffixé `agent-lab-biblio`. | `papers_search_arxiv` |
+| OpenAlex | Catalogue ouvert de toutes les disciplines (OurResearch) : œuvre, auteurs, institutions, revue, nombre de citations, résumé. Pas de PDF. `papers` borne la recherche aux six dernières années, triées par pertinence. Un sigle de deux à cinq lettres est mis entre guillemets. Le fond plus ancien se cherche dans SciX ou sur le web. | `papers_search_openalex` |
+| Crossref | Métadonnées de la version publiée, déposées par l'éditeur avec le DOI : titre, auteurs, revue, volume, pages, date. `papers` interroge le titre et garde l'ordre du catalogue. | `papers_search_crossref`, `papers_get_crossref_paper_by_doi` |
+| HAL | Archive ouverte française du CCSD (CNRS) : articles, thèses, rapports, souvent le manuscrit auteur. L'API exige déjà tous les mots. | `papers_search_hal` |
+
+`websearch` balaie des pages, y compris le site `https://arxiv.org/`. SciX
+sert pour un article, un auteur ou une chaîne de citations en astronomie et
+en physique. `papers` sert pour une notice par DOI, un préprint arXiv, un balayage
+récent toutes disciplines, ou un dépôt HAL.
+
+Le téléchargement reste fermé : `papers_download_*`, `papers_read_*`,
+`papers_download_scihub` et `papers_download_with_fallback`. Les autres
+connecteurs du paquet (PubMed, bioRxiv, Semantic Scholar) restent derrière
+`papers_*`.
 
 Pour ancrer dans un livrable : le corps porte `[Wn]` ou `[MODÈLE]` sur la même
 ligne que le nombre ; en fin de note, une section `## References externes` avec

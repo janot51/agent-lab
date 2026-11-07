@@ -44,6 +44,55 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` ni `wiki_create` : les noms stables sont
 ceux du tableau.
 
+## Tools MCP `scix` et `papers`
+
+Deux processus locaux, déclarés dans `config/kilo.base.jsonc`, installés par
+`install.ps1 -InstallWeb`. Avec `LAB_WEB=0` (défaut), `detect_kilo.py` les met
+en `deny`. Avec `LAB_WEB=1`, `chef` et `eliza` ont `ask` sur les noms du
+tableau ; `qa`, `ingest`, `deliver`, `lint`, `vision` et `grok` restent en
+`deny`. Comportement et choix du catalogue : [usage.md](usage.md) (Recherche
+externe).
+
+### `scix`
+
+SciX (Science Explorer), catalogue bibliographique de la NASA qui prolonge
+l'Astrophysics Data System. Lancement : `scripts/launch_scix.py`, qui exécute
+`node` sur `node_modules-web/node_modules/scix-mcp/build/index.js` (paquet
+1.1.0) après avoir ajouté les racines du magasin Windows. Jeton
+`{env:SCIX_API_TOKEN}`, variable Windows, jamais dans le dépôt.
+
+| Tool Kilo | Fait |
+|---|---|
+| `scix_search` | Recherche dans l'index. Syntaxe Solr : auteur, titre, année, mots du résumé |
+| `scix_get_paper` | Fiche d'une notice, par bibcode, DOI ou identifiant arXiv |
+| `scix_get_citations` | Articles qui citent cette notice |
+| `scix_get_references` | Articles cités par cette notice |
+| `scix_export` | La même notice en BibTeX, RIS, ou un autre format du paquet |
+| `scix_health_check` | Le jeton est posé et l'API répond |
+
+`scix_*` est `deny` et s'applique à tout autre nom du paquet (bibliothèques
+personnelles, métriques).
+
+### `papers`
+
+Paquet `paper-search-mcp` 0.1.4, venv isolé `.venv-web` (MCP 1.x, incompatible
+avec le venv principal). Lancement : `scripts/launch_papers.py` avec le
+Python de `.venv-web`. Le script ajoute les racines Windows au bundle
+`certifi` avant d'importer le serveur.
+
+| Tool Kilo | Catalogue | Fait |
+|---|---|---|
+| `papers_search_arxiv` | arXiv | Préprint : titre, auteurs, résumé, identifiant. Chaque mot est exigé. L'appel part vers `https://export.arxiv.org/api/query` avec un agent de navigateur, le filtre refusant celui du paquet |
+| `papers_search_openalex` | OpenAlex | Notices toutes disciplines, pertinence dans les six dernières années. Un sigle de deux à cinq lettres est mis entre guillemets. Pas le fond ancien, pas de PDF |
+| `papers_search_crossref` | Crossref | Métadonnées de la version publiée, recherche dans le titre, ordre du catalogue |
+| `papers_get_crossref_paper_by_doi` | Crossref | Une notice à partir d'un DOI déjà connu |
+| `papers_search_hal` | HAL | Archive ouverte française (CCSD / CNRS). Tous les mots sont exigés |
+
+Refusés pour toute valeur de `LAB_WEB` : `papers_*`, `papers_download_*`,
+`papers_read_*`, `papers_download_scihub`, `papers_download_with_fallback`.
+PubMed, bioRxiv, Semantic Scholar et le téléchargement de PDF restent donc
+fermés, même si le paquet les contient.
+
 ## Commandes `/`
 
 Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
@@ -106,6 +155,9 @@ pas chargée. Ne pas l'adoucir.
 | `CONFLUENCE_VERIFY_SSL` | Défaut `false` (instance CNES) | `wiki.py` |
 | `MAIL_PST` | Au plus 16 chemins de PST, séparés par `;` | `mail.py` (env puis `.env`). Hors liste : refus. Noms de portée : `Archive_YYYY.pst`, `Courrier-recent.pst`. `mail.py index` ne relit un fichier que si sa taille ou sa date a changé |
 | `MAIL_INDEX_DIR` | Dossier de l'index. Défaut `%LOCALAPPDATA%\agent-lab\mail-index` | `mail.py` |
+| `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*` et `papers_*` en `deny`. `1` : `ask` sur les outils listés à la section scix / papers | `detect_kilo.py` au `--apply` |
+| `SCIX_API_TOKEN` | Jeton API SciX / NASA ADS. Variable Windows, jamais dans le dépôt | MCP `scix`, via `{env:SCIX_API_TOKEN}` |
+| `KILO_WEBSEARCH_PROVIDER` | Provider de `websearch`. `exa` quand `LAB_WEB=1` (`doctor.py` le vérifie) | Kilo |
 
 `.env` : mémo + source pour `detect_kilo.py`. Exception : `wiki.py` et `mail.py`
 relisent `.env` à chaque appel, pour ne jamais cuire un secret ni un chemin de

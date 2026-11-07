@@ -2,7 +2,7 @@
 name: biblio
 description: >-
   Compléter une affaire par des sources web étiquetées [Wn] et des ordres de
-  grandeur [MODÈLE], sans les confondre avec extracts/. À utiliser quand
+  grandeur [TYP], sans les confondre avec extracts/. À utiliser quand
   l'utilisateur dit « cherche sur le web », « bibliographie », « SciX (NASA ADS) »,
   « preprint arXiv », « comparatif publié », « /biblio »,
   ou qu'il manque une source hors dossier. Requiert LAB_WEB=1. Jamais une
@@ -18,7 +18,7 @@ Le web complète l'affaire. Il ne remplace pas `extracts/`.
 | Preuve | `extracts/` miroir de `sources/` | ancres `#page:N`, `method:native` |
 | Mémoire | wiki, mail, carte | contexte, pas datasheet |
 | Externe | URL citée `[Wn]` + section `## References externes` | **à confirmer** |
-| Modèle | `[MODÈLE]` / `[MODELE]` | connaissance générale du modèle, **à confirmer** |
+| Typique | `[TYP]` | valeur typique hors extrait et hors URL, **à confirmer** |
 
 Si `LAB_WEB=0`, dis-le en une ligne et n'appelle aucun outil web.
 
@@ -41,10 +41,16 @@ Si `LAB_WEB=0`, dis-le en une ligne et n'appelle aucun outil web.
    URL à la fois, après accord.
 4. **MCP `scix`** — SciX (NASA ADS) : `scix_search`, puis `scix_get_paper`,
    `scix_get_citations`, `scix_get_references`, `scix_export`, `scix_health_check`.
-5. **MCP `papers`** — preprints et métadonnées : `papers_search_arxiv`,
+5. **MCP `papers`** — métadonnées : `papers_search_arxiv`,
    `papers_search_openalex`, `papers_search_crossref`,
    `papers_get_crossref_paper_by_doi`, `papers_search_hal`. Interdit :
-   `papers_download_scihub`, `papers_download_with_fallback`.
+   `papers_download_scihub` et `papers_download_with_fallback`.
+   Un preprint arXiv se cherche avec `papers_search_arxiv` : chaque mot
+   est exigé. OpenAlex couvre les six dernières années. Un sigle de
+   deux à cinq lettres est mis entre guillemets, un mot ordinaire non.
+   Crossref interroge le titre. HAL exige tous les mots. SciX prend une
+   requête en mots ; `title:`, `abs:` ou `year:` seulement si le premier
+   jet est à côté.
 
 Chaque appel web passe par **ask** : tu annonces l'outil et l'URL ou la
 requête, tu attends, tu n'inventes pas le corps d'un article.
@@ -59,7 +65,7 @@ Vivian doit pouvoir copier l'URL sans parser le chat.
 
 1. Dans le corps : le nombre ou l'affirmation, puis `[Wn]` sur la **même
    ligne** (`10 kg [W1]`). Ordre de grandeur sans page extract :
-   `0,3 W/K [MODÈLE]`.
+   `0,3 W/K [TYP]`.
 2. En fin de note (avant export client si possible), une seule section de
    niveau 2, titre exact :
 
@@ -75,8 +81,9 @@ Vivian doit pouvoir copier l'URL sans parser le chat.
 3. Ne lance pas `doc_check_citations` pour préparer ces lignes : `/qa` le
    fera sur demande.
 
-Un chiffre `[Wn]` ou `[MODÈLE]` reste **à confirmer** même si la page web
-affiche la valeur.
+Un chiffre `[Wn]` ou `[TYP]` reste **à confirmer** même si la page web
+affiche la valeur. En lecture, `[MODÈLE]` et `[MODELE]` déjà posés comptent
+comme `[TYP]`.
 
 ## Interdits
 
@@ -90,5 +97,21 @@ affiche la valeur.
 
 ## Échec
 
-Outil refusé ou MCP absent : une ligne « recherche web indisponible
-(LAB_WEB ou permission) », puis reste dans l'affaire.
+Une cause, une ligne, puis reste dans l'affaire.
+
+- `LAB_WEB=0` ou permission refusée : « recherche web indisponible
+  (LAB_WEB ou permission) ».
+- `fetch failed`, ou un certificat refusé alors que le jeton SciX est là :
+  « catalogue bloqué (certificat d'entreprise) ». `websearch` peut avoir
+  répondu.
+- Page de défi anti-robot (Anubis, captcha, JavaScript obligatoire) : « page
+  bloquée (défi anti-robot) ». Ne pas relancer `webfetch` sur la même URL.
+  Garder la notice catalogue (`papers_search_hal`, SciX, arXiv abs) si elle
+  est déjà là ; ne pas inventer le corps.
+- SciX répond une erreur HTTP : « SciX erreur », puis le code et le message.
+- Un outil `papers` répond « catalogue HTTP N » : répéter le code, puis
+  `websearch`.
+- Un outil `papers` lève une exception (ex. `isoformat`) : « papers erreur »,
+  puis le message, sans relancer le même outil.
+- `papers_search_arxiv` renvoie une liste vide : « arXiv sans notice ».
+- Un autre outil `papers` renvoie une liste vide : « papers sans notice ».

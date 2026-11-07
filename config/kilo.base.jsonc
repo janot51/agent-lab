@@ -99,8 +99,8 @@
     "scix": {
       "type": "local",
       "command": [
-        "node",
-        "{{AGENT_LAB_HOME}}/node_modules-web/node_modules/scix-mcp/build/index.js"
+        "{{PYTHON}}",
+        "{{AGENT_LAB_HOME}}/scripts/launch_scix.py"
       ],
       "environment": {
         "SCIX_API_TOKEN": "{env:SCIX_API_TOKEN}"
@@ -110,7 +110,10 @@
     },
     "papers": {
       "type": "local",
-      "command": ["{{PYTHON_WEB}}", "-m", "paper_search_mcp.server"],
+      "command": [
+        "{{PYTHON_WEB}}",
+        "{{AGENT_LAB_HOME}}/scripts/launch_papers.py"
+      ],
       "environment": {},
       "enabled": true,
       "timeout": 600000

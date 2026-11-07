@@ -268,22 +268,21 @@ def apply_lab_web_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
         mcp.pop(MCP_PAPERS, None)
         return
     home = subs.get("{{AGENT_LAB_HOME}}", HOME.as_posix())
-    python_web = subs.get(
-        "{{PYTHON_WEB}}", subs.get("{{PYTHON}}", Path(sys.executable).as_posix())
-    )
+    python = subs.get("{{PYTHON}}", Path(sys.executable).as_posix())
+    python_web = subs.get("{{PYTHON_WEB}}", python)
+    # Les lanceurs ajoutent les racines du magasin Windows. Node et requests
+    # ne le lisent pas ; Kilo (Electron) si. Sans ça, l'inspection TLS
+    # d'entreprise donne « fetch failed » et des listes vides.
     mcp[MCP_SCIX] = {
         "type": "local",
-        "command": [
-            "node",
-            f"{home}/node_modules-web/node_modules/scix-mcp/build/index.js",
-        ],
+        "command": [python, f"{home}/scripts/launch_scix.py"],
         "environment": {"SCIX_API_TOKEN": "{env:SCIX_API_TOKEN}"},
         "enabled": True,
         "timeout": 600000,
     }
     mcp[MCP_PAPERS] = {
         "type": "local",
-        "command": [python_web, "-m", "paper_search_mcp.server"],
+        "command": [python_web, f"{home}/scripts/launch_papers.py"],
         "environment": {},
         "enabled": True,
         "timeout": 600000,

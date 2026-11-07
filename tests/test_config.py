@@ -2156,9 +2156,13 @@ def test_lab_web_on_adds_mcp_servers(monkeypatch):
 def test_mcp_scix_uses_node_not_npx(monkeypatch):
     config = _config_lab_web(monkeypatch, "1")
     cmd = config["mcp"]["scix"]["command"]
-    assert cmd[0] == "node"
     assert "npx" not in cmd
-    assert "scix-mcp/build/index.js" in cmd[1]
+    assert str(cmd[1]).endswith("launch_scix.py")
+    script = (HOME / "scripts" / "launch_scix.py").read_text(encoding="utf-8")
+    assert "subprocess.Popen" in script
+    assert "os.execv(" not in script
+    assert "npx" not in script
+    assert "scix-mcp" in script and "index.js" in script
 
 
 def test_substitutions_python_web_resolves_venv_web(tmp_path, monkeypatch):
@@ -2193,7 +2197,7 @@ def test_mcp_papers_command_uses_venv_web_python_path(tmp_path, monkeypatch):
     config, _ = detect_kilo.build_config()
     cmd = config["mcp"]["papers"]["command"]
     want = web_py.resolve().as_posix()
-    assert cmd[-2:] == ["-m", "paper_search_mcp.server"]
+    assert str(cmd[1]).endswith("launch_papers.py")
     assert cmd[0] == want
     assert cmd[0] != main_py.resolve().as_posix()
 

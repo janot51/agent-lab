@@ -461,8 +461,10 @@ def check_lab_web(doc: Doctor) -> None:
         cmd = scix.get("command") if isinstance(scix, dict) else None
         cmd_list = cmd if isinstance(cmd, list) else []
         doc.add(
-            "MCP scix lance node (pas npx -y)",
-            bool(cmd_list) and cmd_list[0] == "node" and "npx" not in cmd_list,
+            "MCP scix via launch_scix (pas npx -y)",
+            bool(cmd_list)
+            and "npx" not in cmd_list
+            and any(str(part).endswith("launch_scix.py") for part in cmd_list),
             " ".join(str(x) for x in cmd_list) if cmd_list else "absent",
             critical=False,
         )
@@ -470,8 +472,8 @@ def check_lab_web(doc: Doctor) -> None:
         pcmd = papers.get("command") if isinstance(papers, dict) else None
         plist = pcmd if isinstance(pcmd, list) else []
         doc.add(
-            "MCP papers via python -m paper_search_mcp.server",
-            len(plist) >= 2 and plist[-2:] == ["-m", "paper_search_mcp.server"],
+            "MCP papers via launch_papers.py",
+            len(plist) >= 2 and str(plist[1]).endswith("launch_papers.py"),
             " ".join(str(x) for x in plist) if plist else "absent",
             critical=False,
         )
