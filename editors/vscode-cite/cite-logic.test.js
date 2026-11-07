@@ -481,6 +481,23 @@ describe('numérotation', () => {
     assert.match(html, /agentlab-cite-num/);
     assert.equal(hrefFrom(html), hrefFrom(legacy));
   });
+
+  it('ne numérote pas [W1] sur la ligne', () => {
+    const line =
+      '12,5 kg [../extracts/spec_courte.pdf.md#page:1] et 10 kg [W1].';
+    const scanned = [];
+    for (let i = 0; i < line.length; i++) {
+      if (line.charCodeAt(i) !== 0x5b) {
+        continue;
+      }
+      const hit = logic.matchPdfCitationAt(line.slice(i));
+      if (hit) {
+        scanned.push(hit.text);
+      }
+    }
+    assert.deepEqual(scanned, ['[../extracts/spec_courte.pdf.md#page:1]']);
+    assert.equal(logic.matchPdfCitationAt('[W1]'), null);
+  });
 });
 
 describe('infobulle', () => {

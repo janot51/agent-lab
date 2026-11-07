@@ -15,6 +15,16 @@ le nombre colle est un avertissement MAIL, memoire ou piece, jamais une mesure.
 Une citation `extracts/….annot.md` sans fragment est un avertissement ANNOT :
 le nombre colle a la ligne, commentaire de revue, jamais une mesure. Un chiffre
 sur une autre ligne reste SANS_CITATION. Pas de fragment #annot.
+Provenances externes : [Wn] est un avertissement WEB (source externe a confirmer,
+URL rappelée depuis ## References externes). [MODELE] ou [MODÈLE] est un
+avertissement MODELE (connaissance du modele a confirmer). Les [Wn] sans
+definition valide dans ## References externes declenchent WEB_REF. Seul le
+premier titre de niveau 2 « ## References externes » (visible, hors fences)
+ouvre la section ; une definition Wn jamais citee [Wn] dans le corps declenche
+un avertissement WEB_REF. Sur une ligne de definition Wn. sans citation REF,
+les nombres restants apres retrait de l'URL et de la date sont des avertissements
+WEB (pas SANS_CITATION). Les autres lignes de la section suivent le controle
+habituel.
 Une citation analysis/<script>.py#calcul ou ../analysis/<script>.py#calcul est un avertissement CALCUL :
 le script doit exister, le nombre n'est pas relu sur une page.
 
@@ -93,6 +103,20 @@ ANALYSIS_CITE_RE = re.compile(
     rf"(?P<path>(?:\.\./|\.\.\\)?analysis[/\\][^\s\]>\"']+?\.py)#calcul\b",
     re.IGNORECASE,
 )
+WEB_LABEL_RE = re.compile(r"\[W(\d+)\]", re.IGNORECASE)
+MODELE_LABEL_RE = re.compile(r"\[(?:MODÈLE|MODELE)\]", re.IGNORECASE)
+REF_EXTERNES_HEADING_RE = re.compile(
+    r"^##\s+R[eé]f[eé]rences\s+externes\s*$",
+    re.IGNORECASE,
+)
+HEADING_LTE2_RE = re.compile(r"^#{1,2}\s+\S")
+WEB_DEF_HEAD_RE = re.compile(r"^W(\d+)\.\s+", re.IGNORECASE)
+HTTP_URL_RE = re.compile(r"https?://\S+")
+CONSULTE_LE_RE = re.compile(
+    r"consult[eé]\s+le\s+(?P<date>\d{4}-\d{2}-\d{2})",
+    re.IGNORECASE,
+)
+
 _CITE_MATCHERS: tuple[re.Pattern[str], ...] = (
     CITE_RE_BRACKET,
     CITE_RE,
@@ -157,6 +181,23 @@ class Finding:
             "value": self.value,
             "message": self.message,
         }
+
+
+@dataclass
+class LineAnchor:
+    kind: str  # cite | web | modele
+    start: int
+    end: int
+    match: re.Match[str] | None = None
+    web_id: str = ""
+
+
+@dataclass
+class WebDefinitions:
+    definitions: dict[str, str]
+    definition_lines: dict[str, int]
+    section_bounds: tuple[int, int] | None
+    ref_findings: list[Finding]
 
 
 @dataclass
@@ -408,6 +449,191 @@ def citations_in(line: str) -> list[re.Match[str]]:
     return kept
 
 
+def line_anchors(line: str) -> list[LineAnchor]:
+    anchors: list[LineAnchor] = []
+    for match in citations_in(line):
+        anchors.append(
+            LineAnchor(kind="cite", start=match.start(), end=match.end(), match=match)
+        )
+    for match in WEB_LABEL_RE.finditer(line):
+        anchors.append(
+            LineAnchor(
+                kind="web",
+                start=match.start(),
+                end=match.end(),
+                web_id=f"W{match.group(1)}",
+            )
+        )
+    for match in MODELE_LABEL_RE.finditer(line):
+        anchors.append(
+            LineAnchor(kind="modele", start=match.start(), end=match.end())
+        )
+    anchors.sort(key=lambda anchor: anchor.start)
+    return anchors
+
+
+def bind_anchors(
+    line: str, anchors: list[LineAnchor], table: bool
+) -> list[tuple[LineAnchor, list[tuple[str, str]]]]:
+    bound: list[tuple[LineAnchor, list[tuple[str, str]]]] = []
+    prev_end = 0
+    for index, anchor in enumerate(anchors):
+        before = claim_numbers(line[prev_end : anchor.start], table)
+        if before:
+            numbers = before
+        elif index == len(anchors) - 1:
+            numbers = claim_numbers(line[anchor.end :], table)
+        else:
+            numbers = []
+        bound.append((anchor, numbers))
+        prev_end = anchor.end
+    return bound
+
+
+def ref_externes_section_bounds(text: str) -> tuple[int, int] | None:
+    """Bornes inclusives (numéros de ligne) via visible_lines, hors fences."""
+    visible = visible_lines(text)
+    start: int | None = None
+    for line_no, line in visible:
+        if REF_EXTERNES_HEADING_RE.match(line.strip()):
+            start = line_no
+            break
+    if start is None:
+        return None
+    end = start
+    for line_no, line in visible:
+        if line_no <= start:
+            continue
+        if HEADING_LTE2_RE.match(line):
+            break
+        end = line_no
+    return (start, end)
+
+
+def line_in_ref_externes_section(
+    line_no: int, bounds: tuple[int, int] | None
+) -> bool:
+    if bounds is None:
+        return False
+    start, end = bounds
+    return start <= line_no <= end
+
+
+def skip_ref_externes_definition_line(line: str) -> bool:
+    stripped = line.strip()
+    return bool(WEB_DEF_HEAD_RE.match(stripped)) and not citations_in(line)
+
+
+def definition_line_claim_text(line: str) -> str:
+    text = line.strip()
+    text = HTTP_URL_RE.sub("", text)
+    text = CONSULTE_LE_RE.sub("", text)
+    return text
+
+
+def web_warnings_on_definition_line(
+    line_no: int,
+    line: str,
+    web_defs: dict[str, str],
+) -> list[Finding]:
+    stripped = line.strip()
+    head = WEB_DEF_HEAD_RE.match(stripped)
+    if not head:
+        return []
+    web_id = f"W{head.group(1)}"
+    url = web_url_for(web_id, web_defs)
+    findings: list[Finding] = []
+    for raw, _value in claim_numbers(definition_line_claim_text(line), False):
+        findings.append(
+            Finding(
+                level="warning",
+                code="WEB",
+                path=url,
+                line=line_no,
+                value=raw,
+                message="source externe — à confirmer",
+            )
+        )
+    return findings
+
+
+def web_ref_on_definition_with_citation(
+    line_no: int, line: str, file_path: str
+) -> Finding | None:
+    stripped = line.strip()
+    head = WEB_DEF_HEAD_RE.match(stripped)
+    if not head or not citations_in(line):
+        return None
+    web_id = f"W{head.group(1)}"
+    return Finding(
+        level="violation",
+        code="WEB_REF",
+        path=file_path,
+        line=line_no,
+        message=(
+            f"{web_id} : la definition References externes ne doit pas "
+            "porter de citation extracts/"
+        ),
+    )
+
+
+def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
+    bounds = ref_externes_section_bounds(text)
+    definitions: dict[str, str] = {}
+    definition_lines: dict[str, int] = {}
+    ref_findings: list[Finding] = []
+    if bounds is None:
+        return WebDefinitions(definitions, definition_lines, None, ref_findings)
+
+    start, end = bounds
+    seen_ids: set[str] = set()
+    for line_no, line in visible_lines(text):
+        if line_no <= start or line_no > end:
+            continue
+        stripped = line.strip()
+        if not stripped:
+            continue
+        head = WEB_DEF_HEAD_RE.match(stripped)
+        if not head:
+            continue
+        web_id = f"W{head.group(1)}"
+        if web_id in seen_ids:
+            ref_findings.append(
+                Finding(
+                    level="violation",
+                    code="WEB_REF",
+                    path=file_path,
+                    line=line_no,
+                    message=f"{web_id} defini deux fois dans References externes",
+                )
+            )
+        seen_ids.add(web_id)
+        url_match = HTTP_URL_RE.search(line)
+        date_match = CONSULTE_LE_RE.search(line)
+        url = url_match.group(0) if url_match else ""
+        if not url or not date_match:
+            ref_findings.append(
+                Finding(
+                    level="violation",
+                    code="WEB_REF",
+                    path=file_path,
+                    line=line_no,
+                    message=(
+                        f"{web_id} : definition incomplete "
+                        "(URL http(s):// et date consulte le AAAA-MM-JJ requises)"
+                    ),
+                )
+            )
+        definitions[web_id] = url
+        definition_lines[web_id] = line_no
+    return WebDefinitions(definitions, definition_lines, bounds, ref_findings)
+
+
+def web_url_for(web_id: str, web_defs: dict[str, str]) -> str:
+    url = web_defs.get(web_id, "")
+    return url if url else "(URL non definie dans References externes)"
+
+
 def is_conclusion(extract: Path) -> bool:
     """Couche conclusion : NOTES ou output d'une autre affaire, a confirmer."""
     try:
@@ -469,10 +695,27 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                     metas[extract] = payload if isinstance(payload, dict) else None
         return metas[extract]
 
+    web_info = parse_web_definitions(text, rel_or_error)
+    report.findings.extend(web_info.ref_findings)
+    web_defs = web_info.definitions
+    ref_bounds = web_info.section_bounds
+    used_web_labels: set[str] = set()
+
     for line_no, line in visible_lines(text):
+        if line_in_ref_externes_section(line_no, ref_bounds):
+            cite_on_def = web_ref_on_definition_with_citation(
+                line_no, line, rel_or_error
+            )
+            if cite_on_def is not None:
+                report.findings.append(cite_on_def)
+            if skip_ref_externes_definition_line(line):
+                report.findings.extend(
+                    web_warnings_on_definition_line(line_no, line, web_defs)
+                )
+                continue
         table = is_table_row(line)
-        cites = citations_in(line)
-        if not cites:
+        anchors = line_anchors(line)
+        if not anchors:
             for raw, _value in claim_numbers(line, table):
                 report.findings.append(
                     Finding(
@@ -486,24 +729,75 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                 )
             continue
 
-        # Chaque citation possède les nombres juste devant elle. Le texte
-        # après la dernière citation qui a déjà un nombre est une conversion
-        # SI : il n'est pas reconfronté à la page. Si rien ne précède la
-        # dernière citation, les nombres qui la suivent lui appartiennent.
-        bound: list[tuple[re.Match[str], list[tuple[str, str]]]] = []
-        prev_end = 0
-        for index, match in enumerate(cites):
-            before = claim_numbers(line[prev_end : match.start()], table)
-            if before:
-                numbers = before
-            elif index == len(cites) - 1:
-                numbers = claim_numbers(line[match.end() :], table)
-            else:
-                numbers = []
-            bound.append((match, numbers))
-            prev_end = match.end()
+        bound = bind_anchors(line, anchors, table)
 
-        for match, numbers in bound:
+        for anchor, numbers in bound:
+            if anchor.kind == "web":
+                used_web_labels.add(anchor.web_id)
+                url = web_url_for(anchor.web_id, web_defs)
+                if anchor.web_id not in web_defs:
+                    report.findings.append(
+                        Finding(
+                            level="violation",
+                            code="WEB_REF",
+                            path=rel_or_error,
+                            line=line_no,
+                            message=(
+                                f"{anchor.web_id} absent de ## References externes "
+                                f"— {url}"
+                            ),
+                        )
+                    )
+                if numbers:
+                    for raw, _value in numbers:
+                        report.findings.append(
+                            Finding(
+                                level="warning",
+                                code="WEB",
+                                path=url,
+                                line=line_no,
+                                value=raw,
+                                message="source externe — à confirmer",
+                            )
+                        )
+                else:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="WEB",
+                            path=url,
+                            line=line_no,
+                            message="source externe — à confirmer",
+                        )
+                    )
+                continue
+            if anchor.kind == "modele":
+                if numbers:
+                    for raw, _value in numbers:
+                        report.findings.append(
+                            Finding(
+                                level="warning",
+                                code="MODELE",
+                                path=rel_or_error,
+                                line=line_no,
+                                value=raw,
+                                message="connaissance du modèle — à confirmer",
+                            )
+                        )
+                else:
+                    report.findings.append(
+                        Finding(
+                            level="warning",
+                            code="MODELE",
+                            path=rel_or_error,
+                            line=line_no,
+                            message="connaissance du modèle — à confirmer",
+                        )
+                    )
+                continue
+
+            match = anchor.match
+            assert match is not None
             label = cite_label(match)
             if match.group(0).lower().endswith("#calcul"):
                 script = resolve_analysis_script(root, match.group("path"))
@@ -735,6 +1029,20 @@ def check(root: Path, file_arg: str) -> tuple[Report | None, int, str]:
                             message=f"nombre present (method:{method})",
                         )
                     )
+    for web_id in web_defs:
+        if web_id not in used_web_labels:
+            report.findings.append(
+                Finding(
+                    level="warning",
+                    code="WEB_REF",
+                    path=rel_or_error,
+                    line=web_info.definition_lines.get(web_id, 0),
+                    message=(
+                        f"{web_id} : reference externe definie "
+                        "mais jamais citee [Wn] dans le corps"
+                    ),
+                )
+            )
     return report, 0, ""
 
 
@@ -742,18 +1050,22 @@ def binding_counts(report: Report) -> dict[str, int]:
     """Taux informatif. Ne change ni le verdict ni le code de sortie.
 
     lies = nombres retrouvés sur la page (OK, A_CONFIRMER, WIKI, CONCLUSION).
-    FICHIER, MAIL, ANNOT, CALCUL et SANS_VALEUR restent hors ratio.
+    FICHIER, MAIL, ANNOT, CALCUL, WEB, MODELE et SANS_VALEUR restent hors ratio.
     """
     lies = sum(1 for f in report.findings if f.code in {"OK", "A_CONFIRMER", "WIKI", "CONCLUSION"})
     absents = sum(1 for f in report.findings if f.code == "ABSENT")
     sans = sum(1 for f in report.findings if f.code == "SANS_CITATION")
     pages = sum(1 for f in report.findings if f.code == "PAGE")
+    web = sum(1 for f in report.findings if f.code == "WEB")
+    modele = sum(1 for f in report.findings if f.code == "MODELE")
     return {
         "lies": lies,
         "checked": lies + absents + sans + pages,
         "absents": absents,
         "sans_citation": sans,
         "pages_introuvables": pages,
+        "web": web,
+        "modele": modele,
     }
 
 
@@ -763,7 +1075,10 @@ def binding_line(report: Report) -> str:
         f"lies={counts['lies']}/{counts['checked']}  "
         f"absents={counts['absents']}  "
         f"sans_citation={counts['sans_citation']}  "
-        f"pages_introuvables={counts['pages_introuvables']}"
+        f"pages_introuvables={counts['pages_introuvables']}  "
+        f"web={counts['web']}  "
+        f"modele={counts['modele']}  "
+        f"chiffres sans etiquette : {counts['sans_citation']}"
     )
 
 

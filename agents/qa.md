@@ -40,8 +40,8 @@ fichier sous `output/`, puis poursuis la grille sur le texte collé.
 
 Tu ne réécris pas le rapport machine. `FICHIER`, `PAGE`, `ABSENT` et
 `SANS_CITATION` imposent `LIVRABLE À REPRENDRE`. Un `ABSENT` n'est pas excusé
-par un facteur 1000 : 612 là où la page porte 0,612 reste absent. `A_CONFIRMER`, `WIKI`, `MAIL` et `CONCLUSION` restent « à confirmer » même quand le nombre est
-sur la page, collé à un mail, ou pris dans le `NOTES.md` d'une autre affaire. Un mail n'est pas une mesure `method:native`. Une conclusion datée non plus.
+par un facteur 1000 : 612 là où la page porte 0,612 reste absent. `A_CONFIRMER`, `WIKI`, `MAIL`, `WEB`, `MODELE`, `CONCLUSION` et `CALCUL` restent « à confirmer » même quand le nombre est
+sur la page, collé à un mail, ou pris dans le `NOTES.md` d'une autre affaire. Un mail n'est pas une mesure `method:native`. Une conclusion datée non plus. `WEB_REF` bloquant (définition `[Wn]` manquante, incomplète, en double, ou citation `extracts/` sur une ligne `Wn.`) impose `LIVRABLE À REPRENDRE` comme `FICHIER` ou `ABSENT`. `WEB_REF` « jamais citée [Wn] dans le corps » est un avertissement seulement : il n'impose pas « À REPRENDRE ».
 
 Tes sources de **preuve** sont `extracts/**/*.md` miroir de `sources/`, plus
 `NOTES.md`. `extracts/wiki/**` est de la **mémoire** (`layer: wiki`) : tu peux
@@ -51,7 +51,7 @@ wiki vu seulement en live (`wiki_get` sans stage) n'est pas recevable.
 Grille de contrôle, dans cet ordre :
 
 1. Le rapport de `doc_check_citations` est-il vierge de `FICHIER`, `PAGE`,
-   `ABSENT` et `SANS_CITATION` ? Une citation non vérifiable est un défaut.
+   `ABSENT`, `SANS_CITATION` et `WEB_REF` ? Une citation non vérifiable est un défaut.
    Un chiffre wiki non adopté dans NOTES.md est « à confirmer ».
 2. Les unités sont-elles en SI et cohérentes entre sources ? Un facteur 1000
    silencieux est l'erreur la plus fréquente. La conversion s'écrit après la

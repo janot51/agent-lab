@@ -20,7 +20,7 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_write_xlsx` | `data_path`, `out_path`, `sheet?` | Classeur depuis JSON ou CSV. Nombres en texte (`"0,185"`) recoercés |
 | `doc_write_pdf` | `markdown_path`, `out_path`, `title?`, `strip_anchors?` | PDF local |
 | `case_lint` | `strict?` | Hygiène. Code 0 = propre (avertissements possibles hors `--strict`) |
-| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. Un espace dans le chemin n'est reconnu qu'entre crochets `[…#page:N]`. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une citation `analysis/<script>.py#calcul` ou `../analysis/<script>.py#calcul` est un avertissement `CALCUL` : le script doit exister, le nombre n'est pas relu sur une page. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `A_CONFIRMER`, `WIKI`, `MAIL`, `ANNOT`, `CALCUL` et `CONCLUSION` n'échouent pas le code. N'écrit pas. Jamais lancé automatiquement. |
+| `doc_check_citations` | `file` (`output/note.md` ou `NOTES.md`) | Lecture seule. Chaque nombre collé à `extracts/….md#page:N` (ou `../extracts/…`, ou `sources/….pdf#page:N`) doit être sur cette page. Un espace dans le chemin n'est reconnu qu'entre crochets `[…#page:N]`. `612` là où la page porte `0,612` est `ABSENT`. Une ancre `extracts/mail/….md#mail` est un avertissement `MAIL`. Une citation `analysis/<script>.py#calcul` ou `../analysis/<script>.py#calcul` est un avertissement `CALCUL` : le script doit exister, le nombre n'est pas relu sur une page. Une couche `conclusion` est un avertissement `CONCLUSION`. Conversion SI après la citation, non reconfrontée. `[Wn]` est un avertissement `WEB` ; `[MODÈLE]` / `[MODELE]` est `MODELE`. `WEB_REF` signale une section `## References externes` incohérente. `A_CONFIRMER`, `WIKI`, `MAIL`, `ANNOT`, `CALCUL`, `WEB`, `MODELE` et `CONCLUSION` n'échouent pas le code seuls ; `WEB_REF` avec `FICHIER`, `PAGE`, `ABSENT` ou `SANS_CITATION` impose de reprendre. N'écrit pas. Jamais lancé automatiquement. |
 | `doc_open_source` | `cite`, `case_dir?` | Ouvre le PDF derrière une citation à la page citée. SumatraPDF `-reuse-instance -page N` en priorité, sinon Acrobat `/n /A page=N`, sinon lecteur par défaut (page 1). Une citation `.docx` `.xlsx` `.pptx` (et variantes `.doc` `.xls` `.ppt`) ouvre le fichier, sans page. Les liens GoToR des PDF livrables restent réservés aux PDF. Résolution `meta.source`, miroir `extracts/` → `sources/`, puis `canonical_path` pour `extracts/projet/`. Refus hors affaire ou projet. Ne lit pas les octets du fichier |
 | `note_map.py` (CLI / extension VS Code) | `--file output/<note>.md`, `--root`, `--json` | Carte JSON déterministe : sections, paragraphes, listes, lignes de tableau, citations PDF et héritage depuis le dernier paragraphe cité de la section. Agrégats par section : comptage des citations **non héritées** uniquement. `warn: sans_citation` si contenu sans source. Codes `0` ok, `2` hors `output/*.md`, `3` absent. Rendu interactif : extension `agent-lab.cite` commande `agentlab.noteMap` |
 | `cite_render.py` (CLI / extension VS Code) | `--file output/<note>.md`, `--root`, `--json` | Plan de rendu des citations pour l’export : numéros `[n p.N]`, extraits, tableau Sources. Même périmètre que `note_map.py` pour le fichier. Codes `0` ok, `2` usage, `3` absent. |
@@ -44,6 +44,55 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 Il n'y a pas de tool `doc_to_pdf` ni `case_scaffold` ni `wiki_create` : les noms stables sont
 ceux du tableau.
 
+## Tools MCP `scix` et `papers`
+
+Deux processus locaux, déclarés dans `config/kilo.base.jsonc`, installés par
+`install.ps1 -InstallWeb`. Avec `LAB_WEB=0` (défaut), `detect_kilo.py` les met
+en `deny`. Avec `LAB_WEB=1`, `chef` et `eliza` ont `ask` sur les noms du
+tableau ; `qa`, `ingest`, `deliver`, `lint`, `vision` et `grok` restent en
+`deny`. Comportement et choix du catalogue : [usage.md](usage.md) (Recherche
+externe).
+
+### `scix`
+
+SciX (Science Explorer), catalogue bibliographique de la NASA qui prolonge
+l'Astrophysics Data System. Lancement : `scripts/launch_scix.py`, qui exécute
+`node` sur `node_modules-web/node_modules/scix-mcp/build/index.js` (paquet
+1.1.0) après avoir ajouté les racines du magasin Windows. Jeton
+`{env:SCIX_API_TOKEN}`, variable Windows, jamais dans le dépôt.
+
+| Tool Kilo | Fait |
+|---|---|
+| `scix_search` | Recherche dans l'index. Syntaxe Solr : auteur, titre, année, mots du résumé |
+| `scix_get_paper` | Fiche d'une notice, par bibcode, DOI ou identifiant arXiv |
+| `scix_get_citations` | Articles qui citent cette notice |
+| `scix_get_references` | Articles cités par cette notice |
+| `scix_export` | La même notice en BibTeX, RIS, ou un autre format du paquet |
+| `scix_health_check` | Le jeton est posé et l'API répond |
+
+`scix_*` est `deny` et s'applique à tout autre nom du paquet (bibliothèques
+personnelles, métriques).
+
+### `papers`
+
+Paquet `paper-search-mcp` 0.1.4, venv isolé `.venv-web` (MCP 1.x, incompatible
+avec le venv principal). Lancement : `scripts/launch_papers.py` avec le
+Python de `.venv-web`. Le script ajoute les racines Windows au bundle
+`certifi` avant d'importer le serveur.
+
+| Tool Kilo | Catalogue | Fait |
+|---|---|---|
+| `papers_search_arxiv` | arXiv | Préprint : titre, auteurs, résumé, identifiant. Chaque mot est exigé. L'appel part vers `https://export.arxiv.org/api/query` avec un agent de navigateur, le filtre refusant celui du paquet |
+| `papers_search_openalex` | OpenAlex | Notices toutes disciplines, pertinence dans les six dernières années. Un sigle de deux à cinq lettres est mis entre guillemets. Pas le fond ancien, pas de PDF |
+| `papers_search_crossref` | Crossref | Métadonnées de la version publiée, recherche dans le titre, ordre du catalogue |
+| `papers_get_crossref_paper_by_doi` | Crossref | Une notice à partir d'un DOI déjà connu |
+| `papers_search_hal` | HAL | Archive ouverte française (CCSD / CNRS). Tous les mots sont exigés |
+
+Refusés pour toute valeur de `LAB_WEB` : `papers_*`, `papers_download_*`,
+`papers_read_*`, `papers_download_scihub`, `papers_download_with_fallback`.
+PubMed, bioRxiv, Semantic Scholar et le téléchargement de PDF restent donc
+fermés, même si le paquet les contient.
+
 ## Commandes `/`
 
 Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
@@ -57,6 +106,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/reprendre` | `eliza` | Reprise via `case_digest(kind="reprise")` : liste, choix utilisateur, puis NOTES → reprise → livrable ; `$ARGUMENTS` = nom partiel ou `liste` |
 | `/noter` | `eliza` | `case_digest(kind="reprise", files="noter:…")` : consigne un point sous « En attente : » de la reprise, sans le traiter ni toucher au livrable ; `$ARGUMENTS` = `<nom> <point>` ; sans nom valide, liste les notes |
 | `/retour` | `eliza` | Dépose une demande d'amélioration dans `demandes/` via le skill `harness-demande`, puis s'arrête. N'édite pas le harnais |
+| `/biblio` | `eliza` | Recherche web (`LAB_WEB=1`) : skill `biblio`, URLs en clair, étiquettes `[Wn]` + section `## References externes`. Pas une preuve extract. `$ARGUMENTS` = consigne |
 | `/tableau` | `chef` | Tableau de bord projet (`TABLEAU.md`), `$ARGUMENTS` = consigne |
 | `/lint` | `lint` | `case_lint` seul (Flash), verdict non adouci |
 | `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
@@ -78,6 +128,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `wiki` | « cherche dans Confluence », « ATHENA-XIFU », « wiki CNES », « quelle procédure » |
 | `mail` | « mail », « PST », « Outlook », « analyser le mail de Pierre », « carte EP » |
 | `carte` | « cherche dans le projet », « carte du projet », « spec hors dossier », « campagne d'essais » |
+| `biblio` | « cherche sur le web », « bibliographie », « SciX (NASA ADS) », « preprint », « /biblio », sources `[Wn]` |
 | `vision` | « décris cette image », « analyse le schéma », capture / figure / screenshot, « vision », DeepSeek sans vision. Corps : `doc_describe_image(file=chemin)`, prompt figé. `task` agent `vision` est refusé. Repli : `/vision` dans le même chat |
 | `harness-demande` | Outil manquant, permission qui bloque le bon geste, « retour d'expérience », `/retour`. Écrit seulement `demandes/*.md` |
 
@@ -104,6 +155,9 @@ pas chargée. Ne pas l'adoucir.
 | `CONFLUENCE_VERIFY_SSL` | Défaut `false` (instance CNES) | `wiki.py` |
 | `MAIL_PST` | Au plus 16 chemins de PST, séparés par `;` | `mail.py` (env puis `.env`). Hors liste : refus. Noms de portée : `Archive_YYYY.pst`, `Courrier-recent.pst`. `mail.py index` ne relit un fichier que si sa taille ou sa date a changé |
 | `MAIL_INDEX_DIR` | Dossier de l'index. Défaut `%LOCALAPPDATA%\agent-lab\mail-index` | `mail.py` |
+| `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*` et `papers_*` en `deny`. `1` : `ask` sur les outils listés à la section scix / papers | `detect_kilo.py` au `--apply` |
+| `SCIX_API_TOKEN` | Jeton API SciX / NASA ADS. Variable Windows, jamais dans le dépôt | MCP `scix`, via `{env:SCIX_API_TOKEN}` |
+| `KILO_WEBSEARCH_PROVIDER` | Provider de `websearch`. `exa` quand `LAB_WEB=1` (`doctor.py` le vérifie) | Kilo |
 
 `.env` : mémo + source pour `detect_kilo.py`. Exception : `wiki.py` et `mail.py`
 relisent `.env` à chaque appel, pour ne jamais cuire un secret ni un chemin de

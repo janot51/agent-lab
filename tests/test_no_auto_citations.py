@@ -25,7 +25,7 @@ ALLOWED_NEAR_CHECK = (
 )
 
 SURFACE_AGENTS = ("eliza", "chef", "deliver", "ingest", "lint", "grok")
-SURFACE_SKILLS = ("doc-write", "case-intake", "doc-read", "carte", "mail")
+SURFACE_SKILLS = ("doc-write", "case-intake", "doc-read", "carte", "mail", "biblio")
 
 
 def _iter_surfaces():

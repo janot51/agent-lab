@@ -140,6 +140,311 @@ def apply_lab_agent_policy(config: dict[str, Any]) -> None:
     apply_grok_opt_in(agents)
 
 
+MCP_SCIX = "scix"
+MCP_PAPERS = "papers"
+
+SCIX_SERVER_TOOLS = (
+    "search",
+    "get_paper",
+    "get_citations",
+    "get_references",
+    "export",
+    "health_check",
+)
+PAPERS_ASK_TOOLS = (
+    "search_arxiv",
+    "search_openalex",
+    "search_crossref",
+    "get_crossref_paper_by_doi",
+    "search_hal",
+)
+PAPERS_DENY_TOOLS = (
+    "download_scihub",
+    "download_with_fallback",
+)
+
+WEB_AGENTS_ASK = ("chef", "eliza")
+WEB_AGENTS_DENY = ("qa", "ingest", "deliver", "lint", "vision", "grok")
+
+
+def lab_web_enabled() -> bool:
+    value = env_value("LAB_WEB", "0").strip().lower()
+    return value in ("1", "true", "yes", "on")
+
+
+def mcp_tool_permission_key(server: str, tool: str) -> str:
+    return f"{server}_{tool}"
+
+
+def web_permission_key_names() -> frozenset[str]:
+    """Cles web pilotées par LAB_WEB. Jamais « * » : Kilo evaluate findLast sur « * » masquerait tout."""
+    keys = {"webfetch", "websearch", "scix_*", "papers_*", "papers_download_*", "papers_read_*"}
+    for tool in SCIX_SERVER_TOOLS:
+        keys.add(mcp_tool_permission_key(MCP_SCIX, tool))
+    for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
+        keys.add(mcp_tool_permission_key(MCP_PAPERS, tool))
+    return frozenset(keys)
+
+
+def is_web_permission_key(key: str) -> bool:
+    if key in web_permission_key_names():
+        return True
+    if key in ("webfetch", "websearch"):
+        return True
+    return key.startswith("scix_") or key.startswith("papers_")
+
+
+def web_permission_block(enabled: bool) -> dict[str, str]:
+    """Bloc web en fin de permission : globs deny d'abord, puis ask si LAB_WEB=1."""
+    if not enabled:
+        block: dict[str, str] = {
+            "scix_*": "deny",
+            "papers_*": "deny",
+            "papers_download_*": "deny",
+            "papers_read_*": "deny",
+            "webfetch": "deny",
+            "websearch": "deny",
+        }
+        for tool in SCIX_SERVER_TOOLS:
+            block[mcp_tool_permission_key(MCP_SCIX, tool)] = "deny"
+        for tool in PAPERS_ASK_TOOLS + PAPERS_DENY_TOOLS:
+            block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
+        return block
+
+    block: dict[str, str] = {
+        "scix_*": "deny",
+        "papers_*": "deny",
+        "papers_download_*": "deny",
+        "papers_read_*": "deny",
+    }
+    for tool in PAPERS_DENY_TOOLS:
+        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "deny"
+    block["webfetch"] = "ask"
+    block["websearch"] = "ask"
+    for tool in SCIX_SERVER_TOOLS:
+        block[mcp_tool_permission_key(MCP_SCIX, tool)] = "ask"
+    for tool in PAPERS_ASK_TOOLS:
+        block[mcp_tool_permission_key(MCP_PAPERS, tool)] = "ask"
+    return block
+
+
+def agent_web_ask_permissions() -> dict[str, str]:
+    return web_permission_block(True)
+
+
+def agent_web_deny_permissions() -> dict[str, str]:
+    return web_permission_block(False)
+
+
+def strip_web_permission_keys(perm: dict[str, Any]) -> dict[str, str]:
+    """Retire les cles web ; renvoie les cles utilisateur piegees -> deny."""
+    trapped: dict[str, str] = {}
+    for key in list(perm.keys()):
+        if not is_web_permission_key(key):
+            continue
+        if key not in web_permission_key_names():
+            trapped[key] = "deny"
+        del perm[key]
+    return trapped
+
+
+def append_web_permission_block(perm: dict[str, Any], enabled: bool) -> None:
+    """Retire puis reinsere le bloc web en fin de dict (ordre Kilo findLast)."""
+    trapped = strip_web_permission_keys(perm)
+    for key, action in web_permission_block(enabled).items():
+        perm[key] = action
+    for key in trapped:
+        perm[key] = "deny"
+
+
+def _merge_web_permissions(target: dict[str, Any], enabled: bool) -> None:
+    append_web_permission_block(target.setdefault("permission", {}), enabled)
+
+
+def apply_lab_web_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
+    mcp = config.setdefault("mcp", {})
+    if not lab_web_enabled():
+        mcp.pop(MCP_SCIX, None)
+        mcp.pop(MCP_PAPERS, None)
+        return
+    home = subs.get("{{AGENT_LAB_HOME}}", HOME.as_posix())
+    python = subs.get("{{PYTHON}}", Path(sys.executable).as_posix())
+    python_web = subs.get("{{PYTHON_WEB}}", python)
+    # Les lanceurs ajoutent les racines du magasin Windows. Node et requests
+    # ne le lisent pas ; Kilo (Electron) si. Sans ça, l'inspection TLS
+    # d'entreprise donne « fetch failed » et des listes vides.
+    mcp[MCP_SCIX] = {
+        "type": "local",
+        "command": [python, f"{home}/scripts/launch_scix.py"],
+        "environment": {"SCIX_API_TOKEN": "{env:SCIX_API_TOKEN}"},
+        "enabled": True,
+        "timeout": 600000,
+    }
+    mcp[MCP_PAPERS] = {
+        "type": "local",
+        "command": [python_web, f"{home}/scripts/launch_papers.py"],
+        "environment": {},
+        "enabled": True,
+        "timeout": 600000,
+    }
+
+
+def apply_lab_web(config: dict[str, Any], subs: dict[str, str] | None = None) -> None:
+    """LAB_WEB pilote MCP scix/papers, web_search et permissions web."""
+    if subs is None:
+        subs = substitutions()
+    enabled = lab_web_enabled()
+    apply_lab_web_mcp(config, subs)
+    append_web_permission_block(config.setdefault("permission", {}), enabled)
+    config["web_search"] = bool(enabled)
+
+    agents = config.get("agent") or {}
+    for name in WEB_AGENTS_DENY:
+        spec = agents.get(name)
+        if isinstance(spec, dict) and not spec.get("disable"):
+            _merge_web_permissions(spec, False)
+    for name in WEB_AGENTS_ASK:
+        spec = agents.get(name)
+        if not isinstance(spec, dict) or spec.get("disable"):
+            continue
+        _merge_web_permissions(spec, enabled)
+
+
+def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Re-applique les verrous web du patch apres deep_merge (--apply)."""
+    enabled = lab_web_enabled()
+    append_web_permission_block(merged.setdefault("permission", {}), enabled)
+    merged["web_search"] = bool(enabled) if enabled else False
+
+    patch_mcp = patch.get("mcp") or {}
+    merged_mcp = merged.setdefault("mcp", {})
+    for name in (MCP_SCIX, MCP_PAPERS):
+        if name in patch_mcp:
+            merged_mcp[name] = patch_mcp[name]
+        else:
+            merged_mcp.pop(name, None)
+
+    merged_agents = merged.setdefault("agent", {})
+    for name in set(WEB_AGENTS_ASK + WEB_AGENTS_DENY):
+        spec = merged_agents.get(name)
+        if not isinstance(spec, dict) or spec.get("disable"):
+            continue
+        agent_enabled = enabled and name in WEB_AGENTS_ASK
+        _merge_web_permissions(spec, agent_enabled)
+
+
+# --------------------------------------------------------------------------- #
+# Evaluation permissions (Kilo kilocode 9723be6 : fromConfig, findLast, disabled)
+# --------------------------------------------------------------------------- #
+KiloPermissionRule = dict[str, str]  # permission, pattern, action
+
+
+def _kilo_glob(path: str, pattern: str) -> bool:
+    """Meme traduction que Kilo 7.8 (tests/test_config.kilo_glob)."""
+    import re
+
+    path = path.replace("\\", "/")
+    pattern = pattern.replace("\\", "/")
+    escaped = re.sub(r"([.+^${}()|[\]\\])", r"\\\1", pattern)
+    regex = escaped.replace("*", ".*").replace("?", ".")
+    if regex.endswith(" .*"):
+        regex = regex[:-3] + "( .*)?"
+    return re.fullmatch(regex, path, flags=re.DOTALL | re.IGNORECASE) is not None
+
+
+def _kilo_wildcard_match(text: str, pattern: str) -> bool:
+    """Wildcard sur cle d'outil ou sujet (meme algorithme que test_config.kilo_glob)."""
+    return _kilo_glob(text.replace("\\", "/"), pattern.replace("\\", "/"))
+
+
+def kilo_from_config(permission: dict[str, Any] | None) -> list[KiloPermissionRule]:
+    """Une chaine -> (cle, « * », action) ; un objet -> une regle par motif."""
+    if not permission:
+        return []
+    rules: list[KiloPermissionRule] = []
+    for key, value in permission.items():
+        if value is None:
+            continue
+        if isinstance(value, str):
+            rules.append(
+                {"permission": key, "pattern": "*", "action": value}
+            )
+            continue
+        if isinstance(value, dict):
+            for pattern, action in value.items():
+                if action is None:
+                    continue
+                rules.append(
+                    {
+                        "permission": key,
+                        "pattern": str(pattern),
+                        "action": str(action),
+                    }
+                )
+    return rules
+
+
+def kilo_rulesets_for_agent(
+    config: dict[str, Any], agent_name: str
+) -> list[KiloPermissionRule]:
+    """Regles globales puis regles agent, a plat dans cet ordre."""
+    global_perm = config.get("permission") or {}
+    agent_block = (config.get("agent") or {}).get(agent_name) or {}
+    agent_perm = (
+        agent_block.get("permission") if isinstance(agent_block, dict) else None
+    )
+    return kilo_from_config(global_perm) + kilo_from_config(agent_perm)
+
+
+def kilo_evaluate_action(
+    config: dict[str, Any], agent_name: str, permission: str, pattern: str
+) -> str:
+    """Derniere regle dont la cle et le motif matchent ; defaut « ask »."""
+    rules = kilo_rulesets_for_agent(config, agent_name)
+    last: KiloPermissionRule | None = None
+    for rule in rules:
+        if _kilo_wildcard_match(permission, rule["permission"]) and _kilo_wildcard_match(
+            pattern, rule["pattern"]
+        ):
+            last = rule
+    if last is None:
+        return "ask"
+    return last["action"]
+
+
+def kilo_tool_disabled(
+    config: dict[str, Any], agent_name: str, permission: str
+) -> bool:
+    """Vrai si la derniere regle pour cette cle d'outil a motif « * » et action deny."""
+    rules = kilo_rulesets_for_agent(config, agent_name)
+    last: KiloPermissionRule | None = None
+    for rule in rules:
+        if _kilo_wildcard_match(permission, rule["permission"]):
+            last = rule
+    return (
+        last is not None
+        and last["pattern"] == "*"
+        and last["action"] == "deny"
+    )
+
+
+def kilo_effective_snapshot(
+    config: dict[str, Any],
+    agents: tuple[str, ...],
+    probes: tuple[tuple[str, str], ...],
+) -> dict[str, dict[str, dict[str, bool | str]]]:
+    """Capture action + disabled pour une config (fixture / tests)."""
+    out: dict[str, dict[str, dict[str, bool | str]]] = {}
+    for agent in agents:
+        out[agent] = {}
+        for perm, pattern in probes:
+            out[agent][perm] = {
+                "action": kilo_evaluate_action(config, agent, perm, pattern),
+                "disabled": kilo_tool_disabled(config, agent, perm),
+            }
+    return out
+
+
 def apply_grok_opt_in(agents: dict[str, Any]) -> None:
     """Grok n'est au menu que si MODEL_GROK est un id provider/modele.
 
@@ -236,7 +541,7 @@ KILO_JSONC_HEADER = (
     "// VS Code Web Tools > Browser Automation "
     "(kilo-code.new.browserAutomation.enabled) :\n"
     "// FALSE obligatoire. Playwright MCP timeout 60 s bloque chaque prompt.\n"
-    "// web_search / webfetch independants. Ne pas reactiver.\n"
+    "// web_search / webfetch / MCP scix et papers : pilotés par LAB_WEB.\n"
 )
 
 
@@ -394,9 +699,14 @@ def substitutions() -> dict[str, str]:
         HOME / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     )
     python = venv_python if venv_python.is_file() else Path(sys.executable)
+    venv_web = HOME / ".venv-web" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    python_web = venv_web if venv_web.is_file() else python
     return {
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
         "{{PYTHON}}": python.as_posix(),
+        "{{PYTHON_WEB}}": python_web.as_posix(),
         "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
         "{{ALBERT_URL}}": env_value(
             "LAB_ALBERT_URL", "https://A-RENSEIGNER-albert/v1"
@@ -445,6 +755,7 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
     if agents:
         config["agent"] = render_agents(agents, subs)
     apply_lab_agent_policy(config)
+    apply_lab_web(config, subs)
 
     todo = [
         key.strip("{}")
@@ -1034,6 +1345,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         return 1
 
     merged = deep_merge(existing or {}, config)
+    cleanup_web_permissions(merged, config)
     system_notes = repair_system_agents(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)

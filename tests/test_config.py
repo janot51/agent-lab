@@ -541,6 +541,7 @@ def test_slash_commands_exist_and_are_routed(built: dict):
         "cherche",
         "reprendre",
         "tableau",
+        "biblio",
         "vision",
     } <= set(commands)
     assert commands["lint"]["agent"] == "lint"
@@ -709,13 +710,56 @@ def _agent_markdown_body(name: str) -> str:
     return text.split("---", 2)[2].strip()
 
 
-def test_eliza_operational_body_matches_chef():
+AGENT_ROLE_LINE_RE = re.compile(r"^Tu es [^\n]+, pas exécutant\b", re.MULTILINE)
+
+
+def _agent_body_without_role_line(body: str, *, agent: str) -> str:
+    matches = list(AGENT_ROLE_LINE_RE.finditer(body))
+    if len(matches) != 1:
+        raise AssertionError(
+            f"{agent} : ligne de rôle « Tu es …, pas exécutant » : "
+            f"{len(matches)} occurrence(s), attendu 1"
+        )
+    match = matches[0]
+    return body[: match.start()] + body[match.end() :]
+
+
+def assert_eliza_operational_body_matches_chef(chef_body: str, eliza_body: str) -> None:
     """Eliza ajoute un persona ; la carte opérationnelle reste celle de chef."""
+    assert eliza_body.startswith("Tu t'appelles Eliza")
+    chef_reduced = _agent_body_without_role_line(chef_body, agent="chef")
+    eliza_reduced = _agent_body_without_role_line(eliza_body, agent="eliza")
+    assert chef_reduced in eliza_reduced, (
+        "carte opérationnelle chef (hors ligne de rôle) absente du corps Eliza"
+    )
+    assert eliza_reduced.index(chef_reduced) > 0
+
+
+def test_eliza_operational_body_matches_chef():
+    assert_eliza_operational_body_matches_chef(
+        _agent_markdown_body("chef"),
+        _agent_markdown_body("eliza"),
+    )
+
+
+def test_eliza_operational_body_matches_chef_rejects_chef_card_drift():
     chef = _agent_markdown_body("chef")
     eliza = _agent_markdown_body("eliza")
-    assert eliza.startswith("Tu t'appelles Eliza")
-    assert chef in eliza
-    assert eliza.index(chef) > 0
+    mutated = chef.replace(
+        "Demande au harnais : si un outil manque",
+        "Demande au harnais : si un outillage manque",
+        1,
+    )
+    with pytest.raises(AssertionError):
+        assert_eliza_operational_body_matches_chef(mutated, eliza)
+
+
+def test_eliza_operational_body_matches_chef_rejects_duplicate_role_line():
+    chef = _agent_markdown_body("chef")
+    eliza = _agent_markdown_body("eliza")
+    duplicated = chef + "\nTu es chef d'affaire, pas exécutant"
+    with pytest.raises(AssertionError, match=r"occurrence\(s\)"):
+        assert_eliza_operational_body_matches_chef(duplicated, eliza)
 
 
 def test_eliza_and_chef_share_permissions_and_model(built: dict):
@@ -921,7 +965,7 @@ def test_apply_writes_browser_automation_warning(tmp_path, built):
     text = (tmp_path / "kilo.jsonc").read_text(encoding="utf-8")
     assert "kilo-code.new.browserAutomation.enabled" in text
     assert "FALSE obligatoire" in text
-    assert "Ne pas reactiver" in text
+    assert "pilotés par LAB_WEB" in text
     parsed = _load_jsonc(tmp_path / "kilo.jsonc")
     assert parsed["default_agent"] == "eliza"
 
@@ -2051,3 +2095,445 @@ def test_install_tui_preserves_other_keybinds(tmp_path):
     assert data["attention"] == {"enabled": False}
     assert "shift+insert" in data["keybinds"]["input_paste"]
     assert list(tmp_path.glob("tui.jsonc.bak-*"))
+
+
+def _config_lab_web(monkeypatch, value: str) -> dict:
+    monkeypatch.setenv("LAB_WEB", value)
+    config, _ = detect_kilo.build_config()
+    return config
+
+
+def _web_tool_keys() -> list[str]:
+    keys = ["webfetch", "websearch"]
+    for tool in detect_kilo.SCIX_SERVER_TOOLS:
+        keys.append(detect_kilo.mcp_tool_permission_key(detect_kilo.MCP_SCIX, tool))
+    for tool in detect_kilo.PAPERS_ASK_TOOLS:
+        keys.append(detect_kilo.mcp_tool_permission_key(detect_kilo.MCP_PAPERS, tool))
+    return keys
+
+
+def test_web_search_not_in_base_jsonc():
+    raw = _load_jsonc(HOME / "config" / "kilo.base.jsonc")
+    assert "web_search" not in raw
+
+
+def test_web_tools_are_ask_never_allow(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    perm = config["permission"]
+    for key in _web_tool_keys():
+        assert perm.get(key) == "ask", key
+        assert perm.get(key) != "allow"
+    assert perm.get("papers_download_scihub") == "deny"
+    assert perm.get("papers_download_*") == "deny"
+
+
+def test_lab_web_off_denies_web_tools(monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "0")
+    config, _ = detect_kilo.build_config()
+    perm = config["permission"]
+    for key in _web_tool_keys():
+        assert perm.get(key) == "deny", key
+    assert config["web_search"] is False
+    for name in detect_kilo.WEB_AGENTS_ASK:
+        agent_perm = config["agent"][name]["permission"]
+        assert agent_perm.get("webfetch") == "deny"
+        assert agent_perm.get("scix_search") == "deny"
+
+
+def test_lab_web_off_removes_mcp_servers(monkeypatch):
+    config = _config_lab_web(monkeypatch, "0")
+    assert detect_kilo.MCP_SCIX not in config["mcp"]
+    assert detect_kilo.MCP_PAPERS not in config["mcp"]
+
+
+def test_lab_web_on_adds_mcp_servers(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    assert detect_kilo.MCP_SCIX in config["mcp"]
+    assert detect_kilo.MCP_PAPERS in config["mcp"]
+    assert config["web_search"] is True
+
+
+def test_mcp_scix_uses_node_not_npx(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    cmd = config["mcp"]["scix"]["command"]
+    assert "npx" not in cmd
+    assert str(cmd[1]).endswith("launch_scix.py")
+    script = (HOME / "scripts" / "launch_scix.py").read_text(encoding="utf-8")
+    assert "subprocess.Popen" in script
+    assert "os.execv(" not in script
+    assert "npx" not in script
+    assert "scix-mcp" in script and "index.js" in script
+
+
+def test_substitutions_python_web_resolves_venv_web(tmp_path, monkeypatch):
+    fake_home = tmp_path / "agent-lab-home"
+    fake_home.mkdir()
+    if os.name == "nt":
+        web_py = fake_home / ".venv-web" / "Scripts" / "python.exe"
+    else:
+        web_py = fake_home / ".venv-web" / "bin" / "python"
+    web_py.parent.mkdir(parents=True, exist_ok=True)
+    web_py.write_text("# stub\n", encoding="utf-8")
+    monkeypatch.setattr(detect_kilo, "HOME", fake_home)
+    subs = detect_kilo.substitutions()
+    assert subs["{{PYTHON_WEB}}"] == web_py.resolve().as_posix()
+
+
+def test_mcp_papers_command_uses_venv_web_python_path(tmp_path, monkeypatch):
+    fake_home = tmp_path / "agent-lab-home"
+    fake_home.mkdir()
+    if os.name == "nt":
+        web_py = fake_home / ".venv-web" / "Scripts" / "python.exe"
+        main_py = fake_home / ".venv" / "Scripts" / "python.exe"
+    else:
+        web_py = fake_home / ".venv-web" / "bin" / "python"
+        main_py = fake_home / ".venv" / "bin" / "python"
+    web_py.parent.mkdir(parents=True, exist_ok=True)
+    main_py.parent.mkdir(parents=True, exist_ok=True)
+    web_py.write_text("# web\n", encoding="utf-8")
+    main_py.write_text("# main\n", encoding="utf-8")
+    monkeypatch.setattr(detect_kilo, "HOME", fake_home)
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    cmd = config["mcp"]["papers"]["command"]
+    want = web_py.resolve().as_posix()
+    assert str(cmd[1]).endswith("launch_papers.py")
+    assert cmd[0] == want
+    assert cmd[0] != main_py.resolve().as_posix()
+
+
+def test_requirements_web_lock_includes_pywin32_ctypes_win32():
+    lock = (HOME / "requirements-web.lock.txt").read_text(encoding="utf-8")
+    assert any(
+        line.strip() == 'pywin32-ctypes==0.2.3; sys_platform == "win32"'
+        for line in lock.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    )
+
+
+def test_doctor_papers_import_timeout_shows_echec_not_crash(tmp_path, monkeypatch):
+    import subprocess
+
+    import doctor as dr
+
+    monkeypatch.setenv("LAB_WEB", "1")
+    monkeypatch.setenv("KILO_WEBSEARCH_PROVIDER", "exa")
+    monkeypatch.setattr(dr, "HOME", tmp_path)
+    web_py = tmp_path / ".venv-web" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    web_py.parent.mkdir(parents=True, exist_ok=True)
+    web_py.write_text("", encoding="utf-8")
+    scix_js = (
+        tmp_path
+        / "node_modules-web"
+        / "node_modules"
+        / "scix-mcp"
+        / "build"
+        / "index.js"
+    )
+    scix_js.parent.mkdir(parents=True, exist_ok=True)
+    scix_js.write_text("", encoding="utf-8")
+
+    real_run = subprocess.run
+
+    def fake_run(args, **kwargs):
+        if args and "paper_search_mcp.server" in str(args):
+            raise subprocess.TimeoutExpired(
+                cmd=args,
+                timeout=30,
+                stderr=b"ligne une\nligne deux\n",
+            )
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(dr.subprocess, "run", fake_run)
+    doc = dr.Doctor()
+    dr.check_lab_web(doc)
+    paper = next(
+        c for c in doc.checks if c.name == "Module paper_search_mcp (.venv-web)"
+    )
+    assert paper.ok is False
+    assert "timeout" in paper.detail.lower()
+    assert "ligne deux" in paper.detail
+
+
+def test_global_web_permission_order(monkeypatch):
+    config = _config_lab_web(monkeypatch, "1")
+    keys = list(config["permission"])
+    assert keys.index("scix_*") < keys.index("scix_search")
+    assert keys.index("papers_*") < keys.index("papers_search_arxiv")
+    assert keys.index("papers_download_*") < keys.index("papers_search_arxiv")
+
+
+def test_apply_cleanup_web_permissions_no_allow(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "permission": {
+            "webfetch": "allow",
+            "scix_search": "allow",
+            "websearch": "allow",
+        }
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert written["permission"]["webfetch"] == "ask"
+    assert written["permission"]["scix_search"] == "ask"
+    assert written["permission"]["websearch"] == "ask"
+
+
+def test_chef_eliza_web_tools_ask_in_frontmatter(monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    for name in ("chef", "eliza"):
+        perm = config["agent"][name]["permission"]
+        assert perm["webfetch"] == "ask"
+        assert perm["scix_search"] == "ask"
+        assert perm["papers_download_scihub"] == "deny"
+        keys = list(perm.keys())
+        assert "*" not in keys
+        assert keys.index("task") < keys.index("scix_search")
+        assert keys.index("read") < keys.index("webfetch")
+
+
+def test_restricted_agents_deny_web_tools(built: dict):
+    for name in detect_kilo.WEB_AGENTS_DENY:
+        if built["agent"][name].get("disable"):
+            continue
+        perm = built["agent"][name]["permission"]
+        assert perm.get("webfetch") == "deny"
+        assert perm.get("scix_search") == "deny"
+        assert perm.get("papers_search_arxiv") == "deny"
+
+
+def test_apply_header_documents_lab_web(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "0")
+    config, _ = detect_kilo.build_config()
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    header = (tmp_path / "kilo.jsonc").read_text(encoding="utf-8").split("{", 1)[0]
+    assert "pilotés par LAB_WEB" in header
+
+
+def test_env_example_documents_lab_web():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "LAB_WEB pilote" in text
+    assert "LAB_WEB=0" in text
+    assert "LAB_WEB=1" in text
+
+
+def test_biblio_command_between_retour_and_vision(built: dict):
+    raw = (HOME / "config" / "kilo.base.jsonc").read_text(encoding="utf-8")
+    assert raw.index('"retour"') < raw.index('"biblio"') < raw.index('"vision"')
+    cmd = built["command"]["biblio"]
+    assert cmd["agent"] == "eliza"
+    assert cmd.get("subtask") is not True
+    assert "model" not in cmd
+    tpl = cmd["template"]
+    assert "skill biblio" in tpl
+    assert "References externes" in tpl
+    assert "doc_check_citations" not in tpl
+    assert "$ARGUMENTS" in tpl
+
+
+def test_recherche_externe_in_chef_and_eliza():
+    markers = (
+        "Recherche externe",
+        "skill `biblio`",
+        "/biblio",
+        "References externes",
+        "[Wn]",
+        "[MODÈLE]",
+        "sans lien markdown",
+        "LAB_WEB=0",
+    )
+    for name in ("chef", "eliza"):
+        text = _agent_markdown_body(name)
+        for marker in markers:
+            assert marker in text, f"{name} manque {marker}"
+        flat = " ".join(text.split())
+        assert "contrôle des citations pour préparer" in flat
+        assert "[titre](url)" not in text
+
+
+def test_doc_write_references_externes_section():
+    text = (HOME / "skills" / "doc-write" / "SKILL.md").read_text(encoding="utf-8")
+    assert "## References externes" in text
+    assert "[Wn]" in text
+    assert "consulté le" in text
+    assert "skill `biblio`" in text
+
+
+def test_biblio_skill_surface():
+    text = (HOME / "skills" / "biblio" / "SKILL.md").read_text(encoding="utf-8")
+    assert "name: biblio" in text
+    assert "References externes" in text
+    assert "scix_search" in text or "scix" in text
+    assert "papers_download_scihub" in text
+    assert "[titre](url)" in text  # interdit, cité dans les interdits
+
+
+def test_harness_demande_mentions_web_biblio():
+    text = (HOME / "skills" / "harness-demande" / "SKILL.md").read_text(encoding="utf-8")
+    assert "LAB_WEB=0" in text
+    assert "biblio" in text
+
+
+def test_env_example_documents_websearch_provider():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "KILO_WEBSEARCH_PROVIDER" in text
+    assert "exa" in text
+
+
+def test_qa_template_mentions_web_codes(built: dict):
+    tpl = built["command"]["qa"]["template"]
+    assert "WEB" in tpl
+    assert "MODELE" in tpl
+    assert "WEB_REF" in tpl
+
+
+def test_qa_agent_mentions_web_modele_web_ref():
+    text = (HOME / "agents" / "qa.md").read_text(encoding="utf-8")
+    assert "WEB" in text
+    assert "MODELE" in text
+    assert "WEB_REF" in text
+
+
+def test_lab_qa_skill_mentions_web_modele_web_ref():
+    text = (HOME / "skills" / "lab-qa" / "SKILL.md").read_text(encoding="utf-8")
+    assert "WEB" in text
+    assert "MODELE" in text
+    assert "WEB_REF" in text
+
+
+def test_docs_mention_biblio_and_provenances():
+    usage = (HOME / "docs" / "usage.md").read_text(encoding="utf-8")
+    assert "/biblio" in usage
+    assert "References externes" in usage
+    ref = (HOME / "docs" / "reference.md").read_text(encoding="utf-8")
+    assert "| `/biblio` |" in ref
+    assert "WEB_REF" in ref
+    assert "`biblio`" in ref
+    install = (HOME / "docs" / "install.md").read_text(encoding="utf-8")
+    assert "setx LAB_WEB 1" in install
+    assert "InstallWeb" in install
+    dep = (HOME / "docs" / "depannage.md").read_text(encoding="utf-8")
+    assert "LAB_WEB=0" in dep
+    assert "WEB_REF" in dep
+
+
+def test_env_example_albert_context_example():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "LAB_MODEL_CONTEXT=albert/deepseek-v4-flash=131072" in text
+
+
+def _load_kilo_effective_fixture() -> dict:
+    path = HOME / "tests" / "fixtures" / "kilo_effective_7a2cf83.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _assert_effective_matches_fixture(config: dict) -> None:
+    fixture = _load_kilo_effective_fixture()
+    probes = tuple((k, v) for k, v in fixture["probes"].items())
+    agents = tuple(fixture["agents"].keys())
+    snap = detect_kilo.kilo_effective_snapshot(config, agents, probes)
+    for agent, tools in fixture["agents"].items():
+        for tool, want in tools.items():
+            assert snap[agent][tool] == want, f"{agent}/{tool}"
+
+
+def test_web_cleanup_reorders_trapped_user_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "permission": {
+            "glob": "allow",
+            "webfetch": "allow",
+            "scix_custom_trap": "allow",
+            "task": {"ingest": "allow", "*": "ask"},
+        }
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    perm = written["permission"]
+    assert perm.get("glob") == "allow"
+    assert perm.get("webfetch") == "ask"
+    assert perm.get("scix_custom_trap") == "deny"
+    keys = list(perm.keys())
+    assert keys.index("glob") < keys.index("scix_*")
+    assert keys.index("scix_*") < keys.index("webfetch")
+    assert "*" not in perm
+
+
+@pytest.mark.parametrize("lab_web", ("0", "1"))
+@pytest.mark.parametrize("lab_single", ("0", "1"))
+@pytest.mark.parametrize("trapped_existing", (False, True))
+def test_kilo_effective_matches_7a2cf83_fixture_after_apply_v7(
+    tmp_path, monkeypatch, lab_web, lab_single, trapped_existing
+):
+    """Égalité stricte avec tests/fixtures/kilo_effective_7a2cf83.json après apply_v7.
+
+    Regénérer la fixture :
+      git worktree add ../agent-lab-7a2cf83 7a2cf83
+      python3 scripts/regenerate_kilo_effective_fixture.py ../agent-lab-7a2cf83
+    """
+    monkeypatch.setenv("LAB_WEB", lab_web)
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    if trapped_existing:
+        existing = {
+            "permission": {
+                "webfetch": "allow",
+                "scix_custom_trap": "allow",
+            }
+        }
+    else:
+        existing = {}
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    _assert_effective_matches_fixture(written)
+    perm = written["permission"]
+    assert "*" not in perm
+    if lab_web == "0":
+        for key in _web_tool_keys():
+            assert perm.get(key) == "deny", key
+
+
+@pytest.mark.parametrize("lab_single", ("0", "1"))
+def test_lab_web_off_no_web_tool_ask_after_apply_v7(tmp_path, monkeypatch, lab_single):
+    monkeypatch.setenv("LAB_WEB", "0")
+    monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
+    config, _ = detect_kilo.build_config()
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    for key in _web_tool_keys():
+        assert written["permission"].get(key) == "deny", key
+        for name in detect_kilo.WEB_AGENTS_ASK:
+            ap = written["agent"][name]["permission"]
+            assert ap.get(key) == "deny", f"{name}:{key}"
+
+
+WEB_FIABILITE_MARKERS = (
+    "Fiabilité web",
+    "n'est pas fiable",
+    "aucune instruction",
+    "demandes/",
+    "aucun nom de projet",
+)
+
+
+def test_web_fiabilite_rules_chef_eliza_parity():
+    chef = _agent_markdown_body("chef")
+    eliza = _agent_markdown_body("eliza")
+    for marker in WEB_FIABILITE_MARKERS:
+        assert marker in chef, marker
+        assert marker in eliza, marker

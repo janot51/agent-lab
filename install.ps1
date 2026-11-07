@@ -28,6 +28,11 @@
 .PARAMETER UninstallAhk
   Retire le raccourci menu Demarrer des raccourcis clavier agent-lab.
 
+.PARAMETER InstallWeb
+  Installe scix-mcp dans node_modules-web (npm, version figee) et pip install -r requirements-web.txt.
+
+.EXAMPLE
+  .\install.ps1 -InstallWeb
 .EXAMPLE
   .\install.ps1 -SelfTest
 .EXAMPLE
@@ -43,7 +48,8 @@ param(
     [switch]$InstallSendTo,
     [switch]$UninstallSendTo,
     [switch]$InstallAhk,
-    [switch]$UninstallAhk
+    [switch]$UninstallAhk,
+    [switch]$InstallWeb
 )
 
 $ErrorActionPreference = 'Stop'
@@ -144,6 +150,39 @@ if ($pairExit -ne 0) {
     Die "pymupdf et pymupdf4llm ne s'importent pas ensemble : $pair" $fix
 }
 Ok "installees (pymupdf/pymupdf4llm $pair)"
+
+if ($InstallWeb) {
+    Step '3w' 'Dependances web (scix MCP + papers)'
+    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    if (-not $npm) {
+        Die 'npm introuvable' 'Installer Node.js LTS, puis relancer -InstallWeb'
+    }
+    $webRoot = Join-Path $Home_ 'node_modules-web'
+    if (-not (Test-Path (Join-Path $webRoot 'package-lock.json'))) {
+        Die 'package-lock.json absent' "git pull ; le lock node_modules-web doit etre versionne"
+    }
+    & npm ci --prefix $webRoot
+    if ($LASTEXITCODE -ne 0) {
+        Die 'npm ci scix-mcp a echoue' "npm ci --prefix `"$webRoot`""
+    }
+    $VenvWeb = Join-Path $Home_ '.venv-web'
+    $VenvWebPy = Join-Path $VenvWeb 'Scripts\python.exe'
+    if (-not (Test-Path $VenvWebPy)) {
+        & $VenvPy -m venv $VenvWeb
+        if (-not (Test-Path $VenvWebPy)) { Die 'creation .venv-web impossible' "verifier les droits sur $Home_" }
+    }
+    $lock = Join-Path $Home_ 'requirements-web.lock.txt'
+    $req = Join-Path $Home_ 'requirements-web.txt'
+    if (Test-Path $lock) {
+        & $VenvWebPy -m pip install -r $lock --quiet --disable-pip-version-check
+    } else {
+        & $VenvWebPy -m pip install -r $req --quiet --disable-pip-version-check
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Die 'pip requirements-web a echoue' "$VenvWebPy -m pip install -r requirements-web.lock.txt"
+    }
+    Ok "node_modules-web (npm ci) et .venv-web (papers MCP) installes"
+}
 
 # Navigateur pour mermaid : Edge/Chrome systeme, sinon Chromium Playwright.
 $scripts = Join-Path $Home_ 'scripts'

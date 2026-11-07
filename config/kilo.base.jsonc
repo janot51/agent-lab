@@ -95,6 +95,28 @@
       },
       "enabled": true,
       "timeout": 600000
+    },
+    "scix": {
+      "type": "local",
+      "command": [
+        "{{PYTHON}}",
+        "{{AGENT_LAB_HOME}}/scripts/launch_scix.py"
+      ],
+      "environment": {
+        "SCIX_API_TOKEN": "{env:SCIX_API_TOKEN}"
+      },
+      "enabled": true,
+      "timeout": 600000
+    },
+    "papers": {
+      "type": "local",
+      "command": [
+        "{{PYTHON_WEB}}",
+        "{{AGENT_LAB_HOME}}/scripts/launch_papers.py"
+      ],
+      "environment": {},
+      "enabled": true,
+      "timeout": 600000
     }
   },
 
@@ -119,7 +141,7 @@
     "qa": {
       "description": "Controler un livrable contre les extraits",
       "agent": "qa",
-      "template": "Utilise la skill lab-qa. Si $ARGUMENTS est sous output/reprise/, reponds : fichier de travail, pas un livrable ; propose /qa sur le livrable qu'il nomme, et arrete-toi. Si $ARGUMENTS est un chemin output/*.md ou NOTES.md, lis ce fichier et appelle doc_check_citations(file=ce chemin) avant tout jugement. Si c'est du texte colle, dis que le controle mecanique exige un fichier sous output/ et controle quand meme le fond. Ne pas adoucir le rapport : FICHIER, PAGE, ABSENT et SANS_CITATION imposent LIVRABLE A REPRENDRE. Un ABSENT n'est pas excuse par un facteur 1000. A_CONFIRMER, WIKI, MAIL, CONCLUSION et CALCUL restent a confirmer meme si le nombre est sur la page, colle a un mail, ou pris dans le NOTES.md d'une autre affaire. Puis la grille : unites SI, conditions de mesure, contradictions, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
+      "template": "Utilise la skill lab-qa. Si $ARGUMENTS est sous output/reprise/, reponds : fichier de travail, pas un livrable ; propose /qa sur le livrable qu'il nomme, et arrete-toi. Si $ARGUMENTS est un chemin output/*.md ou NOTES.md, lis ce fichier et appelle doc_check_citations(file=ce chemin) avant tout jugement. Si c'est du texte colle, dis que le controle mecanique exige un fichier sous output/ et controle quand meme le fond. Ne pas adoucir le rapport : FICHIER, PAGE, ABSENT, SANS_CITATION et WEB_REF imposent LIVRABLE A REPRENDRE. Un ABSENT n'est pas excuse par un facteur 1000. A_CONFIRMER, WIKI, MAIL, WEB, MODELE, CONCLUSION et CALCUL restent a confirmer meme si le nombre est sur la page, colle a un mail, ou pris dans le NOTES.md d'une autre affaire. Puis la grille : unites SI, conditions de mesure, contradictions, affirmations sans source. Termine par LIVRABLE RECEVABLE ou LIVRABLE A REPRENDRE.\n\n$ARGUMENTS"
     },
     "deliver": {
       "description": "Produire un livrable Word, Excel ou PDF dans output/",
@@ -180,6 +202,11 @@
       "description": "Déposer une demande d'amélioration du harnais",
       "agent": "eliza",
       "template": "Utilise la skill harness-demande. Déclencheur : retour. Lis seulement le fichier de consigne visé, écris un seul demandes/AAAA-MM-JJ-<mot>.md, annonce le nom du fichier, et ARRETE-TOI. Interdit : éditer agents/, skills/, scripts/, config/kilo.base.jsonc, lancer detect_kilo.py.\n\n$ARGUMENTS"
+    },
+    "biblio": {
+      "description": "Recherche web et sources externes etiquetees Wn",
+      "agent": "eliza",
+      "template": "Utilise la skill biblio. Commence par carte_fts ou rappelle ce que les extraits disent déjà. Si Vivian veut compléter hors affaire et LAB_WEB=1, annonce chaque outil web avant l'appel (invite ask). Restitue titres et URLs https:// en clair dans le chat, sans lien markdown. Pour ancrer dans un livrable : [Wn] dans le corps et une ligne Wn. dans ## References externes (URL + consulté le AAAA-MM-JJ). Ordre de grandeur sans page : [MODÈLE] ou [MODELE]. Ne lance pas le contrôle des citations sauf demande explicite (/qa). Si LAB_WEB=0, dis-le et reste dans l'affaire.\n\n$ARGUMENTS"
     },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",
@@ -267,6 +294,26 @@
     // tool de alwaysAllow (config/mcp.json).
     "lab_wiki_stage": "ask",
     "agent-lab-doc_wiki_stage": "ask",
+    // Web : piloté par LAB_WEB via detect_kilo (web_search n'est pas ici).
+    "scix_*": "deny",
+    "papers_*": "deny",
+    "webfetch": "ask",
+    "websearch": "ask",
+    "scix_search": "ask",
+    "scix_get_paper": "ask",
+    "scix_get_citations": "ask",
+    "scix_get_references": "ask",
+    "scix_export": "ask",
+    "scix_health_check": "ask",
+    "papers_search_arxiv": "ask",
+    "papers_search_openalex": "ask",
+    "papers_search_crossref": "ask",
+    "papers_get_crossref_paper_by_doi": "ask",
+    "papers_search_hal": "ask",
+    "papers_download_*": "deny",
+    "papers_read_*": "deny",
+    "papers_download_scihub": "deny",
+    "papers_download_with_fallback": "deny",
     "task": {
       "ingest": "allow",
       "deliver": "allow",

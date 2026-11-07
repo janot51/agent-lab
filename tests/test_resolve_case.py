@@ -78,7 +78,7 @@ def test_schema_des_tools_garde_case_dir():
     mod = _load()
     assert "case_dir" in inspect.signature(mod.doc_inventory).parameters
     tools = {tool.name: tool for tool in mod.server._tool_manager.list_tools()}
-    assert len(tools) == 28
+    assert len(tools) == 29
     for name, tool in tools.items():
         assert "case_dir" in tool.parameters.get("properties", {}), name
 

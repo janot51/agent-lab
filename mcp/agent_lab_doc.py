@@ -1664,8 +1664,10 @@ def doc_open_source(cite: str, case_dir: str = "") -> str:
         "extracts/<fichier>.annot.md sans fragment est un avertissement ANNOT. "
         "Pas de fragment #annot. Un nombre sur une autre ligne reste "
         "SANS_CITATION. SANS_CITATION, FICHIER, PAGE et ABSENT : le brouillon "
-        "n'est pas prêt. A_CONFIRMER (vlm, ocr), WIKI, MAIL, ANNOT, CALCUL et "
-        "CONCLUSION restent des avertissements. N'écrit pas."
+        "n'est pas prêt. A_CONFIRMER (vlm, ocr), WIKI, MAIL, ANNOT, CALCUL, "
+        "WEB, MODELE et CONCLUSION restent des avertissements. WEB_REF signale "
+        "une reference externe [Wn] manquante ou mal formee dans "
+        "## References externes, ou un Wn. jamais cite [Wn] dans le corps. N'écrit pas."
     )
 )
 def doc_check_citations(file: str, case_dir: str = "") -> str:

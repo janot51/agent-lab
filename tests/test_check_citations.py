@@ -39,6 +39,14 @@ def codes(report: dict, level: str | None = None) -> list[str]:
     ]
 
 
+def values_for(report: dict, code: str) -> set[str]:
+    return {
+        f["value"]
+        for f in report["findings"]
+        if f["code"] == code and f.get("value")
+    }
+
+
 PAGE = """<!-- page:2 method:layout -->
 
 | Lambda (nm) | R (A/W) |
@@ -341,6 +349,8 @@ def test_binding_rate_is_informative_and_verdict_stays_hard(tmp_path: Path):
         "absents": 1,
         "sans_citation": 0,
         "pages_introuvables": 0,
+        "web": 0,
+        "modele": 0,
     }
     text = run_script(
         "check_citations.py",
@@ -348,7 +358,10 @@ def test_binding_rate_is_informative_and_verdict_stays_hard(tmp_path: Path):
         case,
     )
     assert text.returncode == 1
-    assert "lies=2/3  absents=1  sans_citation=0  pages_introuvables=0" in text.stdout
+    assert (
+        "lies=2/3  absents=1  sans_citation=0  pages_introuvables=0  "
+        "web=0  modele=0  chiffres sans etiquette : 0"
+    ) in text.stdout
     assert "A REPRENDRE" in text.stdout
 
 
@@ -503,3 +516,408 @@ def test_two_spaced_citations_on_one_line(tmp_path: Path):
     code, report = check(case)
     assert code == 0
     assert codes(report).count("OK") == 2
+
+
+def test_web_label_is_a_warning_a_confirmer(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Des instruments comparables publient 10 à 15 kg [W1].\n\n"
+        "## Références externes\n"
+        "W1. Article — A. Auteur — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    web = [f for f in report["findings"] if f["code"] == "WEB"]
+    assert len(web) == 1
+    assert values_for(report, "WEB") == {"15"}
+    assert all(f["level"] == "warning" for f in web)
+    assert "à confirmer" in web[0]["message"]
+
+
+def test_web_label_without_number_is_still_listed(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Voir la litterature [W1].\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["WEB"]
+
+
+def test_modele_label_is_a_warning_a_confirmer(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Ordre de grandeur usuel : 0,3 W/K [MODÈLE].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["MODELE"]
+    assert "modèle" in report["findings"][0]["message"]
+
+
+def test_modele_without_accent_is_accepted(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Ordre de grandeur usuel : 0,3 W/K [MODELE].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["MODELE"]
+
+
+def test_undefined_web_reference_is_web_ref_violation(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Des instruments comparables publient 10 kg [W1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert "WEB_REF" in codes(report, "violation")
+
+
+def test_web_definition_without_url_or_date_is_web_ref_violation(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Des instruments comparables publient 10 kg [W1].\n\n"
+        "## Références externes\n"
+        "W1. Article sans URL ni date\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation").count("WEB_REF") == 1
+
+
+def test_duplicate_web_definition_is_web_ref_violation(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Des instruments comparables publient 10 kg [W1].\n\n"
+        "## Références externes\n"
+        "W1. Premier — https://example.org/a — consulté le 2026-11-01\n"
+        "W1. Doublon — https://example.org/b — consulté le 2026-11-02\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    dupes = [
+        f for f in report["findings"]
+        if f["code"] == "WEB_REF" and "deux fois" in f["message"]
+    ]
+    assert len(dupes) == 1
+
+
+def test_references_externes_section_is_not_a_claim(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Masse 12,5 kg [W1].\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n"
+        "W2. Norme ECSS — https://example.org/n — consulté le 2026-10-15\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert "SANS_CITATION" not in codes(report, "violation")
+    sans_in_section = [
+        f
+        for f in report["findings"]
+        if f["code"] == "SANS_CITATION" and f["line"] >= 4
+    ]
+    assert sans_in_section == []
+
+
+def test_unlabelled_number_still_fails_beside_web_lines(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Des instruments comparables publient 10 kg [W1].\n"
+        "La temperature est de 25 °C.\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert "SANS_CITATION" in codes(report, "violation")
+
+
+def test_unlabelled_numbers_are_counted_in_report(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Température 25 °C.\nCourant 0,44 nA.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert report["binding"]["sans_citation"] == 2
+    text = run_script(
+        "check_citations.py",
+        ["--file", "output/note.md", "--root", "."],
+        case,
+    )
+    assert "chiffres sans etiquette : 2" in text.stdout
+
+
+def test_ref_and_web_on_same_line_bind_separately(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "spec_x/spec.md",
+        "<!-- page:4 method:native -->\n\nMasse seche 12,5 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "La masse seche visee est de 12,5 kg [extracts/spec_x/spec.md#page:4]. "
+        "Des instruments comparables publient 10 à 15 kg [W1].\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == {"15"}
+    assert values_for(report, "OK") == {"12,5"}
+    assert "ABSENT" not in codes(report, "violation")
+
+
+def test_web_before_ref_does_not_bind_to_ref(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:4 method:native -->\n\nMasse seche 12,5 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "10 à 15 kg [W1], contre 12,5 kg [extracts/a.md#page:4].\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert "ABSENT" not in codes(report, "violation")
+    assert values_for(report, "WEB") == {"15"}
+    assert values_for(report, "OK") == {"12,5"}
+
+
+def test_ref_before_web_number_is_web(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:4 method:native -->\n\nMasse seche 12,5 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "12,5 kg [extracts/a.md#page:4], contre 10 à 15 kg [W1].\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == {"15"}
+    assert values_for(report, "OK") == {"12,5"}
+
+
+def test_ref_only_range_unchanged(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:1 method:native -->\n\nMasse 15 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "10 à 15 kg [extracts/a.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert "ABSENT" not in codes(report, "violation")
+
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:1 method:native -->\n\nMarge 2 W.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "La version 3 a 2 W [extracts/a.md#page:1].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert "ABSENT" not in codes(report, "violation")
+
+
+def test_ref_externes_head_then_unlabelled_mass(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n\n"
+        "La masse est de 12 kg.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["SANS_CITATION"]
+    assert report["findings"][0]["value"] == "12"
+
+
+def test_ref_externes_h3_inside_section_still_checked(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n\n"
+        "### Analyse\n"
+        "La masse est de 12 kg.\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["SANS_CITATION"]
+
+
+def test_ref_externes_heading_in_fence_ignored(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "La masse est de 12 kg.\n\n"
+        "```markdown\n"
+        "## Références externes\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert "SANS_CITATION" in codes(report, "violation")
+    assert values_for(report, "SANS_CITATION") == {"12"}
+
+
+def test_ref_externes_definition_with_ref_citation(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "a.md",
+        "<!-- page:1 method:native -->\n\nMasse 12 kg.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "## Références externes\n"
+        "W1. Masse 12 kg [extracts/a.md#page:1] — https://exemple.org — "
+        "consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert codes(report, "violation") == ["WEB_REF"]
+
+
+def test_cite_matchers_ignore_web_labels():
+    from scripts.check_citations import (
+        CITE_RE,
+        CITE_RE_BRACKET,
+        _CITE_MATCHERS,
+    )
+
+    samples = ["[W1]", "[W12]", "[MODÈLE]", "[MODELE]"]
+    for sample in samples:
+        line = f"texte {sample} fin"
+        for pattern in _CITE_MATCHERS:
+            assert not pattern.search(line), pattern.pattern
+    assert not CITE_RE.search("[W1]")
+    assert not CITE_RE_BRACKET.search("[W1]")
+
+
+def test_web_label_is_not_a_ref_citation():
+    from scripts.check_citations import citations_in
+
+    assert citations_in("Des sources [W1] et [W12].") == []
+
+
+def test_binding_counts_include_web_and_modele(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "10 kg [W1]. Ordre 0,3 W/K [MODÈLE].\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    binding = report["binding"]
+    assert binding["web"] == 1
+    assert binding["modele"] == 1
+
+
+def test_mcp_reports_web_and_modele_codes():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "agent_lab_doc_citations_codes", HOME / "mcp" / "agent_lab_doc.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    tools = {tool.name: tool for tool in module.server._tool_manager.list_tools()}
+    desc = tools["doc_check_citations"].description or ""
+    assert "WEB" in desc
+    assert "MODELE" in desc
+    assert "WEB_REF" in desc
+
+
+def test_ref_externes_definition_numbers_surface_as_web(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Contexte sans etiquette web.\n\n"
+        "## Références externes\n"
+        "W1. La masse est de 12 kg — https://example.org — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == {"12"}
+
+    (case / "output" / "note.md").write_text(
+        "Contexte sans etiquette web.\n\n"
+        "## Références externes\n"
+        "    W1. La masse est de 12 kg — https://example.org — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == {"12"}
+
+
+def test_ref_externes_definition_without_numbers_no_valued_web(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Citation [W1] dans le corps.\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert values_for(report, "WEB") == set()
+
+
+def test_ref_externes_definition_never_cited_in_body_is_web_ref(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Aucune etiquette web dans le corps.\n\n"
+        "## Références externes\n"
+        "W1. Article — https://example.org/a — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    uncited = [
+        f
+        for f in report["findings"]
+        if f["code"] == "WEB_REF"
+        and "jamais citee" in f["message"]
+    ]
+    assert len(uncited) == 1
+    assert "W1" in uncited[0]["message"]
+    assert uncited[0]["line"] == 4
