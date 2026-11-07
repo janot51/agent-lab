@@ -154,17 +154,19 @@ Ok "installees (pymupdf/pymupdf4llm $pair)"
 
 if ($InstallWeb) {
     Step '3w' 'Dependances web (scix MCP + papers)'
-    $npm = Get-Command npm -ErrorAction SilentlyContinue
-    if (-not $npm) {
-        Die 'npm introuvable' 'Installer Node.js LTS, puis relancer -InstallWeb'
+    # PowerShell resout `npm` vers npm.ps1, non signe : Restricted/AllSigned
+    # leve PSSecurityException. npm.cmd (batch) contourne ExecutionPolicy.
+    $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue
+    if (-not $npmCmd) {
+        Die 'npm introuvable' 'Installer Node.js LTS (npm.cmd), puis relancer -InstallWeb'
     }
     $webRoot = Join-Path $Home_ 'node_modules-web'
     if (-not (Test-Path (Join-Path $webRoot 'package-lock.json'))) {
         Die 'package-lock.json absent' "git pull ; le lock node_modules-web doit etre versionne"
     }
-    & npm ci --prefix $webRoot
+    & $npmCmd.Source ci --prefix $webRoot
     if ($LASTEXITCODE -ne 0) {
-        Die 'npm ci scix-mcp a echoue' "npm ci --prefix `"$webRoot`""
+        Die 'npm ci scix-mcp a echoue' "`"$($npmCmd.Source)`" ci --prefix `"$webRoot`""
     }
     $VenvWeb = Join-Path $Home_ '.venv-web'
     $VenvWebPy = Join-Path $VenvWeb 'Scripts\python.exe'
@@ -223,9 +225,18 @@ if ($InstallWeb) {
     if ($LASTEXITCODE -ne 0) {
         Die 'pip requirements-zotero a echoue' "$VenvZoteroPy -m pip install --no-deps -r requirements-zotero.lock.txt"
     }
-    & $VenvZoteroPy -m pip check
-    if ($LASTEXITCODE -ne 0) {
-        Die 'pip check .venv-zotero a echoue' '& $VenvZoteroPy -m pip check'
+    # pywin32 vient d'etre pose : pip charge platformdirs, ctypes.windll peut
+    # manquer un instant, le repli registre HKCU « Common AppData » n'existe
+    # souvent pas -> FileNotFoundError. Un second essai suffit.
+    $checkExit = 1
+    foreach ($attempt in 1, 2, 3) {
+        & $VenvZoteroPy -m pip check
+        $checkExit = $LASTEXITCODE
+        if ($checkExit -eq 0) { break }
+        if ($attempt -lt 3) { Start-Sleep -Seconds 2 }
+    }
+    if ($checkExit -ne 0) {
+        Die 'pip check .venv-zotero a echoue' "$VenvZoteroPy -m pip check"
     }
     Ok ".venv-zotero (serveur Zotero) installe"
 }

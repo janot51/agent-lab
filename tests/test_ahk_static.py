@@ -151,6 +151,14 @@ def test_ahk_console_python_for_add_and_chat():
     assert "RunHelper(\"chat\", handoff, true)" in text
 
 
+def test_install_ps1_install_web_uses_npm_cmd():
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "Get-Command npm.cmd" in text
+    assert "& npm ci" not in text
+    assert "npm.ps1" in text
+    assert "ExecutionPolicy" in text
+
+
 def test_install_ps1_pymupdf_check_does_not_redirect_stderr():
     text = INSTALL.read_text(encoding="utf-8")
     assert 'pymupdf4llm.VERSION)" 2>&1' not in text

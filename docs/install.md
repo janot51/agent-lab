@@ -188,6 +188,8 @@ Choix du catalogue et liste des outils : [usage.md](usage.md)
 (Recherche externe) et [reference.md](reference.md).
 
 `npm ci` ne concerne que SciX. Papers passe par pip dans `.venv-web`.
+Sur Windows, `install.ps1` appelle `npm.cmd` : le wrapper PowerShell `npm.ps1`
+n'est pas signé et ExecutionPolicy l'arrête.
 
 Sur un poste dont `~\.npmrc` envoie npm vers Artifactory
 (`https://artifactory.cnes.fr/artifactory/api/npm/npm-remote/`), deux pannes

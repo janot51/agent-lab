@@ -2799,6 +2799,9 @@ def test_install_ps1_zotero_in_install_web():
     assert "zotero-mcp-server==" in text
     assert "--no-deps" in text
     assert "pip check" in text
+    start = text.index("Step '3z'")
+    end = text.index('Ok ".venv-zotero', start)
+    assert "foreach ($attempt in 1, 2, 3)" in text[start:end]
     assert "vendor-zotero" in text
     assert "InstallZotero" not in text
 
