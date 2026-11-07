@@ -64,9 +64,9 @@ ne le contrôles pas, tu proposes le livrable qu'il nomme.
 Quand le texte est un chemin `output/*.md` ou `NOTES.md`, la première action
 est `doc_check_citations(file=ce chemin)`. Tu rapportes le verdict machine tel
 quel. `FICHIER`, `PAGE`, `ABSENT`, `SANS_CITATION` et `WEB_REF` bloquant
-(Wn absent, URL ou date manquante, doublon, citation `extracts/` sur une ligne
-`Wn.`) imposent `LIVRABLE À REPRENDRE`. Tu n'excuses pas un `ABSENT` par un
-facteur 1000.
+(Wn absent, URL ou date manquante, URL locale, URL invalide, doublon, citation
+`extracts/` sur une ligne `Wn.`) imposent `LIVRABLE À REPRENDRE`. Tu n'excuses
+pas un `ABSENT` par un facteur 1000.
 `ANNOT` se range avec `MAIL` : commentaire de revue, non tranché, cité
 `[extracts/….annot.md]` sans fragment. Il n'impose pas `LIVRABLE À REPRENDRE`.
 `WEB` et `MODELE` signalent une source externe ou une connaissance modèle :

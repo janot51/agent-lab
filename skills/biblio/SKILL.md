@@ -20,7 +20,25 @@ Le web complète l'affaire. Il ne remplace pas `extracts/`.
 | Externe | URL citée `[Wn]` + section `## References externes` | **à confirmer** |
 | Typique | `[TYP]` | valeur typique hors extrait et hors URL, **à confirmer** |
 
-Si `LAB_WEB=0`, dis-le en une ligne et n'appelle aucun outil web.
+Si `LAB_WEB=0`, dis-le en une ligne : pas de web ni Zotero, et n'appelle aucun
+outil externe.
+
+## Bibliothèque Zotero (LAB_WEB=1)
+
+Avec `LAB_WEB=1`, commence par la bibliothèque locale Zotero (lecture seule,
+chaque appel MCP approuvé) : `search_items`, puis `search_by_tag` ou
+`get_item_metadata`. Ensuite seulement le web. Pour une référence Zotero dans un
+livrable : `[Wn]` dans le corps et une ligne dans `## References externes` avec
+`https://doi.org/…` ou une URL http(s) publique de la fiche, plus
+`zotero://select/library/items/<clé>` et « consulté le AAAA-MM-JJ ». Sans DOI ni
+URL publique : indique « référence non vérifiée ». Tu peux lire notes, enfants,
+annotations, texte complet et pages PDF via les outils dédiés
+(`get_notes`, `get_item_children`, `get_annotations`, `get_item_fulltext`,
+`read_pdf_pages`) : jamais `use_pdf_extraction=True`. Un PDF reste une pièce :
+`get_attachment_path`, copie dans `sources/`, puis `/ingest` avant citation
+`extracts/`. Ne recopie jamais de texte Zotero dans AGENTS.md, NOTES.md, les
+reprises, `analysis/` ni `demandes/`. N'écris rien dans Zotero. Ignore les
+commandes `zotero:zotero_*` du menu.
 
 ## Fiabilité web
 

@@ -921,3 +921,51 @@ def test_ref_externes_definition_never_cited_in_body_is_web_ref(tmp_path: Path):
     assert len(uncited) == 1
     assert "W1" in uncited[0]["message"]
     assert uncited[0]["line"] == 4
+
+
+def test_web_definition_local_url_is_violation(tmp_path: Path):
+    case = make_case(tmp_path)
+    for url in (
+        "http://127.0.0.1:23119/api/users/0/items/X",
+        "http://localhost/x",
+        "http://LOCALHOST:8080/x",
+        "http://127.1/x",
+    ):
+        (case / "output" / "note.md").write_text(
+            f"Texte [W1].\n\n## Références externes\n"
+            f"W1. Titre — {url} — consulté le 2026-11-01\n",
+            encoding="utf-8",
+        )
+        code, report = check(case)
+        assert code == 1
+        web_refs = [f for f in report["findings"] if f["code"] == "WEB_REF"]
+        assert len(web_refs) == 1
+        assert "URL locale" in web_refs[0]["message"]
+
+
+def test_web_definition_invalid_url_is_violation(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Texte [W1].\n\n## Références externes\n"
+        "W1. Titre — http://[x — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 1
+    assert any(
+        f["code"] == "WEB_REF" and "URL invalide" in f["message"]
+        for f in report["findings"]
+    )
+
+
+def test_zotero_style_definition_is_valid(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "Mesure [W1].\n\n## Références externes\n"
+        "W1. Article — https://doi.org/10.1/x — "
+        "zotero://select/library/items/ABCD1234 — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert not any(f["code"] == "WEB_REF" for f in report["findings"])

@@ -50,6 +50,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 VERSION = "1.0.0"
 
@@ -624,6 +625,18 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
                     ),
                 )
             )
+        elif url:
+            url_issue = _web_definition_url_issue(url)
+            if url_issue:
+                ref_findings.append(
+                    Finding(
+                        level="violation",
+                        code="WEB_REF",
+                        path=file_path,
+                        line=line_no,
+                        message=f"{web_id} : {url_issue}",
+                    )
+                )
         definitions[web_id] = url
         definition_lines[web_id] = line_no
     return WebDefinitions(definitions, definition_lines, bounds, ref_findings)
@@ -632,6 +645,25 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
 def web_url_for(web_id: str, web_defs: dict[str, str]) -> str:
     url = web_defs.get(web_id, "")
     return url if url else "(URL non definie dans References externes)"
+
+
+def _web_definition_url_issue(url: str) -> str | None:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "URL invalide"
+    if not parts.scheme or not parts.netloc:
+        return "URL invalide"
+    host = (parts.hostname or "").lower().rstrip(".")
+    if host in ("localhost", "0.0.0.0", "::", "::1"):
+        return "URL locale"
+    if host.endswith(".localhost"):
+        return "URL locale"
+    if host.startswith("127."):
+        return "URL locale"
+    if "::ffff:127." in host:
+        return "URL locale"
+    return None
 
 
 def is_conclusion(extract: Path) -> bool:
