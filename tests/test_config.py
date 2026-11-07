@@ -2204,11 +2204,22 @@ def test_mcp_papers_command_uses_venv_web_python_path(tmp_path, monkeypatch):
 
 def test_requirements_web_lock_includes_pywin32_ctypes_win32():
     lock = (HOME / "requirements-web.lock.txt").read_text(encoding="utf-8")
-    assert any(
-        line.strip() == 'pywin32-ctypes==0.2.3; sys_platform == "win32"'
+    lines = [
+        line.strip()
         for line in lock.splitlines()
         if line.strip() and not line.strip().startswith("#")
+    ]
+    required = (
+        'jeepney==0.9.0; sys_platform == "linux"',
+        'SecretStorage==3.5.0; sys_platform == "linux"',
+        'pywin32-ctypes==0.2.3; sys_platform == "win32"',
+        'pywin32==312; sys_platform == "win32"',
+        'colorama==0.4.6; platform_system == "Windows"',
     )
+    for want in required:
+        assert want in lines, want
+    assert "jeepney==0.9.0" not in lines
+    assert "SecretStorage==3.5.0" not in lines
 
 
 def test_doctor_papers_import_timeout_shows_echec_not_crash(tmp_path, monkeypatch):
@@ -2255,6 +2266,7 @@ def test_doctor_papers_import_timeout_shows_echec_not_crash(tmp_path, monkeypatc
     assert paper.ok is False
     assert "timeout" in paper.detail.lower()
     assert "ligne deux" in paper.detail
+    assert "b'" not in paper.detail
 
 
 def test_global_web_permission_order(monkeypatch):
