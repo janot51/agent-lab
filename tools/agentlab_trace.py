@@ -25,6 +25,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=50)
     p.add_argument("--no-open", action="store_true")
     p.add_argument("--out", type=Path, help="Fichier HTML de sortie")
+    p.add_argument(
+        "--no-alerts",
+        action="store_true",
+        help="Désactiver les alertes déterministes (debug)",
+    )
+    p.add_argument(
+        "--config",
+        type=Path,
+        help="kilo.jsonc pour alertes OUTIL_EN_DENY (défaut ~/.config/kilo/kilo.jsonc)",
+    )
     return p
 
 
@@ -69,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         return kilo_traces.EXIT_NO_SESSION
 
     session_id = args.session or sessions[0]["id"]
-    config = kilo_traces.load_kilo_config()
+    config = kilo_traces.load_kilo_config(args.config)
     mcp_names = kilo_traces.mcp_tool_names(config)
 
     try:
@@ -78,10 +88,26 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return exc.code
 
+    alerts: list[dict] = []
+    permissions_note: str | None = None
+    if not args.no_alerts:
+        if config is None:
+            permissions_note = "permissions non chargées — alerte OUTIL_EN_DENY ignorée"
+        alert_objs = kilo_traces.detect_alerts(
+            detail["events"],
+            config=config,
+            session_meta=detail["meta"],
+        )
+        alerts = [a.as_dict() for a in alert_objs]
+        if alerts:
+            print(f"{len(alerts)} alerte(s)", file=sys.stderr)
+
     html_text = kilo_traces.render_html(
         sessions,
         detail,
         sessions_detail={session_id: detail},
+        alerts=alerts or None,
+        permissions_note=permissions_note,
     )
 
     if args.out:

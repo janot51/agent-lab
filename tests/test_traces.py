@@ -183,3 +183,65 @@ def test_cli_defaults_to_latest_session(mini_db: Path, monkeypatch: pytest.Monke
     assert proc.returncode == 0
     assert "ses_test2.html" in proc.stdout
 
+
+def test_alert_note_then_livrable(mini_db: Path):
+    conn = kilo_traces.connect_ro(mini_db)
+    detail = kilo_traces.load_session(conn, "ses_test1")
+    alerts = kilo_traces.detect_alerts(detail["events"], config={})
+    codes = [a.code for a in alerts]
+    assert "NOTE_THEN_LIVRABLE" in codes
+
+
+def test_alert_dit_sans_fait_cherche(mini_db: Path):
+    conn = kilo_traces.connect_ro(mini_db)
+    detail = kilo_traces.load_session(conn, "ses_test1")
+    alerts = kilo_traces.detect_alerts(detail["events"], config={})
+    assert any(a.code == "DIT_SANS_FAIT" and "web" in a.message.lower() for a in alerts)
+
+
+def test_alert_wn_sans_web(mini_db: Path):
+    conn = kilo_traces.connect_ro(mini_db)
+    detail = kilo_traces.load_session(conn, "ses_test1")
+    alerts = kilo_traces.detect_alerts(detail["events"], config={})
+    assert any(a.code == "WN_SANS_WEB" for a in alerts)
+
+
+def test_alert_outil_en_deny(mini_db: Path, deny_config: Path):
+    conn = kilo_traces.connect_ro(mini_db)
+    detail = kilo_traces.load_session(conn, "ses_test1")
+    cfg = json.loads(deny_config.read_text())
+    alerts = kilo_traces.detect_alerts(detail["events"], config=cfg, session_meta=detail["meta"])
+    assert any(a.code == "OUTIL_EN_DENY" and "bash" in a.message for a in alerts)
+
+
+def test_alert_outil_en_deny_wildcard_then_allow(wildcard_config: Path):
+    cfg = json.loads(wildcard_config.read_text())
+    events = [
+        {
+            "kind": "tool",
+            "name": "bash",
+            "status": "completed",
+            "category": "mcp",
+            "input": {"command": "echo hi"},
+        },
+        {
+            "kind": "tool",
+            "name": "websearch",
+            "status": "completed",
+            "category": "web",
+            "input": {"q": "x"},
+        },
+    ]
+    alerts = kilo_traces.detect_alerts(
+        events, config=cfg, session_meta={"agent": "eliza"}
+    )
+    deny_names = [a.message for a in alerts if a.code == "OUTIL_EN_DENY"]
+    assert not any("bash" in m for m in deny_names)
+    assert any("websearch" in m for m in deny_names)
+
+
+def test_alert_negative_with_webfetch_and_wn(mini_db: Path):
+    conn = kilo_traces.connect_ro(mini_db)
+    detail = kilo_traces.load_session(conn, "ses_test2")
+    alerts = kilo_traces.detect_alerts(detail["events"], config={})
+    assert not any(a.code == "WN_SANS_WEB" for a in alerts)
