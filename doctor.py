@@ -26,6 +26,8 @@ import platform
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -76,6 +78,12 @@ def venv_python() -> Path:
 
 def venv_web_python() -> Path:
     return HOME / ".venv-web" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def venv_zotero_python() -> Path:
+    return HOME / ".venv-zotero" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
 
 
 def _subprocess_output_text(stderr: Any, stdout: Any) -> str:
@@ -583,15 +591,27 @@ def check_lab_web(doc: Doctor) -> None:
         )
 
 
-def check_mcp_handshake(doc: Doctor) -> None:
-    """Le seul controle qui prouve vraiment que le MCP fonctionne : on parle au
-    serveur et on lui demande sa liste de tools."""
+def _mcp_list_tools(
+    client_python: str | Path,
+    server_command: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    cwd: str | Path | None = None,
+    timeout: int = 120,
+) -> list[str]:
+    """Liste triee des outils MCP via stdio (leve sur echec reseau ou timeout)."""
+    if not server_command:
+        raise RuntimeError("commande serveur vide")
     code = (
         "import asyncio,sys,json\n"
         "from mcp import ClientSession, StdioServerParameters\n"
         "from mcp.client.stdio import stdio_client\n"
         "async def go():\n"
-        "    p=StdioServerParameters(command=sys.executable,args=[sys.argv[1]],env={'AGENT_LAB_HOME':sys.argv[2]})\n"
+        "    cmd=sys.argv[1]\n"
+        "    args=json.loads(sys.argv[2])\n"
+        "    env=json.loads(sys.argv[3]) if sys.argv[3] else None\n"
+        "    cwd=sys.argv[4] or None\n"
+        "    p=StdioServerParameters(command=cmd,args=args,env=env,cwd=cwd)\n"
         "    async with stdio_client(p) as (r,w):\n"
         "        async with ClientSession(r,w) as s:\n"
         "            await s.initialize()\n"
@@ -599,20 +619,222 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "            print(json.dumps(sorted(x.name for x in t.tools)))\n"
         "asyncio.run(go())\n"
     )
+    env_payload = json.dumps(env or {})
     result = subprocess.run(
-        [sys.executable, "-c", code, str(HOME / "mcp" / "agent_lab_doc.py"), str(HOME)],
+        [
+            str(client_python),
+            "-c",
+            code,
+            server_command[0],
+            json.dumps(server_command[1:]),
+            env_payload,
+            str(cwd) if cwd else "",
+        ],
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=120,
+        timeout=timeout,
     )
-    tools: list[str] = []
-    if result.returncode == 0 and result.stdout.strip():
+    if result.returncode != 0 or not result.stdout.strip():
+        err = _subprocess_output_text(result.stderr, result.stdout) or "echec handshake"
+        raise RuntimeError(err)
+    line = result.stdout.strip().splitlines()[-1]
+    return json.loads(line)
+
+
+def _zotero_allow_in_value(value: Any) -> bool:
+    if value == "allow":
+        return True
+    if isinstance(value, dict):
+        return any(v == "allow" for v in value.values())
+    return value is True
+
+
+def _iter_zotero_allow_paths(node: Any, prefix: str = "") -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, val in node.items():
+            path = f"{prefix}{key}" if prefix else key
+            if "zotero" in key.lower() and _zotero_allow_in_value(val):
+                found.append(path)
+            found.extend(_iter_zotero_allow_paths(val, f"{path}."))
+    return found
+
+
+def check_zotero(doc: Doctor) -> None:
+    sys.path.insert(0, str(HOME / "config"))
+    import detect_kilo
+
+    enabled = detect_kilo.lab_web_enabled()
+    doc.add(
+        "Zotero",
+        True,
+        "active (LAB_WEB=1)" if enabled else "desactive (LAB_WEB=0)",
+        critical=False,
+    )
+    config, _ = detect_kilo.build_config()
+    allows = _iter_zotero_allow_paths(config.get("permission") or {})
+    for name, spec in (config.get("agent") or {}).items():
+        if isinstance(spec, dict):
+            allows.extend(
+                f"agent.{name}.{p}"
+                for p in _iter_zotero_allow_paths(spec.get("permission") or {})
+            )
+            allows.extend(
+                f"agent.{name}.tools.{k}"
+                for k, v in (spec.get("tools") or {}).items()
+                if "zotero" in k.lower() and v is True
+            )
+    read_ok = all(
+        detect_kilo.kilo_evaluate_action(config, agent, "read", "mcp:zotero:zotero://collections")
+        == "deny"
+        for agent in ("chef", "eliza", "code")
+    )
+    doc.add(
+        "Ressource MCP zotero refusée (config generee)",
+        read_ok,
+        "conforme" if read_ok else "lecture MCP possible",
+        critical=True,
+    )
+    doc.add(
+        "Permissions zotero jamais en allow (config generee)",
+        not allows,
+        "conforme" if not allows else ", ".join(allows[:5]),
+        critical=bool(allows),
+    )
+    mcp_block = (config.get("mcp") or {}).get(detect_kilo.MCP_ZOTERO)
+    if enabled and not mcp_block:
+        doc.add(
+            "Ecart .env / kilo.jsonc (Zotero)",
+            False,
+            "LAB_WEB=1 sans serveur zotero dans la config generee",
+            fix=r".\install.ps1 -ApplyConfig",
+            critical=False,
+        )
+    elif not enabled and mcp_block:
+        doc.add(
+            "Ecart .env / kilo.jsonc (Zotero)",
+            False,
+            "LAB_WEB=0 avec serveur zotero dans la config generee",
+            fix=r".\install.ps1 -ApplyConfig",
+            critical=False,
+        )
+    if not enabled:
+        return
+    zpy = venv_zotero_python()
+    doc.add(
+        "Python .venv-zotero",
+        zpy.is_file(),
+        str(zpy) if zpy.is_file() else "absent",
+        fix=f'"{HOME / "install.ps1"}" -InstallWeb',
+        critical=False,
+    )
+    spec = mcp_block if isinstance(mcp_block, dict) else {}
+    cmd = spec.get("command") if isinstance(spec.get("command"), list) else []
+    cmd_ok = False
+    if cmd and zpy.is_file():
         try:
-            tools = json.loads(result.stdout.strip().splitlines()[-1])
-        except Exception:
-            tools = []
+            cmd_ok = Path(cmd[0]).resolve() == zpy.resolve()
+        except OSError:
+            cmd_ok = cmd[0] == str(zpy)
+    doc.add(
+        "MCP zotero lance le python .venv-zotero",
+        cmd_ok,
+        " ".join(str(x) for x in cmd) if cmd else "absent",
+        fix=f'"{HOME / "install.ps1"}" -InstallWeb puis -ApplyConfig',
+        critical=True,
+    )
+    if zpy.is_file():
+        try:
+            proc = subprocess.run(
+                [str(zpy), "-c", "import zotero_mcp.cli"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            ok = proc.returncode == 0
+            detail = (proc.stdout or "").strip() or _subprocess_output_text(
+                proc.stderr, proc.stdout
+            )
+        except subprocess.TimeoutExpired as exc:
+            ok = False
+            detail = "timeout (60s)\n" + _subprocess_output_text(exc.stderr, exc.stdout)
+        doc.add(
+            "Module zotero_mcp (.venv-zotero)",
+            ok,
+            detail[:400] if detail else "echec",
+            fix=f'"{HOME / "install.ps1"}" -InstallWeb',
+            critical=False,
+        )
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request("http://127.0.0.1:23119/api/"), timeout=3
+        ) as resp:
+            api_ok = resp.status == 200
+            api_detail = f"HTTP {resp.status}"
+    except urllib.error.HTTPError as exc:
+        api_ok = exc.code in (403, 404)
+        api_detail = f"HTTP {exc.code}"
+    except Exception as exc:
+        api_ok = False
+        api_detail = str(exc)
+    doc.add(
+        "API locale Zotero (127.0.0.1:23119)",
+        api_ok,
+        api_detail,
+        critical=False,
+    )
+    if cmd and zpy.is_file():
+        try:
+            tools = _mcp_list_tools(
+                zpy,
+                [str(x) for x in cmd],
+                env=spec.get("environment"),
+                cwd=spec.get("cwd"),
+                timeout=60,
+            )
+            missing = [
+                k.removeprefix("zotero_")
+                for k in detect_kilo.ZOTERO_ASK_TOOLS
+                if k.removeprefix("zotero_zotero_") not in tools
+                and f"zotero_{k.removeprefix('zotero_zotero_')}" not in tools
+            ]
+            hand_ok = len(tools) == detect_kilo.ZOTERO_TOOL_COUNT
+            detail = f"{len(tools)} tools"
+            if missing:
+                hand_ok = False
+                detail += f" ; manque : {', '.join(missing[:3])}"
+            doc.add(
+                "Handshake MCP zotero",
+                hand_ok,
+                detail,
+                critical=False,
+            )
+        except Exception as exc:
+            doc.add(
+                "Handshake MCP zotero",
+                False,
+                str(exc)[:300],
+                critical=False,
+            )
+
+
+def check_mcp_handshake(doc: Doctor) -> None:
+    """Le seul controle qui prouve vraiment que le MCP fonctionne : on parle au
+    serveur et on lui demande sa liste de tools."""
+    try:
+        tools = _mcp_list_tools(
+            sys.executable,
+            [sys.executable, str(HOME / "mcp" / "agent_lab_doc.py")],
+            env={"AGENT_LAB_HOME": str(HOME)},
+            cwd=HOME,
+        )
+    except Exception as exc:
+        tools = []
+        result_err = str(exc)
+    else:
+        result_err = ""
     expected = {
         "case_init",
         "case_lint",
@@ -647,7 +869,7 @@ def check_mcp_handshake(doc: Doctor) -> None:
         expected <= set(tools),
         f"{len(tools)} tools : {', '.join(tools)}"
         if tools
-        else (result.stderr.strip().splitlines() or ["aucune reponse"])[-1][:200],
+        else result_err[:200],
         fix=f'"{venv_python()}" "{HOME / "mcp" / "agent_lab_doc.py"}"   pour voir l\'erreur au demarrage',
     )
 
@@ -775,6 +997,7 @@ def main(argv: list[str] | None = None) -> int:
     check_skills_and_agents(doc)
     check_generated_config(doc)
     check_lab_web(doc)
+    check_zotero(doc)
     check_mcp_handshake(doc)
     check_gateway(doc)
     check_wiki(doc)
