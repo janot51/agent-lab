@@ -166,6 +166,76 @@ PAPERS_DENY_TOOLS = (
 WEB_AGENTS_ASK = ("chef", "eliza")
 WEB_AGENTS_DENY = ("qa", "ingest", "deliver", "lint", "vision", "grok")
 
+MCP_ZOTERO = "zotero"
+
+# Decision 2 = B (janot51) : 16 ask, 18 deny, lecture seule
+_ZOTERO_ASK_SUFFIXES = (
+    "search_items",
+    "search_by_tag",
+    "search_by_citation_key",
+    "advanced_search",
+    "search_collections",
+    "get_collections",
+    "get_collection_items",
+    "get_item_metadata",
+    "get_tags",
+    "get_recent",
+    "get_attachment_path",
+    "get_item_children",
+    "get_item_fulltext",
+    "read_pdf_pages",
+    "get_notes",
+    "get_annotations",
+)
+_ZOTERO_DENY_SUFFIXES = (
+    "synthesize_annotations",
+    "export_bibliography",
+    "write_capabilities",
+    "add_item",
+    "attach_file",
+    "authorize_local_writes",
+    "batch_update",
+    "create_annotation",
+    "update_annotation",
+    "delete_annotation",
+    "create_collection",
+    "update_collection",
+    "delete_collection",
+    "delete_item",
+    "update_item",
+    "set_item_collections",
+    "set_item_parent",
+    "manage_note",
+)
+
+
+def _zotero_perm_key(suffix: str) -> str:
+    return f"{MCP_ZOTERO}_zotero_{suffix}"
+
+
+ZOTERO_ASK_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_ASK_SUFFIXES)
+ZOTERO_DENY_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_DENY_SUFFIXES)
+ZOTERO_TOOL_COUNT = 34
+ZOTERO_AGENTS_ASK = ("chef", "eliza")
+ZOTERO_AGENTS_DENY = ("qa", "ingest", "deliver", "lint", "vision", "grok")
+
+ZOTERO_ENVIRONMENT: dict[str, str] = {
+    "ZOTERO_LOCAL": "true",
+    "ZOTERO_LIBRARY_ID": "0",
+    "ZOTERO_LIBRARY_TYPE": "user",
+    "ZOTERO_API_KEY": "",
+    "ZOTERO_LOCAL_WRITE": "false",
+    "ZOTERO_WEBDAV_URL": "",
+    "ZOTERO_MCP_TOOLSETS": "none",
+    "ZOTERO_MCP_SCHEMA_REFRESH": "0",
+    "ZOTERO_NO_CLAUDE": "1",
+    "FASTMCP_CHECK_FOR_UPDATES": "off",
+    "FASTMCP_SHOW_SERVER_BANNER": "false",
+    "PYTHON_DOTENV_DISABLED": "1",
+    "HF_HUB_OFFLINE": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+}
+
 
 def lab_web_enabled() -> bool:
     value = env_value("LAB_WEB", "0").strip().lower()
@@ -331,6 +401,230 @@ def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> No
             continue
         agent_enabled = enabled and name in WEB_AGENTS_ASK
         _merge_web_permissions(spec, agent_enabled)
+
+
+def zotero_permission_key_names() -> frozenset[str]:
+    keys = {"zotero_*", *ZOTERO_ASK_TOOLS, *ZOTERO_DENY_TOOLS}
+    return frozenset(keys)
+
+
+def is_zotero_permission_key(key: str) -> bool:
+    return key.startswith("zotero")
+
+
+def zotero_permission_block(enabled: bool) -> dict[str, str]:
+    block: dict[str, str] = {"zotero_*": "deny"}
+    for tool in ZOTERO_DENY_TOOLS:
+        block[tool] = "deny"
+    action = "ask" if enabled else "deny"
+    for tool in ZOTERO_ASK_TOOLS:
+        block[tool] = action
+    return block
+
+
+def strip_zotero_permission_keys(perm: dict[str, Any]) -> dict[str, str]:
+    trapped: dict[str, str] = {}
+    for key in list(perm.keys()):
+        if not is_zotero_permission_key(key):
+            continue
+        if key not in zotero_permission_key_names():
+            trapped[key] = "deny"
+        del perm[key]
+    return trapped
+
+
+def append_zotero_permission_block(
+    perm: dict[str, Any], enabled: bool, *, deny_only: bool = False
+) -> None:
+    trapped = strip_zotero_permission_keys(perm)
+    if deny_only:
+        perm["zotero_*"] = "deny"
+        for key in trapped:
+            perm[key] = "deny"
+        return
+    for key, action in zotero_permission_block(enabled).items():
+        perm[key] = action
+    for key in trapped:
+        perm[key] = "deny"
+
+
+def _merge_zotero_permissions(
+    spec: dict[str, Any], enabled: bool, *, deny_only: bool = False
+) -> None:
+    append_zotero_permission_block(
+        spec.setdefault("permission", {}), enabled, deny_only=deny_only
+    )
+
+
+def apply_lab_zotero_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
+    mcp = config.setdefault("mcp", {})
+    if not lab_web_enabled():
+        mcp.pop(MCP_ZOTERO, None)
+        return
+    home = subs.get("{{AGENT_LAB_HOME}}", HOME.as_posix())
+    python_zotero = subs.get("{{PYTHON_ZOTERO}}", "")
+    mcp[MCP_ZOTERO] = {
+        "type": "local",
+        "command": [
+            python_zotero,
+            "-m",
+            "zotero_mcp.cli",
+            "serve",
+            "--transport",
+            "stdio",
+        ],
+        "cwd": home,
+        "timeout": 60000,
+        "environment": dict(ZOTERO_ENVIRONMENT),
+        "enabled": True,
+    }
+
+
+def apply_lab_zotero(config: dict[str, Any], subs: dict[str, str] | None = None) -> None:
+    if subs is None:
+        subs = substitutions()
+    enabled = lab_web_enabled()
+    apply_lab_zotero_mcp(config, subs)
+    append_zotero_permission_block(config.setdefault("permission", {}), enabled)
+    agents = config.get("agent") or {}
+    for name in ZOTERO_AGENTS_DENY:
+        spec = agents.get(name)
+        if isinstance(spec, dict) and not spec.get("disable"):
+            _merge_zotero_permissions(spec, False, deny_only=True)
+    for name in ZOTERO_AGENTS_ASK:
+        spec = agents.get(name)
+        if not isinstance(spec, dict) or spec.get("disable"):
+            continue
+        agent_enabled = enabled and name in ZOTERO_AGENTS_ASK
+        _merge_zotero_permissions(spec, agent_enabled)
+
+
+def _fix_permission_read_block(read: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
+    if not isinstance(read, dict):
+        return notes
+    items = [
+        (k, v)
+        for k, v in read.items()
+        if k not in ("mcp:*", "**/.venv-zotero/**", ".venv-zotero/**")
+    ]
+    read.clear()
+    last_web: str | None = None
+    for key, value in items:
+        read[key] = value
+        if key == "*":
+            read["mcp:*"] = "deny"
+            notes.append("mcp:*")
+        if ".venv-web" in key:
+            last_web = key
+    if last_web is not None:
+        rebuilt: dict[str, Any] = {}
+        for key, value in read.items():
+            rebuilt[key] = value
+            if key == last_web:
+                rebuilt["**/.venv-zotero/**"] = "deny"
+                rebuilt[".venv-zotero/**"] = "deny"
+                notes.extend(["**/.venv-zotero/**", ".venv-zotero/**"])
+        read.clear()
+        read.update(rebuilt)
+    return notes
+
+
+def apply_zotero_read_guards(config: dict[str, Any]) -> None:
+    perm = config.setdefault("permission", {})
+    read = perm.get("read")
+    if isinstance(read, dict):
+        _fix_permission_read_block(read)
+    agents = config.get("agent") or {}
+    for spec in agents.values():
+        if not isinstance(spec, dict) or spec.get("disable"):
+            continue
+        agent_perm = spec.get("permission")
+        if not isinstance(agent_perm, dict):
+            continue
+        agent_read = agent_perm.get("read")
+        if isinstance(agent_read, dict):
+            _fix_permission_read_block(agent_read)
+
+
+def _permission_action_repr(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return repr(value)
+
+
+def cleanup_zotero_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> None:
+    enabled = lab_web_enabled()
+
+    def merge_block(
+        perm: dict[str, Any],
+        label: str,
+        block_enabled: bool,
+        *,
+        deny_only: bool = False,
+    ) -> None:
+        before = {
+            k: _permission_action_repr(perm[k])
+            for k in list(perm.keys())
+            if is_zotero_permission_key(k)
+        }
+        append_zotero_permission_block(
+            perm, block_enabled, deny_only=deny_only
+        )
+        for key in set(before) | zotero_permission_key_names():
+            if key not in perm:
+                continue
+            new = _permission_action_repr(perm[key])
+            old = before.get(key)
+            if old is not None and old != new:
+                print(f"permission corrigee : {label}{key} ({old} -> {new})")
+            elif old is None and key in before:
+                continue
+            elif old is None and key not in zotero_permission_key_names():
+                print(f"permission corrigee : {label}{key} (piege -> deny)")
+
+    perm = merged.setdefault("permission", {})
+    merge_block(perm, "", enabled)
+
+    patch_mcp = patch.get("mcp") or {}
+    merged_mcp = merged.setdefault("mcp", {})
+    if MCP_ZOTERO in patch_mcp:
+        merged_mcp[MCP_ZOTERO] = patch_mcp[MCP_ZOTERO]
+    else:
+        merged_mcp.pop(MCP_ZOTERO, None)
+
+    merged_agents = merged.setdefault("agent", {})
+    for name in set(ZOTERO_AGENTS_ASK + ZOTERO_AGENTS_DENY):
+        spec = merged_agents.get(name)
+        if not isinstance(spec, dict) or spec.get("disable"):
+            continue
+        agent_enabled = enabled and name in ZOTERO_AGENTS_ASK
+        deny_only = name in ZOTERO_AGENTS_DENY
+        merge_block(
+            spec.setdefault("permission", {}),
+            f"agent.{name}.",
+            agent_enabled,
+            deny_only=deny_only,
+        )
+
+
+def disable_foreign_zotero_servers(merged: dict[str, Any]) -> None:
+    mcp = merged.get("mcp")
+    if not isinstance(mcp, dict):
+        return
+    for name, spec in list(mcp.items()):
+        if name == MCP_ZOTERO or not isinstance(spec, dict):
+            continue
+        cmd = spec.get("command")
+        joined = " ".join(str(part) for part in cmd) if isinstance(cmd, list) else ""
+        if "zotero-mcp" in joined or "zotero_mcp" in joined:
+            spec["enabled"] = False
+            print(
+                f"serveur MCP desactive : {name} "
+                "(Zotero passe par le serveur zotero du harnais)"
+            )
 
 
 # --------------------------------------------------------------------------- #
@@ -542,6 +836,7 @@ KILO_JSONC_HEADER = (
     "(kilo-code.new.browserAutomation.enabled) :\n"
     "// FALSE obligatoire. Playwright MCP timeout 60 s bloque chaque prompt.\n"
     "// web_search / webfetch / MCP scix et papers : pilotés par LAB_WEB.\n"
+    "// Zotero : serveur et permissions zotero_* ecrits par detect_kilo (LAB_WEB).\n"
 )
 
 
@@ -703,10 +998,15 @@ def substitutions() -> dict[str, str]:
         "Scripts/python.exe" if os.name == "nt" else "bin/python"
     )
     python_web = venv_web if venv_web.is_file() else python
+    venv_zotero = HOME / ".venv-zotero" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    python_zotero = venv_zotero.as_posix()
     return {
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
         "{{PYTHON}}": python.as_posix(),
         "{{PYTHON_WEB}}": python_web.as_posix(),
+        "{{PYTHON_ZOTERO}}": python_zotero,
         "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
         "{{ALBERT_URL}}": env_value(
             "LAB_ALBERT_URL", "https://A-RENSEIGNER-albert/v1"
@@ -756,6 +1056,8 @@ def build_config() -> tuple[dict[str, Any], list[str]]:
         config["agent"] = render_agents(agents, subs)
     apply_lab_agent_policy(config)
     apply_lab_web(config, subs)
+    apply_lab_zotero(config, subs)
+    apply_zotero_read_guards(config)
 
     todo = [
         key.strip("{}")
@@ -1346,6 +1648,9 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
 
     merged = deep_merge(existing or {}, config)
     cleanup_web_permissions(merged, config)
+    cleanup_zotero_permissions(merged, config)
+    disable_foreign_zotero_servers(merged)
+    apply_zotero_read_guards(merged)
     system_notes = repair_system_agents(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)

@@ -29,7 +29,8 @@
   Retire le raccourci menu Demarrer des raccourcis clavier agent-lab.
 
 .PARAMETER InstallWeb
-  Installe scix-mcp dans node_modules-web (npm, version figee) et pip install -r requirements-web.txt.
+  Installe scix-mcp dans node_modules-web (npm, version figee), pip install -r requirements-web.txt,
+  et le serveur Zotero local dans .venv-zotero (requirements-zotero.lock.txt).
 
 .EXAMPLE
   .\install.ps1 -InstallWeb
@@ -182,6 +183,51 @@ if ($InstallWeb) {
         Die 'pip requirements-web a echoue' "$VenvWebPy -m pip install -r requirements-web.lock.txt"
     }
     Ok "node_modules-web (npm ci) et .venv-web (papers MCP) installes"
+
+    Step '3z' 'Serveur Zotero local (lecture seule)'
+    $Zlock = Join-Path $Home_ 'requirements-zotero.lock.txt'
+    if (-not (Test-Path $Zlock)) {
+        Die 'verrou Zotero incomplet' 'git pull ; requirements-zotero.lock.txt doit etre versionne'
+    }
+    $zlockText = Get-Content $Zlock -Raw
+    if ($zlockText -notmatch '(?m)^zotero-mcp-server==') {
+        Die 'verrou Zotero incomplet' 'git pull ; requirements-zotero.lock.txt doit etre versionne'
+    }
+    $VenvZotero = Join-Path $Home_ '.venv-zotero'
+    $VenvZoteroPy = Join-Path $VenvZotero 'Scripts\python.exe'
+    if (-not (Test-Path $VenvZoteroPy)) {
+        & $VenvPy -m venv $VenvZotero
+        if (-not (Test-Path $VenvZoteroPy)) {
+            Die 'creation .venv-zotero impossible' "verifier les droits sur $Home_"
+        }
+    }
+    if ($Offline) {
+        $vendorZ = Join-Path $Home_ 'vendor-zotero'
+        if (-not (Test-Path $vendorZ)) {
+            $wheelCmd = "$VenvZoteroPy -m pip wheel --no-deps -r requirements-zotero.lock.txt -w vendor-zotero"
+            Die 'vendor-zotero absent' "sur une machine connectee : $wheelCmd"
+        }
+        $pyVer = & $VenvPy -c "import sys;print('%d.%d'%sys.version_info[:2])"
+        $verFile = Join-Path $vendorZ 'PYTHON_VERSION'
+        if (-not (Test-Path $verFile)) {
+            Die 'vendor-zotero construit pour un autre Python' "reconstruire vendor-zotero avec Python $pyVer"
+        }
+        $builtFor = (Get-Content $verFile -Raw).Trim()
+        if ($builtFor -ne $pyVer) {
+            Die 'vendor-zotero construit pour un autre Python' "reconstruire vendor-zotero avec Python $pyVer"
+        }
+        & $VenvZoteroPy -m pip install --require-virtualenv --no-index --find-links $vendorZ --no-deps -r $Zlock --disable-pip-version-check
+    } else {
+        & $VenvZoteroPy -m pip install --require-virtualenv --no-deps -r $Zlock --disable-pip-version-check
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Die 'pip requirements-zotero a echoue' "$VenvZoteroPy -m pip install --no-deps -r requirements-zotero.lock.txt"
+    }
+    & $VenvZoteroPy -m pip check
+    if ($LASTEXITCODE -ne 0) {
+        Die 'pip check .venv-zotero a echoue' '& $VenvZoteroPy -m pip check'
+    }
+    Ok ".venv-zotero (serveur Zotero) installe"
 }
 
 # Navigateur pour mermaid : Edge/Chrome systeme, sinon Chromium Playwright.
@@ -402,4 +448,14 @@ Etapes suivantes, dans l'ordre :
   5. Une fois par machine : .\acceptance.ps1 puis derouler docs/ACCEPTANCE.md dans Kilo.
      Doc complete : docs/README.md
 "@
+if ($InstallWeb) {
+    Write-Host @"
+
+Web et Zotero (option -InstallWeb) :
+  a. Zotero 7 ouvert, Reglages > Avances > autoriser les autres applications de cet ordinateur.
+  b. Dans .env : LAB_WEB=1 (web et Zotero), puis .\install.ps1 -ApplyConfig
+  c. FERMER et rouvrir VS Code, puis python doctor.py (lignes web et Zotero).
+  d. Fermer VS Code avant de relancer -InstallWeb (les serveurs gardent leurs DLL).
+"@
+}
 exit $doctor

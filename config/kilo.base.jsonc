@@ -118,6 +118,8 @@
       "enabled": true,
       "timeout": 600000
     }
+    // Le serveur zotero (lecture seule, 127.0.0.1:23119) est ajoute par detect_kilo.py
+    // si LAB_WEB=1. Voir docs/reference.md.
   },
 
   // --- Commandes / : les rituels qu'on ne retape pas ---------------------
@@ -237,6 +239,7 @@
       // Derniere regle qui matche : les refus d'images sont APRES `*`.
       // `vision` n'a pas ces refus : son `*` rouvre la lecture des pixels.
       "*": "allow",
+      "mcp:*": "deny",
       "**/*.png": "deny",
       "**/*.jpg": "deny",
       "**/*.jpeg": "deny",

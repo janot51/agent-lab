@@ -1,11 +1,13 @@
 .venv/
 .venv-web/
+.venv-zotero/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 tests/fixtures/generated/
 config/build/
 /vendor/
+/vendor-zotero/
 .env
 *.log
 films/

@@ -2549,3 +2549,222 @@ def test_web_fiabilite_rules_chef_eliza_parity():
     for marker in WEB_FIABILITE_MARKERS:
         assert marker in chef, marker
         assert marker in eliza, marker
+
+
+def _zotero_all_keys() -> tuple[str, ...]:
+    return detect_kilo.ZOTERO_ASK_TOOLS + detect_kilo.ZOTERO_DENY_TOOLS
+
+
+def _config_with_zotero(monkeypatch, lab_web: str) -> dict:
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_WEB", lab_web)
+    config, _ = detect_kilo.build_config()
+    return config
+
+
+def test_zotero_server_absent_when_off(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "0")
+    assert detect_kilo.MCP_ZOTERO not in config.get("mcp", {})
+
+
+def test_zotero_server_declared_local_stdio(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    spec = config["mcp"][detect_kilo.MCP_ZOTERO]
+    assert spec["type"] == "local"
+    cmd = spec["command"]
+    assert ".venv-zotero" in cmd[0]
+    assert cmd[1:] == ["-m", "zotero_mcp.cli", "serve", "--transport", "stdio"]
+    assert spec.get("cwd") == detect_kilo.substitutions()["{{AGENT_LAB_HOME}}"]
+    assert spec["timeout"] == 60000
+
+
+def test_zotero_environment_is_local_only(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    env = config["mcp"][detect_kilo.MCP_ZOTERO]["environment"]
+    assert env == detect_kilo.ZOTERO_ENVIRONMENT
+    assert env["ZOTERO_API_KEY"] == ""
+    assert env["ZOTERO_WEBDAV_URL"] == ""
+    dumped = json.dumps(env)
+    assert "{env:" not in dumped
+    assert "http://" not in dumped and "https://" not in dumped
+
+
+def test_zotero_python_is_dedicated_venv(monkeypatch, tmp_path):
+    fake = tmp_path / "home"
+    fake.mkdir()
+    if os.name == "nt":
+        zot = fake / ".venv-zotero" / "Scripts" / "python.exe"
+    else:
+        zot = fake / ".venv-zotero" / "bin" / "python"
+    zot.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(detect_kilo, "HOME", fake)
+    _c0_env_neutral(monkeypatch)
+    subs = detect_kilo.substitutions()
+    assert subs["{{PYTHON_ZOTERO}}"] == zot.as_posix()
+    assert "/.venv/" not in subs["{{PYTHON_ZOTERO}}"]
+    assert subs["{{PYTHON_ZOTERO}}"] != subs["{{PYTHON}}"]
+
+
+@pytest.mark.parametrize("lab_web", ("0", "1"))
+def test_zotero_follows_lab_web(monkeypatch, lab_web):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_WEB", lab_web)
+    monkeypatch.setenv("LAB_ZOTERO", "1")
+    config, _ = detect_kilo.build_config()
+    names = {detect_kilo.MCP_SCIX, detect_kilo.MCP_PAPERS, detect_kilo.MCP_ZOTERO}
+    present = names <= set(config.get("mcp", {}))
+    if lab_web == "1":
+        assert present
+    else:
+        assert not present
+    assert not hasattr(detect_kilo, "lab_zotero_enabled")
+
+
+def test_zotero_tool_counts_match_decision_2():
+    assert len(detect_kilo.ZOTERO_ASK_TOOLS) == 16
+    assert len(detect_kilo.ZOTERO_DENY_TOOLS) == 18
+    assert detect_kilo.ZOTERO_TOOL_COUNT == 34
+    ask_set = set(detect_kilo.ZOTERO_ASK_TOOLS)
+    deny_set = set(detect_kilo.ZOTERO_DENY_TOOLS)
+    assert not ask_set & deny_set
+    assert len(ask_set | deny_set) == 34
+    for suffix in (
+        "get_item_children",
+        "get_item_fulltext",
+        "read_pdf_pages",
+        "get_notes",
+        "get_annotations",
+    ):
+        assert f"zotero_zotero_{suffix}" in ask_set
+    for suffix in (
+        "synthesize_annotations",
+        "export_bibliography",
+        "write_capabilities",
+        "manage_note",
+    ):
+        assert f"zotero_zotero_{suffix}" in deny_set
+
+
+def test_zotero_off_denies_everything(monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_WEB", "0")
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    agents = (
+        "chef",
+        "eliza",
+        "qa",
+        "ingest",
+        "deliver",
+        "lint",
+        "vision",
+        "grok",
+        "code",
+    )
+    for agent in agents:
+        for key in _zotero_all_keys():
+            assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "deny"
+            assert detect_kilo.kilo_tool_disabled(config, agent, key)
+
+
+def test_zotero_ask_and_deny_when_on(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    for agent in ("chef", "eliza"):
+        for key in detect_kilo.ZOTERO_ASK_TOOLS:
+            assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "ask"
+            assert not detect_kilo.kilo_tool_disabled(config, agent, key)
+        for key in detect_kilo.ZOTERO_DENY_TOOLS:
+            assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "deny"
+            assert detect_kilo.kilo_tool_disabled(config, agent, key)
+        assert (
+            detect_kilo.kilo_evaluate_action(
+                config, agent, "zotero_zotero_semantic_search", "*"
+            )
+            == "deny"
+        )
+
+
+def test_zotero_and_web_keys_do_not_overlap():
+    for key in _zotero_all_keys():
+        assert not detect_kilo.is_web_permission_key(key)
+    for key in detect_kilo.web_permission_key_names():
+        assert not detect_kilo.is_zotero_permission_key(key)
+
+
+@pytest.mark.parametrize("lab_web", ("0", "1"))
+def test_read_mcp_resources_denied(monkeypatch, lab_web):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_WEB", lab_web)
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    for agent in (
+            "chef",
+            "eliza",
+            "grok",
+            "qa",
+            "ingest",
+            "deliver",
+            "vision",
+            "code",
+    ):
+        assert (
+            detect_kilo.kilo_evaluate_action(
+                config, agent, "read", "mcp:zotero:zotero://collections"
+            )
+            == "deny"
+        )
+    read = config["permission"]["read"]
+    keys = list(read.keys())
+    assert keys.index("*") < keys.index("mcp:*")
+
+
+def test_requirements_zotero_pinned():
+    req = (HOME / "requirements-zotero.txt").read_text(encoding="utf-8")
+    for line in req.splitlines():
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        assert "[" not in line
+        assert "==" in line
+    for name in (
+        "zotero-mcp-server",
+        "fastmcp",
+        "mcp",
+        "pyzotero",
+        "pdf-inspector",
+        "python-dotenv",
+    ):
+        assert f"{name}==" in req
+    assert "zotero" not in (HOME / "requirements.txt").read_text(encoding="utf-8")
+    assert "zotero" not in (HOME / "requirements-web.txt").read_text(encoding="utf-8")
+
+
+def test_requirements_zotero_lock_complete():
+    req = (HOME / "requirements-zotero.txt").read_text(encoding="utf-8")
+    lock = (HOME / "requirements-zotero.lock.txt").read_text(encoding="utf-8")
+    for line in req.splitlines():
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        name, ver = line.split("==", 1)
+        assert f"{name}=={ver}" in lock
+    assert "zotero-mcp-server==" in lock
+
+
+def test_env_example_zotero_follows_lab_web():
+    text = (HOME / ".env.example").read_text(encoding="utf-8")
+    assert "Zotero" in text
+    assert "LAB_ZOTERO" not in text
+    assert "ZOTERO_API_KEY" not in text
+    assert "ZOTERO_WEBDAV" not in text
+
+
+def test_install_ps1_zotero_in_install_web():
+    text = (HOME / "install.ps1").read_text(encoding="utf-8")
+    assert "Step '3z'" in text
+    assert text.index("Step '3w'") < text.index("Step '3z'")
+    assert ".venv-zotero" in text
+    assert "requirements-zotero.lock.txt" in text
+    assert "zotero-mcp-server==" in text
+    assert "--no-deps" in text
+    assert "pip check" in text
+    assert "vendor-zotero" in text
+    assert "InstallZotero" not in text
