@@ -679,6 +679,29 @@ Code 0 = propre.
 Colle [premiere-session.md](premiere-session.md) tel quel, dossier d’affaire
 ouvert.
 
+### Relire une trace Kilo
+
+Pour parcourir une session Kilo Code sans rouvrir le chat : lecture **seule** de
+`%USERPROFILE%\.local\share\kilo\kilo.db` (ou le chemin de `kilo db path`).
+Le HTML généré est autonome (CSS/JS inline) et est écrit hors affaire.
+
+```powershell
+cd $env:AGENT_LAB_HOME
+.\lab.ps1 trace -List          # id, date, agent, modèle, dossier
+.\lab.ps1 trace                # dernière session → navigateur
+.\lab.ps1 trace -Session ses_…  # session précise
+```
+
+Équivalent direct :
+
+```powershell
+python $env:AGENT_LAB_HOME\tools\agentlab_trace.py --list
+python $env:AGENT_LAB_HOME\tools\agentlab_trace.py --session ses_…
+```
+
+Fichier par défaut : `%LOCALAPPDATA%\agent-lab\traces\<id>.html`. Base absente ou
+verrouillée : `KILO_DB` vers un fichier existant, fermer Kilo puis réessayer.
+
 ### Si ça coince
 
 | Symptôme | Ce que tu fais |

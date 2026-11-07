@@ -36,6 +36,7 @@ bloquent pas.
 | Infobulle « Aucun fichier sélectionné » (Win+Alt+A) | Aucun fichier sélectionné dans l'Explorateur actif | Sélectionner un ou plusieurs fichiers, pas seulement un dossier |
 | Win+Alt+O ne copie rien dans le terminal VS Code | `Ctrl+Insert` non pris en charge dans ce terminal | Changer `CopyKeys` en tête de `tools/agent-lab.ahk` (ex. autre combinaison de copie) |
 | Affaire « courante » inattendue | Journal ou dernier choix Envoyer vers | Journal : `%LOCALAPPDATA%\agent-lab\logs\agentlab.log` ; dernier choix sélecteur : `%LOCALAPPDATA%\agent-lab\last-case.json` |
+| Trace : base introuvable ou verrouillée | Mauvais chemin, Kilo ouvert sur le WAL | `kilo db path` ; fermer le chat Kilo ; `$env:KILO_DB = '…\kilo.db'` si besoin ; relancer `.\lab.ps1 trace` |
 | Menu Kilo : ingest / deliver / qa visibles en plus d'Eliza, Chef, vision | `LAB_SINGLE_AGENT=0` ou vieux `kilo.jsonc` | `.env` : `LAB_SINGLE_AGENT=1`, puis `install.ps1 -ApplyConfig`, fermer rouvrir Kilo. Repli voulu : laisser `=0` |
 | Capture d'une figure PDF sans parent | `kind` oublié, ou `kind=original` deviné au collage | Le collage depuis le chat refuse `kind=original`. Relancer sans `kind`, demander, puis au tour suivant `dest`+`kind`. Extrait : `kind=excerpt` `from_file=sources/<pdf>` |
 | Image cassée dans `output/*.md` | Lien `sources/…` relatif au fichier, pas à l'affaire | Coller `../sources/images/…` (ligne `markdown_from_output` du tool) |
