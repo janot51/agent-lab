@@ -82,11 +82,18 @@ def main(argv: list[str] | None = None) -> int:
     config = kilo_traces.load_kilo_config(args.config)
     mcp_names = kilo_traces.mcp_tool_names(config)
 
-    try:
-        detail = kilo_traces.load_session(conn, session_id, mcp_names=mcp_names)
-    except kilo_traces.TraceError as exc:
-        print(exc, file=sys.stderr)
-        return exc.code
+    sessions_detail: dict[str, dict] = {}
+    for s in sessions:
+        try:
+            sessions_detail[s["id"]] = kilo_traces.load_session(
+                conn, s["id"], mcp_names=mcp_names
+            )
+        except kilo_traces.TraceError:
+            continue
+    if session_id not in sessions_detail:
+        print(f"Session inconnue : {session_id}", file=sys.stderr)
+        return kilo_traces.EXIT_NO_SESSION
+    detail = sessions_detail[session_id]
 
     alerts: list[dict] = []
     permissions_note: str | None = None
@@ -105,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     html_text = kilo_traces.render_html(
         sessions,
         detail,
-        sessions_detail={session_id: detail},
+        sessions_detail=sessions_detail,
         alerts=alerts or None,
         permissions_note=permissions_note,
     )
