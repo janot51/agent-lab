@@ -2768,3 +2768,287 @@ def test_install_ps1_zotero_in_install_web():
     assert "pip check" in text
     assert "vendor-zotero" in text
     assert "InstallZotero" not in text
+
+
+def test_zotero_permission_block_order(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    perm = config["permission"]
+    keys = list(perm.keys())
+    assert keys.index("papers_search_arxiv") < keys.index("zotero_*")
+    assert keys.index("zotero_*") < keys.index(detect_kilo.ZOTERO_DENY_TOOLS[0])
+    deny_end = keys.index(detect_kilo.ZOTERO_DENY_TOOLS[-1])
+    ask_start = keys.index(detect_kilo.ZOTERO_ASK_TOOLS[0])
+    assert deny_end < ask_start
+
+
+def test_zotero_never_allow(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+
+    def no_allow(perm: dict) -> None:
+        for key, val in perm.items():
+            if detect_kilo.is_zotero_permission_key(key):
+                assert val != "allow"
+                if isinstance(val, dict):
+                    assert "allow" not in val.values()
+
+    no_allow(config.get("permission") or {})
+    for spec in (config.get("agent") or {}).values():
+        if isinstance(spec, dict) and isinstance(spec.get("permission"), dict):
+            no_allow(spec["permission"])
+    mcp_json = HOME / "config" / "mcp.json"
+    if mcp_json.is_file():
+        assert "zotero" not in mcp_json.read_text(encoding="utf-8").lower()
+
+
+def test_zotero_global_rules_deny_for_native_agent(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    for agent in ("code", "general"):
+        for key in detect_kilo.ZOTERO_DENY_TOOLS:
+            assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "deny"
+        assert (
+            detect_kilo.kilo_evaluate_action(
+                config, agent, "zotero_zotero_semantic_search", "*"
+            )
+            == "deny"
+        )
+
+
+def test_non_chef_agents_have_no_zotero(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    for name in detect_kilo.ZOTERO_AGENTS_DENY:
+        if config["agent"][name].get("disable"):
+            continue
+        for key in _zotero_all_keys():
+            assert detect_kilo.kilo_evaluate_action(config, name, key, "*") == "deny"
+
+
+def test_zotero_skips_disabled_agents(monkeypatch):
+    for lab_web in ("0", "1"):
+        for model_grok in ("", "xai/x"):
+            _c0_env_neutral(monkeypatch)
+            monkeypatch.setenv("LAB_WEB", lab_web)
+            monkeypatch.setenv("MODEL_GROK", model_grok)
+            config, _ = detect_kilo.build_config()
+            if model_grok == "":
+                assert config["agent"]["grok"] == {"disable": True}
+            for name in detect_kilo.DISABLED_KILO_AGENTS:
+                if name in detect_kilo.SYSTEM_KILO_AGENTS:
+                    continue
+                assert config["agent"][name] == {"disable": True}
+
+
+def test_zotero_cleanup_reorders_trapped_user_keys(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "permission": {
+            "zotero_*": "allow",
+            "zotero_zotero_search_items": "allow",
+            "zotero_zotero_delete_item": {"*": "allow"},
+            "zotero_zotero_manage_note": {"*": "allow"},
+            "zotero_zotero_get_item_children": {"*": "allow"},
+            "zotero_zotero_get_item_fulltext": "ask",
+            "zotero_trap_perso": "allow",
+        },
+        "agent": {
+            "eliza": {
+                "permission": {
+                    "zotero_*": "allow",
+                    "zotero_zotero_search_items": "allow",
+                }
+            }
+        },
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(config, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    perm = written["permission"]
+    assert perm.get("zotero_*") == "deny"
+    assert perm.get("zotero_zotero_search_items") == "ask"
+    assert perm.get("zotero_zotero_delete_item") == "deny"
+    keys = list(perm.keys())
+    assert keys.index("zotero_*") < keys.index("zotero_zotero_delete_item")
+    assert keys.index("zotero_zotero_delete_item") < keys.index(
+        "zotero_zotero_search_items"
+    )
+    assert (
+        detect_kilo.kilo_evaluate_action(
+            written, "eliza", "zotero_zotero_search_items", "*"
+        )
+        == "ask"
+    )
+    assert not any(
+        detect_kilo.is_zotero_permission_key(k) and v == "allow"
+        for k, v in written.get("permission", {}).items()
+    )
+    assert "permission corrigee" in capsys.readouterr().out
+
+
+def test_foreign_zotero_servers_are_disabled(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "mcp": {
+            "zotero-mcp": {
+                "type": "local",
+                "command": ["uvx", "zotero-mcp"],
+                "enabled": True,
+            },
+            "autre": {"type": "local", "command": ["node", "x.js"], "enabled": True},
+        }
+    }
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert written["mcp"]["zotero-mcp"]["enabled"] is False
+    assert written["mcp"]["autre"]["enabled"] is True
+    assert "serveur MCP desactive" in capsys.readouterr().out
+
+
+def test_user_zotero_server_is_replaced_or_removed(monkeypatch, tmp_path):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_WEB", "1")
+    config_on, _ = detect_kilo.build_config()
+    monkeypatch.setenv("LAB_WEB", "0")
+    config_off, _ = detect_kilo.build_config()
+    existing = {
+        "mcp": {
+            "zotero": {
+                "type": "local",
+                "command": ["uvx", "zotero-mcp"],
+                "enabled": True,
+            }
+        }
+    }
+    (tmp_path / "kilo.jsonc").write_text(json.dumps(existing) + "\n", encoding="utf-8")
+    detect_kilo.apply_v7(config_on, tmp_path, force=False)
+    on = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert "uvx" not in on["mcp"]["zotero"]["command"]
+    assert ".venv-zotero" in on["mcp"]["zotero"]["command"][0]
+    detect_kilo.apply_v7(config_off, tmp_path, force=False)
+    off = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert detect_kilo.MCP_ZOTERO not in off.get("mcp", {})
+
+
+def test_zotero_read_guards_after_merge(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_WEB", "1")
+    config, _ = detect_kilo.build_config()
+    existing = {
+        "permission": {
+            "read": {"*": "allow", "**/*.pdf": "deny"},
+        },
+        "agent": {
+            "eliza": {"permission": {"read": {"*": "allow", ".venv/**": "deny"}}},
+        },
+    }
+    (tmp_path / "kilo.jsonc").write_text(json.dumps(existing) + "\n", encoding="utf-8")
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    read = written["permission"]["read"]
+    keys = list(read.keys())
+    assert keys.index("*") < keys.index("mcp:*")
+    eliza_read = written["agent"]["eliza"]["permission"]["read"]
+    if any(".venv-web" in k for k in eliza_read):
+        web_key = next(k for k in eliza_read if ".venv-web" in k)
+        ek = list(eliza_read.keys())
+        assert ek.index(web_key) < ek.index("**/.venv-zotero/**")
+    detect_kilo.apply_v7(config, tmp_path, force=False)
+    assert _load_jsonc(tmp_path / "kilo.jsonc") == written
+
+
+def test_agents_deny_reading_zotero_venv(monkeypatch):
+    config = _config_with_zotero(monkeypatch, "1")
+    monkeypatch.setenv("MODEL_GROK", "xai/x")
+    config, _ = detect_kilo.build_config()
+    path = f"{HOME.as_posix()}/.venv-zotero/Lib/site-packages/x.py"
+    for agent in ("chef", "eliza", "grok"):
+        assert (
+            detect_kilo.kilo_evaluate_action(config, agent, "read", path) == "deny"
+        )
+
+
+def test_agent_files_carry_no_zotero_rule():
+    for path in (HOME / "agents").glob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        front = text.split("---", 2)[1] if text.startswith("---") else text
+        assert "zotero" not in front.lower()
+        assert "mcp:*" not in front
+        assert ".venv-zotero" not in front
+
+
+def test_requirements_zotero_lock_platform_markers():
+    lock = (HOME / "requirements-zotero.lock.txt").read_text(encoding="utf-8")
+    lines = [
+        ln.strip()
+        for ln in lock.splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    win32 = {
+        "pywin32==312; sys_platform == \"win32\"",
+        "pywin32-ctypes==0.2.3; sys_platform == \"win32\"",
+        'tzdata==2026.6; sys_platform == "win32"',
+        'tzlocal==5.4.5; sys_platform == "win32"',
+    }
+    linux = {
+        'jeepney==0.9.0; sys_platform == "linux"',
+        'SecretStorage==3.5.0; sys_platform == "linux"',
+    }
+    for want in win32 | linux:
+        assert want in lines
+    for line in lines:
+        if ";" in line:
+            base, marker = line.split(";", 1)
+            assert marker.strip() in (
+                'sys_platform == "linux"',
+                'sys_platform == "win32"',
+            )
+        else:
+            assert "==" in line
+        assert "colorama" not in line
+
+
+def test_biblio_skill_zotero_before_web():
+    text = (HOME / "skills" / "biblio" / "SKILL.md").read_text(encoding="utf-8")
+    assert text.index("Zotero") < text.index("websearch")
+
+
+def test_biblio_template_mentions_zotero_first(built: dict):
+    cmd = built["command"]["biblio"]
+    assert "Zotero" in cmd["description"]
+    assert "bibliothèque Zotero d'abord" in cmd["template"]
+    assert "Si LAB_WEB=0, dis-le et reste dans l'affaire." in cmd["template"]
+
+
+def test_docs_document_zotero_with_lab_web():
+    ref = (HOME / "docs" / "reference.md").read_text(encoding="utf-8")
+    assert "Zotero" in ref
+    assert "LAB_WEB" in ref
+    assert "-InstallWeb" in ref
+    assert "Albert" in ref
+    assert "Sidonie" in ref
+    assert "LAB_ZOTERO" not in ref
+    assert "InstallZotero" not in ref
+    assert "ZOTERO_API_KEY" not in ref
+
+
+def test_qa_prompts_list_local_and_invalid_url():
+    for rel in ("skills/lab-qa/SKILL.md", "agents/qa.md"):
+        text = (HOME / rel).read_text(encoding="utf-8")
+        start = text.index("`WEB_REF` bloquant")
+        end = text.index("LIVRABLE À REPRENDRE", start)
+        block = text[start:end]
+        assert "locale" in block
+        assert "invalide" in block
+
+
+def test_harness_demande_refuses_zotero_content():
+    text = (HOME / "skills" / "harness-demande" / "SKILL.md").read_text(encoding="utf-8")
+    assert "Zotero" in text or "zotero" in text

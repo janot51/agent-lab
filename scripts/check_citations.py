@@ -44,13 +44,14 @@ Codes de sortie
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 VERSION = "1.0.0"
 
@@ -626,17 +627,29 @@ def parse_web_definitions(text: str, file_path: str) -> WebDefinitions:
                 )
             )
         elif url:
-            url_issue = _web_definition_url_issue(url)
-            if url_issue:
+            try:
+                host = urllib.parse.urlsplit(url).hostname or ""
+            except ValueError:
                 ref_findings.append(
                     Finding(
                         level="violation",
                         code="WEB_REF",
                         path=file_path,
                         line=line_no,
-                        message=f"{web_id} : {url_issue}",
+                        message=f"{web_id} : URL invalide, pas une source verifiable",
                     )
                 )
+            else:
+                if _is_local_host(host):
+                    ref_findings.append(
+                        Finding(
+                            level="violation",
+                            code="WEB_REF",
+                            path=file_path,
+                            line=line_no,
+                            message=f"{web_id} : URL locale, pas une source verifiable",
+                        )
+                    )
         definitions[web_id] = url
         definition_lines[web_id] = line_no
     return WebDefinitions(definitions, definition_lines, bounds, ref_findings)
@@ -647,23 +660,18 @@ def web_url_for(web_id: str, web_defs: dict[str, str]) -> str:
     return url if url else "(URL non definie dans References externes)"
 
 
-def _web_definition_url_issue(url: str) -> str | None:
+def _is_local_host(host: str) -> bool:
+    host = host.rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
     try:
-        parts = urlsplit(url)
+        ip = ipaddress.ip_address(host)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return bool(ip.is_loopback or ip.is_unspecified)
     except ValueError:
-        return "URL invalide"
-    if not parts.scheme or not parts.netloc:
-        return "URL invalide"
-    host = (parts.hostname or "").lower().rstrip(".")
-    if host in ("localhost", "0.0.0.0", "::", "::1"):
-        return "URL locale"
-    if host.endswith(".localhost"):
-        return "URL locale"
-    if host.startswith("127."):
-        return "URL locale"
-    if "::ffff:127." in host:
-        return "URL locale"
-    return None
+        pass
+    return re.fullmatch(r"127(\.[0-9]*)+", host) is not None
 
 
 def is_conclusion(extract: Path) -> bool:

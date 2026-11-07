@@ -573,17 +573,12 @@ def cleanup_zotero_permissions(merged: dict[str, Any], patch: dict[str, Any]) ->
         append_zotero_permission_block(
             perm, block_enabled, deny_only=deny_only
         )
-        for key in set(before) | zotero_permission_key_names():
-            if key not in perm:
-                continue
-            new = _permission_action_repr(perm[key])
-            old = before.get(key)
-            if old is not None and old != new:
+        after_keys = {k for k in perm if is_zotero_permission_key(k)}
+        for key in sorted(set(before) | after_keys):
+            new = _permission_action_repr(perm.get(key, ""))
+            old = before.get(key, "?")
+            if old != new:
                 print(f"permission corrigee : {label}{key} ({old} -> {new})")
-            elif old is None and key in before:
-                continue
-            elif old is None and key not in zotero_permission_key_names():
-                print(f"permission corrigee : {label}{key} (piege -> deny)")
 
     perm = merged.setdefault("permission", {})
     merge_block(perm, "", enabled)

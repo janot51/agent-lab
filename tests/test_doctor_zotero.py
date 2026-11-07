@@ -1,6 +1,7 @@
 """Contrôles doctor Zotero (mocks, pas de réseau ni Zotero réel)."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -68,3 +69,35 @@ def test_zotero_import_timeout_is_reported(monkeypatch, tmp_path):
     assert "timeout (60s)" in chk.detail
     assert "ligne deux" in chk.detail
     assert "b'" not in chk.detail
+
+
+def test_zotero_allow_in_opencode_json_is_critical(monkeypatch, tmp_path):
+    monkeypatch.setenv("LAB_WEB", "0")
+    monkeypatch.setattr(dr, "HOME", tmp_path)
+    cfg_dir = tmp_path / ".config" / "kilo"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "opencode.json").write_text(
+        json.dumps({"permission": {"zotero_zotero_search_items": "allow"}}),
+        encoding="utf-8",
+    )
+
+    report = detect_kilo.inspect()
+    dialect, _, _ = detect_kilo.decide(report)
+
+    def fake_target(report_in, dialect_in):
+        return cfg_dir
+
+    monkeypatch.setattr(detect_kilo, "target_root", fake_target)
+    doc = dr.Doctor()
+    dr.check_zotero(doc)
+    chk = next(c for c in doc.checks if c.name == "Permissions zotero allow dans config Kilo")
+    assert chk.critical is True
+    assert "opencode.json" in chk.detail
+    assert "retirer la cle a la main" in (chk.fix or "")
+
+
+def test_doctor_never_imports_zotero_mcp_in_main_venv():
+    text = (HOME / "doctor.py").read_text(encoding="utf-8")
+    assert "import zotero_mcp" not in text.split('"""', 1)[-1].replace(
+        'import zotero_mcp.cli', ""
+    )

@@ -941,6 +941,7 @@ def test_web_definition_local_url_is_violation(tmp_path: Path):
         web_refs = [f for f in report["findings"] if f["code"] == "WEB_REF"]
         assert len(web_refs) == 1
         assert "URL locale" in web_refs[0]["message"]
+        assert "pas une source verifiable" in web_refs[0]["message"]
 
 
 def test_web_definition_invalid_url_is_violation(tmp_path: Path):
@@ -953,7 +954,26 @@ def test_web_definition_invalid_url_is_violation(tmp_path: Path):
     code, report = check(case)
     assert code == 1
     assert any(
-        f["code"] == "WEB_REF" and "URL invalide" in f["message"]
+        f["code"] == "WEB_REF"
+        and "URL invalide" in f["message"]
+        and "pas une source verifiable" in f["message"]
+        for f in report["findings"]
+    )
+
+
+def test_public_host_starting_like_local_is_valid(tmp_path: Path):
+    case = make_case(tmp_path)
+    (case / "output" / "note.md").write_text(
+        "x [W1] [W2] [W3].\n\n## Références externes\n"
+        "W1. A — https://127.example.org/x — consulté le 2026-11-01\n"
+        "W2. B — https://127.example.com/x — consulté le 2026-11-01\n"
+        "W3. C — https://localhost.example.org/x — consulté le 2026-11-01\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert not any(
+        f["code"] == "WEB_REF" and "URL locale" in f["message"]
         for f in report["findings"]
     )
 

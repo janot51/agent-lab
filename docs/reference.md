@@ -93,6 +93,23 @@ Refusés pour toute valeur de `LAB_WEB` : `papers_*`, `papers_download_*`,
 PubMed, bioRxiv, Semantic Scholar et le téléchargement de PDF restent donc
 fermés, même si le paquet les contient.
 
+## Serveur MCP `zotero` (lecture seule locale)
+
+Déclaré par `detect_kilo.py` quand `LAB_WEB=1`, installé dans `.venv-zotero`
+via `install.ps1 -InstallWeb` (`requirements-zotero.lock.txt`). Avec
+`LAB_WEB=0`, le serveur est absent et tous les outils `zotero_*` sont en `deny`.
+Avec `LAB_WEB=1`, `chef` et `eliza` ont `ask` sur **16** outils de lecture
+(métadonnées, notes, texte complet, pages PDF) ; **18** outils d'écriture,
+diagnostic et synthèse sont en `deny` nommé. Les autres agents restent en
+`deny`. Lecture des ressources MCP (`mcp:zotero:…`) refusée via `read` (`mcp:*`
+en `deny` juste après `*`). Aucune clé API Zotero ni WebDAV : mode local
+127.0.0.1:23119 uniquement. Le contenu lu (notes, PDF) part vers le fournisseur
+LLM configuré (Albert ou Sidonie) : chaque appel est approuvé par l'utilisateur.
+Les commandes `zotero:zotero_*` du menu `/` ne sont pas des raccourcis supportés.
+Doctor : `python doctor.py` (ligne Zotero, handshake 34 outils si Zotero 7 ouvert).
+`WEB_REF` signale aussi une définition `Wn` à **URL locale** ou **URL invalide**
+dans `## References externes`.
+
 ## Commandes `/`
 
 Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
@@ -106,7 +123,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/reprendre` | `eliza` | Reprise via `case_digest(kind="reprise")` : liste, choix utilisateur, puis NOTES → reprise → livrable ; `$ARGUMENTS` = nom partiel ou `liste` |
 | `/noter` | `eliza` | `case_digest(kind="reprise", files="noter:…")` : consigne un point sous « En attente : » de la reprise, sans le traiter ni toucher au livrable ; `$ARGUMENTS` = `<nom> <point>` ; sans nom valide, liste les notes |
 | `/retour` | `eliza` | Dépose une demande d'amélioration dans `demandes/` via le skill `harness-demande`, puis s'arrête. N'édite pas le harnais |
-| `/biblio` | `eliza` | Recherche web (`LAB_WEB=1`) : skill `biblio`, URLs en clair, étiquettes `[Wn]` + section `## References externes`. Pas une preuve extract. `$ARGUMENTS` = consigne |
+| `/biblio` | `eliza` | `LAB_WEB=1` : bibliothèque Zotero d'abord, puis web (skill `biblio`), URLs en clair, `[Wn]` + `## References externes` (DOI/https, `zotero://select/…`, date). Pas une preuve extract. `$ARGUMENTS` = consigne |
 | `/tableau` | `chef` | Tableau de bord projet (`TABLEAU.md`), `$ARGUMENTS` = consigne |
 | `/lint` | `lint` | `case_lint` seul (Flash), verdict non adouci |
 | `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
@@ -155,7 +172,7 @@ pas chargée. Ne pas l'adoucir.
 | `CONFLUENCE_VERIFY_SSL` | Défaut `false` (instance CNES) | `wiki.py` |
 | `MAIL_PST` | Au plus 16 chemins de PST, séparés par `;` | `mail.py` (env puis `.env`). Hors liste : refus. Noms de portée : `Archive_YYYY.pst`, `Courrier-recent.pst`. `mail.py index` ne relit un fichier que si sa taille ou sa date a changé |
 | `MAIL_INDEX_DIR` | Dossier de l'index. Défaut `%LOCALAPPDATA%\agent-lab\mail-index` | `mail.py` |
-| `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*` et `papers_*` en `deny`. `1` : `ask` sur les outils listés à la section scix / papers | `detect_kilo.py` au `--apply` |
+| `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*`, `papers_*` et serveur `zotero` absents, tout `zotero_*` en `deny`. `1` : `ask` sur scix, papers et 16 outils Zotero listés ci-dessus | `detect_kilo.py` au `--apply` |
 | `SCIX_API_TOKEN` | Jeton API SciX / NASA ADS. Variable Windows, jamais dans le dépôt | MCP `scix`, via `{env:SCIX_API_TOKEN}` |
 | `KILO_WEBSEARCH_PROVIDER` | Provider de `websearch`. `exa` quand `LAB_WEB=1` (`doctor.py` le vérifie) | Kilo |
 

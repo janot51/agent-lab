@@ -19,7 +19,8 @@ Trois cas seulement.
 
 1. Un outil manque, une permission bloque le bon geste, ou la procédure d'un skill est fausse pour ce qui vient d'arriver.
 2. L'utilisateur demande un retour d'expérience, ou lance `/retour`.
-3. La recherche web manque (`LAB_WEB=0`) ou un outil `biblio` / scix / papers
+3. La recherche web manque (`LAB_WEB=0`, donc pas de Zotero ni de web) ou un outil
+   `biblio` / scix / papers / Zotero
    bloque le geste attendu.
 
 Pas à chaque tour. Pas pour réécrire l'affaire, une note ou un livrable.

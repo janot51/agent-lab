@@ -662,6 +662,136 @@ def _iter_zotero_allow_paths(node: Any, prefix: str = "") -> list[str]:
     return found
 
 
+KILO_GLOBAL_CONFIG_FILES = (
+    "config.json",
+    "kilo.json",
+    "kilo.jsonc",
+    "opencode.json",
+    "opencode.jsonc",
+)
+KILO_HOME_CONFIG_FILES = (
+    "kilo.jsonc",
+    "kilo.json",
+    "opencode.jsonc",
+    "opencode.json",
+)
+
+
+def _paths_equal(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return str(a) == str(b)
+
+
+def _kilo_runtime_config_dir() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg:
+        return Path(xdg) / "kilo"
+    return Path.home() / ".config" / "kilo"
+
+
+def _is_zotero_key(key: str) -> bool:
+    return "zotero" in key.lower()
+
+
+def _find_zotero_allows_in_data(data: dict[str, Any]) -> list[str]:
+    found: list[str] = []
+    perm = data.get("permission")
+    if isinstance(perm, dict):
+        for key, val in perm.items():
+            if _is_zotero_key(key) and _zotero_allow_in_value(val):
+                found.append(key)
+    agents = data.get("agent")
+    if isinstance(agents, dict):
+        for name, spec in agents.items():
+            if not isinstance(spec, dict):
+                continue
+            agent_perm = spec.get("permission")
+            if isinstance(agent_perm, dict):
+                for key, val in agent_perm.items():
+                    if _is_zotero_key(key) and _zotero_allow_in_value(val):
+                        found.append(f"agent.{name}.{key}")
+            tools = spec.get("tools")
+            if isinstance(tools, dict):
+                for key, val in tools.items():
+                    if _is_zotero_key(key) and val is True:
+                        found.append(f"agent.{name}.tools.{key}")
+    return found
+
+
+def _data_has_zotero_key(data: Any) -> bool:
+    if isinstance(data, dict):
+        for key, val in data.items():
+            if _is_zotero_key(key):
+                return True
+            if _data_has_zotero_key(val):
+                return True
+    return False
+
+
+def _scan_kilo_json_file(path: Path) -> tuple[list[str], bool]:
+    sys.path.insert(0, str(HOME / "config"))
+    import detect_kilo
+
+    data = detect_kilo.read_jsonc(path) if path.is_file() else None
+    if not isinstance(data, dict):
+        return [], False
+    allows = _find_zotero_allows_in_data(data)
+    has_zotero = _data_has_zotero_key(data)
+    mcp = data.get("mcp")
+    if isinstance(mcp, dict) and detect_kilo.MCP_ZOTERO in mcp:
+        has_zotero = True
+    return allows, has_zotero and not allows
+
+
+def _scan_home_markdown_for_zotero(home_dir: Path) -> list[str]:
+    hits: list[str] = []
+    patterns = (
+        "agent/**/*.md",
+        "agents/**/*.md",
+        "mode/*.md",
+        "modes/*.md",
+    )
+    for pattern in patterns:
+        for path in home_dir.glob(pattern):
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if "zotero" in text.lower():
+                hits.append(str(path))
+                if len(hits) >= 5:
+                    return hits
+    return hits
+
+
+def _target_root_label(report: dict[str, Any], target: Path) -> str:
+    for entry in report.get("roots", []):
+        try:
+            if Path(entry["path"]).resolve() == target.resolve():
+                return str(entry.get("label", ""))
+        except OSError:
+            if entry.get("path") == str(target):
+                return str(entry.get("label", ""))
+    return ""
+
+
+def _read_first_installed_kilo_json(dirs: list[Path]) -> dict[str, Any] | None:
+    sys.path.insert(0, str(HOME / "config"))
+    import detect_kilo
+
+    for directory in dirs:
+        for name in KILO_GLOBAL_CONFIG_FILES:
+            path = directory / name
+            if not path.is_file():
+                continue
+            data = detect_kilo.read_jsonc(path)
+            if isinstance(data, dict) and data:
+                return data
+    return None
+
+
 def check_zotero(doc: Doctor) -> None:
     sys.path.insert(0, str(HOME / "config"))
     import detect_kilo
@@ -703,25 +833,174 @@ def check_zotero(doc: Doctor) -> None:
         "conforme" if not allows else ", ".join(allows[:5]),
         critical=bool(allows),
     )
-    mcp_block = (config.get("mcp") or {}).get(detect_kilo.MCP_ZOTERO)
-    if enabled and not mcp_block:
+
+    report = detect_kilo.inspect()
+    dialect, _, _ = detect_kilo.decide(report)
+    target = detect_kilo.target_root(report, dialect)
+    kilo_dir = _kilo_runtime_config_dir()
+    config_dirs: list[Path] = []
+    for directory in (target, kilo_dir):
+        if directory.exists() and not any(
+            _paths_equal(directory, seen) for seen in config_dirs
+        ):
+            config_dirs.append(directory)
+
+    allow_hits: list[str] = []
+    for directory in config_dirs:
+        for fname in KILO_GLOBAL_CONFIG_FILES:
+            path = directory / fname
+            if not path.is_file():
+                continue
+            keys, _ = _scan_kilo_json_file(path)
+            for key in keys:
+                allow_hits.append(f"{path}: {key}")
+                if len(allow_hits) >= 5:
+                    break
+            if len(allow_hits) >= 5:
+                break
+
+    for home_name in (".kilocode", ".kilo"):
+        home_dir = Path.home() / home_name
+        if not home_dir.is_dir():
+            continue
+        if any(_paths_equal(home_dir, seen) for seen in config_dirs):
+            continue
+        noted_files: set[str] = set()
+        for fname in KILO_HOME_CONFIG_FILES:
+            path = home_dir / fname
+            if not path.is_file():
+                continue
+            keys, note_only = _scan_kilo_json_file(path)
+            for key in keys:
+                allow_hits.append(f"{path}: {key}")
+            if note_only and str(path) not in noted_files:
+                doc.add(
+                    f"Config maison {home_name}",
+                    True,
+                    f"{fname} : config chargee apres la globale, --apply n'y ecrit pas",
+                    critical=False,
+                )
+                noted_files.add(str(path))
+        md_hits = _scan_home_markdown_for_zotero(home_dir)
+        if md_hits:
+            doc.add(
+                f"Agents markdown {home_name}",
+                True,
+                "agent ou mode markdown charge apres la globale : "
+                + ", ".join(md_hits[:5]),
+                critical=False,
+            )
+
+    fix_apply = r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code"
+    if allow_hits:
+        extra = ""
+        for hit in allow_hits:
+            if "kilo.jsonc" not in hit:
+                extra = " ; retirer la cle a la main dans le fichier concerne"
+                break
+        doc.add(
+            "Permissions zotero allow dans config Kilo",
+            False,
+            "; ".join(allow_hits[:5]),
+            fix=fix_apply + extra,
+            critical=True,
+        )
+
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    default_xdg = Path.home() / ".config"
+    if xdg:
+        try:
+            xdg_diff = Path(xdg).resolve() != default_xdg.resolve()
+        except OSError:
+            xdg_diff = xdg != str(default_xdg)
+        if xdg_diff:
+            doc.add(
+                "Dossier config Kilo (XDG)",
+                True,
+                f"--apply ecrit un fichier que Kilo ne lit pas ; Kilo lit {kilo_dir}",
+                fix="signaler a l'equipe harnais (detect_kilo ne suit pas XDG_CONFIG_HOME)",
+                critical=False,
+            )
+    label = _target_root_label(report, target)
+    if label == "v7 (APPDATA)":
+        doc.add(
+            "Dossier config Kilo (APPDATA)",
+            True,
+            f"--apply ecrit un fichier que Kilo ne lit pas ; Kilo lit {kilo_dir}",
+            fix="signaler a l'equipe harnais (detect_kilo ne suit pas XDG_CONFIG_HOME)",
+            critical=False,
+        )
+
+    for var in ("KILO_CONFIG", "KILO_CONFIG_DIR", "KILO_CONFIG_CONTENT"):
+        if os.environ.get(var, "").strip():
+            detail = (
+                "definie"
+                if var == "KILO_CONFIG_CONTENT"
+                else os.environ.get(var, "").strip()
+            )
+            doc.add(
+                f"Variable {var}",
+                True,
+                f"{var} : config chargee apres la config globale, "
+                f"elle peut changer les permissions zotero ({detail})",
+                critical=False,
+            )
+
+    installed = _read_first_installed_kilo_json(config_dirs)
+    installed_mcp = (
+        (installed or {}).get("mcp") or {} if isinstance(installed, dict) else {}
+    ).get(detect_kilo.MCP_ZOTERO)
+    gen_mcp = (config.get("mcp") or {}).get(detect_kilo.MCP_ZOTERO)
+    if enabled and installed is not None and not installed_mcp:
         doc.add(
             "Ecart .env / kilo.jsonc (Zotero)",
             False,
-            "LAB_WEB=1 sans serveur zotero dans la config generee",
-            fix=r".\install.ps1 -ApplyConfig",
+            "LAB_WEB=1 sans serveur zotero dans le kilo.jsonc installe",
+            fix=r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code",
             critical=False,
         )
-    elif not enabled and mcp_block:
+    elif not enabled and installed_mcp:
         doc.add(
             "Ecart .env / kilo.jsonc (Zotero)",
             False,
-            "LAB_WEB=0 avec serveur zotero dans la config generee",
-            fix=r".\install.ps1 -ApplyConfig",
+            "LAB_WEB=0 avec serveur zotero dans le kilo.jsonc installe",
+            fix=r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code",
             critical=False,
         )
+    elif enabled and installed is None and gen_mcp:
+        doc.add(
+            "Ecart .env / kilo.jsonc (Zotero)",
+            False,
+            "LAB_WEB=1 mais aucun kilo.jsonc installe trouve",
+            fix=r".\install.ps1 -ApplyConfig, puis fermer et rouvrir VS Code",
+            critical=False,
+        )
+
+    zotero_cfg = Path.home() / ".config" / "zotero-mcp" / "config.json"
+    if zotero_cfg.is_file():
+        doc.add(
+            "Config zotero-mcp",
+            True,
+            "config.json present : son client_env est ignore pour les variables "
+            "du harnais ; son bloc semantic_search peut lancer une mise a jour "
+            "au demarrage, a retirer dans Zotero MCP",
+            critical=False,
+        )
+
+    api_key = os.environ.get("ZOTERO_API_KEY", "").strip()
+    if api_key:
+        doc.add(
+            "ZOTERO_API_KEY dans l'environnement",
+            True,
+            "ZOTERO_API_KEY est definie dans ton environnement ; "
+            "le harnais l'ignore (mode local)",
+            critical=False,
+        )
+
     if not enabled:
         return
+
+    mcp_block = gen_mcp
     zpy = venv_zotero_python()
     doc.add(
         "Python .venv-zotero",
@@ -745,21 +1024,54 @@ def check_zotero(doc: Doctor) -> None:
         fix=f'"{HOME / "install.ps1"}" -InstallWeb puis -ApplyConfig',
         critical=True,
     )
+    req_path = HOME / "requirements-zotero.txt"
+    want_versions: dict[str, str] = {}
+    if req_path.is_file():
+        for line in req_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "==" not in line:
+                continue
+            name, ver = line.split("==", 1)
+            want_versions[name.strip()] = ver.strip()
+
     if zpy.is_file():
         try:
             proc = subprocess.run(
-                [str(zpy), "-c", "import zotero_mcp.cli"],
+                [
+                    str(zpy),
+                    "-c",
+                    "import zotero_mcp.cli, importlib.metadata as m; "
+                    "print(m.version('zotero-mcp-server'), m.version('fastmcp'))",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=60,
             )
             ok = proc.returncode == 0
-            detail = (proc.stdout or "").strip() or _subprocess_output_text(
-                proc.stderr, proc.stdout
-            )
+            if ok:
+                parts = (proc.stdout or "").strip().split()
+                detail = " ".join(parts)
+                if len(parts) >= 2:
+                    zm, fm = parts[0], parts[1]
+                    if want_versions.get("zotero-mcp-server") and zm != want_versions[
+                        "zotero-mcp-server"
+                    ]:
+                        ok = False
+                        detail += " (zotero-mcp-server attendu)"
+                    if want_versions.get("fastmcp") and fm != want_versions["fastmcp"]:
+                        ok = False
+                        detail += " (fastmcp attendu)"
+            else:
+                err = _subprocess_output_text(proc.stderr, proc.stdout) or "echec"
+                tail = err.splitlines()[-5:]
+                detail = "\n".join(tail) if tail else err[:200]
         except subprocess.TimeoutExpired as exc:
             ok = False
-            detail = "timeout (60s)\n" + _subprocess_output_text(exc.stderr, exc.stdout)
+            err = _subprocess_output_text(exc.stderr, exc.stdout)
+            tail = err.splitlines()[-5:]
+            detail = "timeout (60s)\n" + (
+                "\n".join(tail) if tail else "(pas de stderr)"
+            )
         doc.add(
             "Module zotero_mcp (.venv-zotero)",
             ok,
@@ -767,44 +1079,67 @@ def check_zotero(doc: Doctor) -> None:
             fix=f'"{HOME / "install.ps1"}" -InstallWeb',
             critical=False,
         )
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(
+        with opener.open(
             urllib.request.Request("http://127.0.0.1:23119/api/"), timeout=3
         ) as resp:
             api_ok = resp.status == 200
-            api_detail = f"HTTP {resp.status}"
+            api_detail = "API locale Zotero joignable" if api_ok else f"HTTP {resp.status}"
+            api_fix = "ouvrir Zotero"
     except urllib.error.HTTPError as exc:
-        api_ok = exc.code in (403, 404)
-        api_detail = f"HTTP {exc.code}"
+        api_ok = False
+        if exc.code == 403:
+            api_detail = "API locale desactivee"
+            api_fix = (
+                "Zotero > Reglages > Avances > Autoriser les autres applications "
+                "de cet ordinateur a communiquer avec Zotero"
+            )
+        elif exc.code == 404:
+            api_detail = "Zotero 7 requis (pas d'API locale)"
+            api_fix = "mettre a jour Zotero"
+        else:
+            api_detail = f"HTTP {exc.code}"
+            api_fix = "ouvrir Zotero"
+    except urllib.error.URLError:
+        api_ok = False
+        api_detail = "Zotero n'est pas lance (ou port 23119 ferme)"
+        api_fix = "ouvrir Zotero"
     except Exception as exc:
         api_ok = False
         api_detail = str(exc)
+        api_fix = "ouvrir Zotero"
     doc.add(
         "API locale Zotero (127.0.0.1:23119)",
         api_ok,
         api_detail,
+        fix=api_fix,
         critical=False,
     )
+
     if cmd and zpy.is_file():
         try:
+            env = spec.get("environment") if isinstance(spec.get("environment"), dict) else {}
             tools = _mcp_list_tools(
                 zpy,
                 [str(x) for x in cmd],
-                env=spec.get("environment"),
-                cwd=spec.get("cwd"),
-                timeout=60,
+                env=env,
+                cwd=spec.get("cwd") or HOME,
+                timeout=120,
             )
-            missing = [
-                k.removeprefix("zotero_")
-                for k in detect_kilo.ZOTERO_ASK_TOOLS
-                if k.removeprefix("zotero_zotero_") not in tools
-                and f"zotero_{k.removeprefix('zotero_zotero_')}" not in tools
-            ]
-            hand_ok = len(tools) == detect_kilo.ZOTERO_TOOL_COUNT
+            expected = {
+                k.removeprefix("zotero_") for k in detect_kilo.ZOTERO_ASK_TOOLS
+            } | {k.removeprefix("zotero_") for k in detect_kilo.ZOTERO_DENY_TOOLS}
+            tool_set = set(tools)
+            missing = sorted(expected - tool_set)
+            hand_ok = len(tools) == detect_kilo.ZOTERO_TOOL_COUNT and not missing
             detail = f"{len(tools)} tools"
             if missing:
-                hand_ok = False
-                detail += f" ; manque : {', '.join(missing[:3])}"
+                detail += (
+                    " ; la liste des outils Zotero a change : "
+                    "revoir ZOTERO_ASK_TOOLS avant d'activer"
+                )
             doc.add(
                 "Handshake MCP zotero",
                 hand_ok,
@@ -815,7 +1150,7 @@ def check_zotero(doc: Doctor) -> None:
             doc.add(
                 "Handshake MCP zotero",
                 False,
-                str(exc)[:300],
+                f"handshake non verifie : {str(exc)[:200]}",
                 critical=False,
             )
 
