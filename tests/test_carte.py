@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pymupdf
@@ -237,11 +238,19 @@ def test_stage_indexes_body_words_and_unstage_drops_them(tmp_path: Path):
     assert staged.returncode == 0, staged.stderr
     found = carte(case, "search", "--query", "natif")
     assert "reference/long.pdf" in found.stdout
-    cache = project / ".agent-lab" / "carte.json"
-    data = json.loads(cache.read_text(encoding="utf-8"))
-    data["entries"]["reference/long.pdf"]["terms"] = ""
-    data["entries"]["reference/long.pdf"]["description"] = ""
-    cache.write_text(json.dumps(data), encoding="utf-8")
+    # Le catalogue vit en SQLite depuis la v2 : on vide les mots du PDF a la main.
+    conn = sqlite3.connect(project / ".agent-lab" / "fts.sqlite")
+    with conn:
+        conn.execute(
+            "UPDATE carte_entries SET terms = '', description = '' WHERE path = ?",
+            ("reference/long.pdf",),
+        )
+        conn.execute(
+            "UPDATE carte_fts SET terms = '', description = '' WHERE path = ?",
+            ("reference/long.pdf",),
+        )
+    conn.close()
+    assert "Aucun hit" in carte(case, "search", "--query", "natif").stdout
     again = carte(case, "stage", "--path", "reference/long.pdf", "--pages", "all")
     assert "deja ancre" in again.stdout
     refound = carte(case, "search", "--query", "natif")

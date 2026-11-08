@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: carte.py  v1.1.0
+agent-lab :: carte.py  v2.0.0
 
 Carte d'un projet : quatre roles, index de fichiers, ancrage dans l'affaire.
 Pas une base vectorielle. Search sans corps. Get tronque. Stage d'un fichier
@@ -37,7 +37,7 @@ from typing import Any
 SCRIPTS = Path(__file__).resolve().parent
 
 TOOL = "agent-lab/carte.py"
-VERSION = "1.1.0"
+VERSION = "2.0.0"
 # Un ancrage est un seul fichier deja choisi. Le plafond de 180 s vaut pour
 # un lot. Ici on attend, sous le timeout MCP de 3600 s.
 STAGE_EXTRACT_TIMEOUT_S = 3300
@@ -350,26 +350,143 @@ def layer_for(role: str, kind: str) -> str:
 
 
 def cache_path(project: Path) -> Path:
+    """Ancien catalogue v1 (JSON). Lu une seule fois, pour la migration."""
     return project / ".agent-lab" / "carte.json"
 
 
-def load_cache(project: Path) -> dict[str, Any]:
-    path = cache_path(project)
-    if not path.is_file():
-        return {"version": 1, "entries": {}}
+def carte_db(project: Path) -> Path:
+    """Le catalogue vit dans la meme base que la FTS du projet."""
+    path = project / ".agent-lab" / "fts.sqlite"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+CASE_LAYOUT = ("sources", "extracts", "output", "analysis")
+_ENTRY_FIELDS = ("role", "kind", "layer", "description", "terms", "mtime_ns", "size")
+
+
+def case_of_entry(rel: str) -> str:
+    """Affaire englobante d'un chemin de carte, '' si aucune.
+
+    activites/b/extracts/x.md -> activites/b ; sujets/i2c/NOTES.md -> sujets/i2c.
+    """
+    parts = [part for part in rel.split("/") if part]
+    for index, part in enumerate(parts[:-1]):
+        if index and part.casefold() in CASE_LAYOUT:
+            return "/".join(parts[:index])
+    if len(parts) > 1 and parts[-1] == "NOTES.md":
+        return "/".join(parts[:-1])
+    return ""
+
+
+def _fts_row(entry: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    rel = str(entry.get("path") or "")
+    pure = rel.split("/")
+    return (
+        rel,
+        pure[-1] if pure else "",
+        str(entry.get("description") or ""),
+        " ".join(pure[:-1]),
+        str(entry.get("terms") or ""),
+    )
+
+
+def _write_entries(
+    conn: sqlite3.Connection, entries: list[dict[str, Any]], gone: list[str]
+) -> None:
+    """Une transaction : carte_entries et carte_fts restent alignees."""
+    conn.execute("BEGIN IMMEDIATE")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        for rel in gone:
+            conn.execute("DELETE FROM carte_entries WHERE path = ?", (rel,))
+            conn.execute("DELETE FROM carte_fts WHERE path = ?", (rel,))
+        for entry in entries:
+            rel = str(entry["path"])
+            conn.execute(
+                "INSERT OR REPLACE INTO carte_entries"
+                "(path, role, kind, layer, affaire, description, terms, mtime_ns, size) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    rel,
+                    str(entry.get("role") or ""),
+                    str(entry.get("kind") or ""),
+                    str(entry.get("layer") or ""),
+                    case_of_entry(rel),
+                    str(entry.get("description") or ""),
+                    str(entry.get("terms") or ""),
+                    int(entry.get("mtime_ns") or 0),
+                    int(entry.get("size") or 0),
+                ),
+            )
+            conn.execute("DELETE FROM carte_fts WHERE path = ?", (rel,))
+            conn.execute(
+                "INSERT INTO carte_fts(path, name, description, dirs, terms) VALUES (?,?,?,?,?)",
+                _fts_row(entry),
+            )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _import_carte_json(conn: sqlite3.Connection, project: Path) -> None:
+    """Migration unique : carte.json v1 -> tables carte_*, puis carte.json.v1."""
+    old = cache_path(project)
+    if not old.is_file():
+        return
+    try:
+        data = json.loads(old.read_text(encoding="utf-8"))
+        raw = data.get("entries") if isinstance(data, dict) else None
     except (OSError, json.JSONDecodeError):
-        return {"version": 1, "entries": {}}
-    if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
-        return {"version": 1, "entries": {}}
-    return data
+        raw = None
+    if isinstance(raw, dict):
+        present = {row[0] for row in conn.execute("SELECT path FROM carte_entries")}
+        entries = [
+            {**value, "path": rel}
+            for rel, value in raw.items()
+            if isinstance(value, dict) and isinstance(rel, str) and rel not in present
+        ]
+        if entries:
+            _write_entries(conn, entries, [])
+    conn.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES ('carte_json_migre', ?)", (now_iso(),)
+    )
+    os.replace(old, old.with_name("carte.json.v1"))
+
+
+def load_cache(project: Path) -> dict[str, Any]:
+    conn = db_connect(carte_db(project))
+    try:
+        _import_carte_json(conn, project)
+        entries = {
+            row["path"]: {"path": row["path"], **{key: row[key] for key in _ENTRY_FIELDS}}
+            for row in conn.execute("SELECT * FROM carte_entries")
+        }
+    finally:
+        conn.close()
+    return {"version": 2, "entries": entries}
 
 
 def save_cache(project: Path, data: dict[str, Any]) -> None:
-    path = cache_path(project)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    """N'ecrit que les entrees qui changent. Rien a ecrire : aucune ecriture."""
+    entries = data.get("entries") or {}
+    conn = db_connect(carte_db(project))
+    try:
+        current = {row["path"]: row for row in conn.execute("SELECT * FROM carte_entries")}
+        gone = sorted(set(current) - set(entries))
+        changed = []
+        for rel, entry in entries.items():
+            row = current.get(rel)
+            if row is None or any(
+                (row[key] or (0 if key in ("mtime_ns", "size") else ""))
+                != (entry.get(key) or (0 if key in ("mtime_ns", "size") else ""))
+                for key in _ENTRY_FIELDS
+            ):
+                changed.append({**entry, "path": rel})
+        if changed or gone:
+            _write_entries(conn, changed, gone)
+    finally:
+        conn.close()
 
 
 def rebuild_index(project: Path, marker: dict[str, Any]) -> dict[str, Any]:
@@ -450,7 +567,7 @@ def rebuild_index(project: Path, marker: dict[str, Any]) -> dict[str, Any]:
                         stat.st_size,
                         terms,
                     )
-    data = {"version": 1, "built_at": now_iso(), "entries": entries}
+    data = {"version": 2, "built_at": now_iso(), "entries": entries}
     save_cache(project, data)
     return data
 
@@ -480,46 +597,6 @@ def tokens_of(query: str) -> list[str]:
     return TOKEN_RE.findall(query.casefold())
 
 
-def haystack(entry: dict[str, Any]) -> tuple[str, str, str, str]:
-    path = str(entry.get("path") or "").casefold()
-    return (
-        path,
-        Path(path).name.casefold(),
-        str(entry.get("description") or "").casefold(),
-        str(entry.get("terms") or "").casefold(),
-    )
-
-
-def score_of(entry: dict[str, Any], tokens: list[str]) -> int:
-    """Un ou deux mots : tous doivent matcher, dans le chemin, le titre ou les termes."""
-    path, name, desc, terms = haystack(entry)
-    if not tokens or not all(
-        token in path or token in desc or token in terms for token in tokens
-    ):
-        return 0
-    file_bonus = 0 if entry.get("kind") == "dossier" else 1
-    if all(token in name for token in tokens):
-        return 4 + file_bonus
-    if terms and all(token in terms for token in tokens):
-        return 3 + file_bonus
-    if desc and all(token in desc for token in tokens):
-        return 3 + file_bonus
-    return 1 + file_bonus
-
-
-def rank_score(entry: dict[str, Any], tokens: list[str], df: dict[str, int]) -> float:
-    """Trois mots ou plus : le mot rare dans un extrait pèse plus qu'un mot partout."""
-    path, name, desc, terms = haystack(entry)
-    blob = f"{path}\n{desc}\n{terms}"
-    matched = [token for token in tokens if df.get(token) and token in blob]
-    if not matched:
-        return 0.0
-    score = sum(1.0 / df[token] for token in matched)
-    if all(token in name for token in tokens):
-        score += 4
-    return score
-
-
 def focus_order(focus: str) -> list[str]:
     if focus == "sujet":
         return ["reference", "sujets", "activites"]
@@ -532,44 +609,92 @@ def focus_order(focus: str) -> list[str]:
     return ["reference", "sujets", "activites"]
 
 
-def search(case: Path, query: str, focus: str) -> str:
+PARTIAL_NOTICE = "aucun resultat avec tous les mots ; resultats partiels"
+# Poids bm25 par colonne de carte_fts : path (non indexe), name, description, dirs, terms.
+CARTE_BM25 = "bm25(carte_fts, 0.0, 10.0, 5.0, 3.0, 1.0)"
+
+
+def _carte_hits(
+    conn: sqlite3.Connection, match: str, roles: list[str], offset: int
+) -> dict[str, tuple[list[sqlite3.Row], int, int]]:
+    """Par role : (hits de la page, total, nombre d'affaires)."""
+    out: dict[str, tuple[list[sqlite3.Row], int, int]] = {}
+    where = (
+        "FROM carte_fts JOIN carte_entries e ON e.path = carte_fts.path "
+        "WHERE carte_fts MATCH ? AND e.role = ?"
+    )
+    for role in roles:
+        total, n_aff = conn.execute(
+            f"SELECT count(*), count(DISTINCT e.affaire) {where}", (match, role)
+        ).fetchone()
+        rows = conn.execute(
+            f"SELECT e.path, e.kind, e.layer, e.affaire, e.description, {CARTE_BM25} AS score "
+            f"{where} ORDER BY score, (e.kind = 'dossier'), e.path LIMIT ? OFFSET ?",
+            (match, role, MAX_HITS, offset),
+        ).fetchall()
+        out[role] = (rows, int(total), int(n_aff))
+    return out
+
+
+def _group_by_affaire(rows: list[sqlite3.Row]) -> list[tuple[str, list[sqlite3.Row]]]:
+    """Garde l'ordre du meilleur hit de chaque affaire."""
+    groups: dict[str, list[sqlite3.Row]] = {}
+    for row in rows:
+        groups.setdefault(str(row["affaire"] or ""), []).append(row)
+    return list(groups.items())
+
+
+def search(case: Path, query: str, focus: str, offset: int = 0) -> str:
     tokens = tokens_of(query)
     if not tokens:
         raise CarteError(2, "requete vide")
+    offset = max(0, int(offset))
     project, marker = project_of(case)
-    data = rebuild_index(project, marker)
-    entries = list(data["entries"].values())
+    roles = focus_order(focus)
+    rebuild_index(project, marker)
+    match = build_fts_match(query, prefix=True)
+    if not match:
+        raise CarteError(2, "requete vide")
+    conn = db_connect(carte_db(project))
+    partial = False
+    try:
+        try:
+            results = _carte_hits(conn, match, roles, offset)
+            words = [p for p in _QUERY_PART_RE.findall(match) if p not in _FTS_OPERATORS | {"(", ")"}]
+            if len(words) >= 2 and not any(total for _rows, total, _n in results.values()):
+                results = _carte_hits(conn, _or_match(match), roles, offset)
+                partial = any(total for _rows, total, _n in results.values())
+        except sqlite3.OperationalError as exc:
+            raise CarteError(
+                2,
+                f"requete carte invalide : {query} ({exc}). Mots simples, ou "
+                '"phrase exacte" entre guillemets.',
+            ) from exc
+    finally:
+        conn.close()
     lines = [f"CARTE focus={focus or 'auto'}", ""]
+    if partial:
+        lines.extend([PARTIAL_NOTICE, ""])
     shown = 0
-    broad = len(tokens) >= 3
-    for role in focus_order(focus):
-        pool = [entry for entry in entries if entry.get("role") == role]
-        df: dict[str, int] = {}
-        if broad:
-            for token in tokens:
-                df[token] = sum(
-                    1
-                    for entry in pool
-                    if token in "\n".join(haystack(entry))
-                )
-        ranked = []
-        for entry in pool:
-            score = rank_score(entry, tokens, df) if broad else score_of(entry, tokens)
-            if score:
-                ranked.append((score, str(entry.get("path") or ""), entry))
-        ranked.sort(key=lambda item: (-item[0], item[1]))
-        hits = ranked[:MAX_HITS]
-        if not hits:
+    for role in roles:
+        rows, total, n_aff = results[role]
+        if not rows:
             continue
-        shown += len(hits)
+        shown += len(rows)
         lines.append(f"## {role}")
-        for _score, _path, entry in hits:
-            label = str(entry.get("kind") or "fichier")
-            if entry.get("layer") == "conclusion":
-                label += ", conclusion datee"
-            desc = str(entry.get("description") or "")
-            suffix = f" — {desc}" if desc else ""
-            lines.append(f"- {entry['path']} ({label}){suffix}")
+        if offset or total > len(rows):
+            lines.append(truncation_line(len(rows), total, n_aff, offset))
+        groups = _group_by_affaire(rows)
+        for affaire, members in groups:
+            if len(groups) > 1:
+                lines.append(f"affaire {affaire or '(hors affaire)'} :")
+            for row in members:
+                label = str(row["kind"] or "fichier")
+                if row["layer"] == "conclusion":
+                    label += ", conclusion datee"
+                desc = str(row["description"] or "")
+                suffix = f" — {desc}" if desc else ""
+                lines.append(f"- {row['path']} ({label}){suffix}")
         lines.append("")
     if not shown:
         lines.append("Aucun hit.")
@@ -859,6 +984,20 @@ def index_sources(case: Path, pairs: list[tuple[Path, Path]]) -> None:
         changed = True
     if changed:
         save_cache(project, data)
+    refresh_case_index(case)
+
+
+def refresh_case_index(case: Path) -> None:
+    """Apres doc_extract : l'index FTS de l'affaire suit sans attendre une requete."""
+    try:
+        _root, affaire, roles = case_key(case)
+        conn = db_connect(fts_database(case))
+        try:
+            fts_refresh(conn, case, affaire, roles)
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise CarteError(6, f"index FTS non mis a jour : {exc}") from exc
 
 
 def remember_snapshot(project: Path, marker: dict[str, Any], rel: str, text: str) -> None:
@@ -1162,149 +1301,481 @@ def extract_is_stale(case: Path, md_path: Path, meta: dict[str, Any]) -> bool:
     return sha256_file(source) != stored
 
 
-def iter_extract_pages(text: str) -> list[tuple[int, str, str]]:
-    pages: list[tuple[int, str, str]] = []
+_DISPUTED_RE = re.compile(r"vlm_disputed:([^\s>]*)")
+
+
+def iter_extract_pages(text: str) -> list[tuple[int, str, str, str]]:
+    """Pages d'un extrait : (page, method, vlm_disputed, corps)."""
+    pages: list[tuple[int, str, str, str]] = []
     for match in re.finditer(
         r"<!--\s*page:(\d+)\s+method:(\w+)(?P<rest>[^>]*)-->",
         text,
     ):
         page = int(match.group(1))
         method = match.group(2)
+        disputed_match = _DISPUTED_RE.search(match.group("rest") or "")
+        disputed = disputed_match.group(1) if disputed_match else ""
         start = match.end()
         next_anchor = re.search(r"<!--\s*page:\d+", text[start:])
         end = start + next_anchor.start() if next_anchor else len(text)
         body = text[start:end]
-        pages.append((page, method, body))
+        pages.append((page, method, disputed, body))
     return pages
 
 
-def fts_connect(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+# --------------------------------------------------------------------------- #
+# Base SQLite v2 : pages FTS + catalogue de la carte, un fichier par projet
+# --------------------------------------------------------------------------- #
+SCHEMA_VERSION = 2
+FTS_MAX_LIMIT = 25
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS affaires (affaire TEXT PRIMARY KEY, refreshed_at TEXT);
+CREATE TABLE IF NOT EXISTS files (
+  affaire TEXT NOT NULL,
+  path TEXT NOT NULL,
+  role TEXT,
+  mtime_ns INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  PRIMARY KEY (affaire, path)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
+  affaire UNINDEXED, path UNINDEXED, page UNINDEXED, method UNINDEXED,
+  disputed UNINDEXED, role UNINDEXED, body,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TABLE IF NOT EXISTS carte_entries (
+  path TEXT PRIMARY KEY,
+  role TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  layer TEXT NOT NULL,
+  affaire TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  terms TEXT NOT NULL DEFAULT '',
+  mtime_ns INTEGER NOT NULL DEFAULT 0,
+  size INTEGER NOT NULL DEFAULT 0
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS carte_fts USING fts5(
+  path UNINDEXED, name, description, dirs, terms,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+"""
+_SNIPPET_COLUMN = 6  # colonne body dans pages (fts5, schema v2)
+
+
+def is_remote_path(path: Path) -> bool:
+    """Copie de scripts/tableau.py (tableau importe carte, pas l'inverse)."""
+    text = str(path)
+    if text.startswith("\\\\") or text.startswith("//"):
+        return True
+    if os.name != "nt":
+        return False
+    drive = path.drive
+    if not drive:
+        return False
+    import ctypes
+
+    root = drive if drive.endswith("\\") else drive + "\\"
+    try:
+        kind = ctypes.windll.kernel32.GetDriveTypeW(root)
+    except (AttributeError, OSError):
+        return False
+    return kind == 4
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """v1 (user_version 0) : tables pages/files sans affaire. Cache : on repart de zero."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            conn.execute("DROP TABLE IF EXISTS pages")
+            conn.execute("DROP TABLE IF EXISTS files")
+            for statement in SCHEMA_V2.split(";"):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def db_connect(path: Path) -> sqlite3.Connection:
+    """Connexion autocommit. Toute ecriture passe par BEGIN IMMEDIATE ... COMMIT."""
+    conn = sqlite3.connect(path, timeout=5.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
-    conn.execute(
-        "CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5("
-        "path UNINDEXED, page UNINDEXED, method UNINDEXED, cite UNINDEXED, "
-        "body, tokenize=\"unicode61 tokenchars '-_.'\")"
-    )
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, sha256 TEXT)"
-    )
+    conn.execute("PRAGMA busy_timeout = 5000")
+    wanted = "delete" if is_remote_path(path) else "wal"
+    current = str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+    if current != wanted:
+        conn.execute(f"PRAGMA journal_mode = {wanted}")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+        _migrate(conn)
     return conn
 
 
-def fts_rebuild(case: Path) -> str:
-    db_path = fts_database(case)
-    conn = fts_connect(db_path)
-    indexed = 0
-    skipped = 0
-    for md_path in sorted((case / "extracts").rglob("*.md")):
-        rel = md_path.relative_to(case).as_posix()
-        if md_path.name.endswith(".annot.md"):
-            conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
-            conn.execute("DELETE FROM files WHERE path = ?", (rel,))
-            continue
-        meta = {}
-        meta_file = meta_path_for_md(md_path)
-        if meta_file.is_file():
-            try:
-                meta = json.loads(meta_file.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                meta = {}
-        if extract_is_stale(case, md_path, meta):
-            skipped += 1
-            conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
-            conn.execute("DELETE FROM files WHERE path = ?", (rel,))
-            continue
-        digest = str(meta.get("sha256") or sha256_file(md_path))
-        row = conn.execute("SELECT sha256 FROM files WHERE path = ?", (rel,)).fetchone()
-        if row and row["sha256"] == digest:
-            continue
-        text = md_path.read_text(encoding="utf-8", errors="replace")
-        conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
-        for page, method, body in iter_extract_pages(text):
-            cite = f"{rel}#page:{page}"
-            conn.execute(
-                "INSERT INTO pages(path, page, method, cite, body) VALUES (?,?,?,?,?)",
-                (rel, page, method, cite, body),
-            )
-            indexed += 1
-        conn.execute(
-            "INSERT INTO files(path, sha256) VALUES (?,?) "
-            "ON CONFLICT(path) DO UPDATE SET sha256=excluded.sha256",
-            (rel, digest),
+def case_key(case: Path) -> tuple[Path, str, dict[str, list[str]]]:
+    """(racine des chemins, affaire relative au projet, roles). Sans projet : (affaire, '', {})."""
+    project = find_project(case)
+    if project is None:
+        return case.resolve(), "", {}
+    try:
+        roles = load_marker(project)["roles"]
+    except (CarteError, OSError, json.JSONDecodeError):
+        roles = {}
+    affaire = case_rel(project, case)
+    if affaire == ".":
+        affaire = ""
+    return project.resolve(), affaire, roles
+
+
+def _prefix(affaire: str) -> str:
+    return f"{affaire}/" if affaire else ""
+
+
+def _read_meta(md_path: Path) -> dict[str, Any]:
+    meta_file = meta_path_for_md(md_path)
+    if not meta_file.is_file():
+        return {}
+    try:
+        data = json.loads(meta_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def fts_refresh(
+    conn: sqlite3.Connection,
+    case: Path,
+    affaire: str,
+    roles: dict[str, list[str]],
+) -> tuple[int, int, int]:
+    """Met l'affaire a jour dans l'index. Rien n'a change : aucune ecriture.
+
+    Retourne (pages indexees, extraits perimes ignores, fichiers purges).
+    """
+    prefix = _prefix(affaire)
+    known = {
+        row["path"]: row
+        for row in conn.execute(
+            "SELECT path, mtime_ns, size, sha256 FROM files WHERE affaire = ?",
+            (affaire,),
         )
-    conn.commit()
-    conn.close()
-    return f"fts : {db_path}\n{indexed} pages indexees, {skipped} extraits perimes ignores"
+    }
+    registered = (
+        conn.execute("SELECT 1 FROM affaires WHERE affaire = ?", (affaire,)).fetchone()
+        is not None
+    )
+    case_role = role_of(affaire, roles) if affaire and roles else None
+    seen: set[str] = set()
+    touches: list[tuple[str, int, int]] = []
+    indexes: list[tuple[str, int, int, str, str | None, list[tuple[int, str, str, str]]]] = []
+    stale = 0
+    extracts = case / "extracts"
+    md_files = sorted(extracts.rglob("*.md")) if extracts.is_dir() else []
+    for md_path in md_files:
+        if md_path.name.endswith(".annot.md") or not md_path.is_file():
+            continue
+        rel_case = md_path.relative_to(case).as_posix()
+        rel = prefix + rel_case
+        try:
+            stat = md_path.stat()
+        except OSError:
+            continue
+        meta = _read_meta(md_path)
+        if extract_is_stale(case, md_path, meta):
+            stale += 1
+            continue
+        seen.add(rel)
+        old = known.get(rel)
+        if old and old["mtime_ns"] == stat.st_mtime_ns and old["size"] == stat.st_size:
+            continue
+        digest = sha256_file(md_path)
+        if old and old["sha256"] == digest:
+            touches.append((rel, stat.st_mtime_ns, stat.st_size))
+            continue
+        if rel_case.startswith("extracts/projet/"):
+            role = str(meta.get("role") or "") or None
+        else:
+            role = case_role
+        text = md_path.read_text(encoding="utf-8", errors="replace")
+        indexes.append((rel, stat.st_mtime_ns, stat.st_size, digest, role, iter_extract_pages(text)))
+    gone = sorted(set(known) - seen)
+    if registered and not touches and not indexes and not gone:
+        return 0, stale, 0
+    indexed = 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for rel in gone:
+            conn.execute("DELETE FROM pages WHERE affaire = ? AND path = ?", (affaire, rel))
+            conn.execute("DELETE FROM files WHERE affaire = ? AND path = ?", (affaire, rel))
+        for rel, mtime_ns, size in touches:
+            conn.execute(
+                "UPDATE files SET mtime_ns = ?, size = ? WHERE affaire = ? AND path = ?",
+                (mtime_ns, size, affaire, rel),
+            )
+        for rel, mtime_ns, size, digest, role, pages in indexes:
+            conn.execute("DELETE FROM pages WHERE affaire = ? AND path = ?", (affaire, rel))
+            for page, method, disputed, body in pages:
+                conn.execute(
+                    "INSERT INTO pages(affaire, path, page, method, disputed, role, body) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (affaire, rel, page, method, disputed, role, body),
+                )
+                indexed += 1
+            conn.execute(
+                "INSERT OR REPLACE INTO files(affaire, path, role, mtime_ns, size, sha256) "
+                "VALUES (?,?,?,?,?,?)",
+                (affaire, rel, role, mtime_ns, size, digest),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO affaires(affaire, refreshed_at) VALUES (?, ?)",
+            (affaire, now_iso()),
+        )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return indexed, stale, len(gone)
 
 
-_FTS_SNIPPET_COLUMN = 4  # colonne body dans pages (fts5)
+def _forget_affaire(conn: sqlite3.Connection, affaire: str) -> None:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DELETE FROM pages WHERE affaire = ?", (affaire,))
+        conn.execute("DELETE FROM files WHERE affaire = ?", (affaire,))
+        conn.execute("DELETE FROM affaires WHERE affaire = ?", (affaire,))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
-def _fts_token_match(phrase: str) -> str:
-    """Recherche bm25 sur les tokens d'une phrase (repli si MATCH phrase vide)."""
-    parts = re.findall(r"[\w]+(?:[-_.][\w]+)*", phrase, flags=re.UNICODE)
-    if not parts:
-        return phrase
-    return " ".join(
-        f'"{part}"' if re.search(r"[-_.]", part) else part for part in parts
+def discover_cases(root: Path, roles: dict[str, list[str]]) -> list[str]:
+    """Affaires du projet : dossiers sous un role qui contiennent extracts/."""
+    found: list[str] = []
+    base = root.resolve()
+    for roots in roles.values():
+        for raw_root in roots:
+            start = (base / raw_root).resolve()
+            if not start.is_dir() or not start.is_relative_to(base):
+                continue
+            for current, dirnames, _files in os.walk(start):
+                cur = Path(current)
+                if (cur / "extracts").is_dir():
+                    found.append(cur.relative_to(base).as_posix())
+                dirnames[:] = [
+                    name
+                    for name in dirnames
+                    if name.casefold() not in DEFAULT_IGNORE
+                    and name.casefold() not in LAYOUT_DIRS
+                    and not name.startswith(".")
+                ]
+    return sorted(set(found))
+
+
+def fts_refresh_all(conn: sqlite3.Connection, root: Path, roles: dict[str, list[str]]) -> None:
+    """portee=toutes : rafraichit chaque affaire du projet, oublie celles qui ont disparu."""
+    known = [row["affaire"] for row in conn.execute("SELECT affaire FROM affaires").fetchall()]
+    for affaire in sorted(set(known) | set(discover_cases(root, roles))):
+        folder = root / affaire if affaire else root
+        if not (folder / "extracts").is_dir():
+            _forget_affaire(conn, affaire)
+            continue
+        fts_refresh(conn, folder, affaire, roles)
+
+
+def fts_rebuild(case: Path, force: bool = False) -> str:
+    db_path = fts_database(case)
+    _root, affaire, roles = case_key(case)
+    conn = db_connect(db_path)
+    try:
+        if force:
+            _forget_affaire(conn, affaire)
+        indexed, stale, gone = fts_refresh(conn, case, affaire, roles)
+    finally:
+        conn.close()
+    return (
+        f"fts : {db_path}\n{indexed} pages indexees, {stale} extraits perimes ignores, "
+        f"{gone} retires"
     )
 
 
-def fts_query(case: Path, query: str, limit: int = 8) -> str:
-    db_path = fts_database(case)
-    if not db_path.is_file():
-        fts_rebuild(case)
-    conn = fts_connect(db_path)
-    if conn.execute("SELECT count(*) FROM pages").fetchone()[0] == 0:
-        conn.close()
-        fts_rebuild(case)
-        conn = fts_connect(db_path)
-    limit = max(1, min(limit, 25))
+_FTS_OPERATORS = {"OR", "AND", "NOT"}
+_QUERY_PART_RE = re.compile(r'"[^"]*"|\(|\)|[^\s()"]+')
+_EDGE_PUNCT = ".,;:!?'\u2019\u00ab\u00bb"
+
+
+def build_fts_match(query: str, prefix: bool = False) -> str:
+    """Requete utilisateur -> expression MATCH FTS5.
+
+    - "..." reste une phrase exacte ; OR, AND, NOT, parentheses passent tels quels ;
+    - un mot qui contient autre chose que lettres/chiffres (REQ-77, 5.2.1,
+      FPGA_TOP) devient une phrase entre guillemets ;
+    - la ponctuation en bord de mot est retiree (stable. -> stable) ;
+    - prefix=True (carte) : chaque mot nu devient un prefixe (mot*).
+    """
+    parts: list[str] = []
+    for raw in _QUERY_PART_RE.findall(query or ""):
+        if raw in ("(", ")"):
+            parts.append(raw)
+            continue
+        if raw.startswith('"'):
+            inner = raw[1:-1].strip()
+            if inner:
+                parts.append(f'"{inner}"')
+            continue
+        if raw in _FTS_OPERATORS:
+            parts.append(raw)
+            continue
+        star = raw.endswith("*")
+        word = raw.rstrip("*").strip(_EDGE_PUNCT)
+        if not word:
+            continue
+        if re.fullmatch(r"[^\W_]+", word):
+            parts.append(word + ("*" if star or prefix else ""))
+        else:
+            parts.append(f'"{word}"' + ("*" if star else ""))
+    return " ".join(parts)
+
+
+def _or_match(match: str) -> str:
+    """Repli carte : au moins un mot. Les operateurs explicites sont retires."""
+    words = [p for p in _QUERY_PART_RE.findall(match) if p not in _FTS_OPERATORS | {"(", ")"}]
+    return " OR ".join(words)
+
+
+def truncation_line(shown: int, total: int, affaires: int, offset: int) -> str:
+    """Ligne de troncature commune a carte_search et carte_fts."""
+    word = "affaire" if affaires == 1 else "affaires"
+    line = f"{shown} sur {total} resultats, {affaires} {word}"
+    if offset + shown < total:
+        line += f". Suite : offset={offset + shown}"
+    return line
+
+
+def fts_query(
+    case: Path,
+    query: str,
+    limit: int = 8,
+    offset: int = 0,
+    portee: str = "affaire",
+) -> str:
     q = (query or "").strip()
     if not q:
-        conn.close()
         raise CarteError(2, "requete vide")
-    def _format_rows(rows) -> list[str]:
-        if str(SCRIPTS) not in sys.path:
-            sys.path.insert(0, str(SCRIPTS))
-        from check_citations import format_cite  # noqa: WPS433
-
-        out: list[str] = []
-        for row in rows:
-            flag = " (a confirmer)" if row["method"] == "vlm" else ""
-            snip = row["snip"] if "snip" in row.keys() else row["body"].strip()[:200]
-            out.append(
-                f"- {format_cite(row['path'], int(row['page']))} "
-                f"method:{row['method']}{flag}\n  {snip}"
-            )
-        return out
-
-    select = (
-        "SELECT path, page, method, cite, "
-        f"snippet(pages, {_FTS_SNIPPET_COLUMN}, '[', ']', '…', 12) AS snip "
-        "FROM pages WHERE pages MATCH ? ORDER BY bm25(pages) LIMIT ?"
-    )
-
-    def _match_rows(match_q: str):
+    if portee not in ("affaire", "toutes"):
+        raise CarteError(2, "portee : affaire ou toutes")
+    match = build_fts_match(q)
+    if not match:
+        raise CarteError(2, "requete vide")
+    limit = max(1, min(int(limit), FTS_MAX_LIMIT))
+    offset = max(0, int(offset))
+    db_path = fts_database(case)
+    root, affaire, roles = case_key(case)
+    conn = db_connect(db_path)
+    try:
+        fts_refresh(conn, case, affaire, roles)
+        if portee == "toutes":
+            fts_refresh_all(conn, root, roles)
+        where = "pages MATCH :m"
+        if portee == "affaire":
+            where += " AND (affaire = :cur OR role = 'reference')"
+        params = {"m": match, "cur": affaire, "limit": limit, "offset": offset}
         try:
-            return conn.execute(select, (match_q, limit)).fetchall()
-        except sqlite3.OperationalError:
-            return []
+            total, n_aff = conn.execute(
+                f"SELECT count(*), count(DISTINCT affaire) FROM pages WHERE {where}",
+                params,
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT affaire, path, page, method, disputed, "
+                f"snippet(pages, {_SNIPPET_COLUMN}, '[', ']', '…', 12) AS snip "
+                f"FROM pages WHERE {where} "
+                "ORDER BY (affaire = :cur) DESC, affaire, bm25(pages), path, page "
+                "LIMIT :limit OFFSET :offset",
+                params,
+            ).fetchall()
+            elsewhere = 0
+            if portee == "affaire":
+                elsewhere = conn.execute(
+                    "SELECT count(*) FROM pages WHERE pages MATCH :m "
+                    "AND affaire != :cur AND coalesce(role, '') != 'reference'",
+                    params,
+                ).fetchone()[0]
+        except sqlite3.OperationalError as exc:
+            raise CarteError(
+                2,
+                f"requete FTS invalide : {q} ({exc}). Un identifiant exact se met "
+                'entre guillemets : "REQ-77". Operateurs : OR, NOT, mot*.',
+            ) from exc
+    finally:
+        conn.close()
+    return render_fts(rows, q, db_path, affaire, total, n_aff, offset, portee, elsewhere)
 
-    lines: list[str] = []
-    if len(q) >= 2 and q[0] == q[-1] == '"':
-        rows = _match_rows(q)
-        if not rows:
-            rows = _match_rows(_fts_token_match(q[1:-1]))
-        lines = _format_rows(rows)
-    else:
-        rows = _match_rows(q)
-        lines = _format_rows(rows)
-    conn.close()
-    if not lines:
-        return f"aucun hit pour : {q}\nbase : {db_path}"
-    return f"base : {db_path}\n" + "\n".join(lines)
+
+def render_fts(
+    rows: list[sqlite3.Row],
+    q: str,
+    db_path: Path,
+    affaire: str,
+    total: int,
+    n_aff: int,
+    offset: int,
+    portee: str,
+    elsewhere: int,
+) -> str:
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    from check_citations import format_cite  # noqa: WPS433
+
+    if not rows:
+        lines = [f"aucun hit pour : {q} (portee: {portee})", f"base : {db_path}"]
+        if elsewhere:
+            lines.append(
+                f"{elsewhere} hits dans d'autres affaires : relancer avec "
+                "portee=toutes seulement si l'utilisateur le demande"
+            )
+        return "\n".join(lines)
+    lines = [
+        f"base : {db_path}",
+        truncation_line(len(rows), total, n_aff, offset) + f" (portee: {portee})",
+    ]
+    prefix = _prefix(affaire)
+    group: str | None = None
+    for row in rows:
+        here = row["affaire"] == affaire
+        key = "" if here else row["affaire"]
+        if key != group:
+            group = key
+            if here:
+                lines.append("## affaire courante")
+            else:
+                lines.append(f"## {row['affaire'] or '(racine)'} (autre affaire, a confirmer)")
+        method = row["method"]
+        disputed = str(row["disputed"] or "")
+        flag = " (a confirmer)" if method == "vlm" or disputed else ""
+        if here:
+            rel_case = row["path"][len(prefix):]
+            lines.append(f"- {format_cite(rel_case, int(row['page']))} method:{method}{flag}")
+        else:
+            lines.append(
+                f"- (autre affaire : {row['affaire'] or '(racine)'}) {row['path']} "
+                f"p.{int(row['page'])} method:{method} — a confirmer, carte_stage pour citer"
+            )
+        if disputed:
+            lines.append(f"  valeurs disputees : {disputed}")
+        lines.append("  " + " ".join(str(row["snip"] or "").split()))
+    if elsewhere:
+        lines.append(
+            f"{elsewhere} autres hits dans d'autres affaires : portee=toutes "
+            "seulement si l'utilisateur le demande"
+        )
+    return "\n".join(lines)
 
 
 def report(case: Path, target: str, sentence: str) -> str:
@@ -1340,6 +1811,7 @@ def main(argv: list[str] | None = None) -> int:
     search_cmd = sub.add_parser("search")
     search_cmd.add_argument("--query", required=True)
     search_cmd.add_argument("--focus", default="")
+    search_cmd.add_argument("--offset", default="0")
 
     get_cmd = sub.add_parser("get")
     get_cmd.add_argument("--path", required=True)
@@ -1358,7 +1830,10 @@ def main(argv: list[str] | None = None) -> int:
     fts_cmd = sub.add_parser("fts")
     fts_cmd.add_argument("--query", default="")
     fts_cmd.add_argument("--limit", default="8")
+    fts_cmd.add_argument("--offset", default="0")
+    fts_cmd.add_argument("--portee", default="affaire", choices=("affaire", "toutes"))
     fts_cmd.add_argument("--rebuild", action="store_true")
+    fts_cmd.add_argument("--force", action="store_true", help="avec --rebuild : repart de zero")
 
     args = parser.parse_args(argv)
     case = Path(args.root).resolve()
@@ -1367,7 +1842,11 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     try:
         if args.command == "search":
-            emit(search(case, args.query, (args.focus or "").strip()))
+            try:
+                search_offset = int(args.offset or 0)
+            except ValueError as exc:
+                raise CarteError(2, "offset est un entier") from exc
+            emit(search(case, args.query, (args.focus or "").strip(), search_offset))
         elif args.command == "get":
             emit(get_entry(case, args.path))
         elif args.command == "stage":
@@ -1376,9 +1855,14 @@ def main(argv: list[str] | None = None) -> int:
             emit(unstage(case, args.path))
         elif args.command == "fts":
             if args.rebuild:
-                emit(fts_rebuild(case))
+                emit(fts_rebuild(case, force=args.force))
             else:
-                emit(fts_query(case, args.query, int(args.limit or 8)))
+                try:
+                    limit = int(args.limit or 8)
+                    offset = int(args.offset or 0)
+                except ValueError as exc:
+                    raise CarteError(2, "limit et offset sont des entiers") from exc
+                emit(fts_query(case, args.query, limit, offset, args.portee))
         else:
             emit(report(case, args.target, args.sentence))
     except CarteError as exc:

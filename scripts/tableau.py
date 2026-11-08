@@ -349,10 +349,16 @@ def build_alerts(case: Path) -> str:
     return "; ".join(parts) if parts else "—"
 
 
-def row_for_case(project: Path, case: Path, roles: dict[str, list[str]]) -> dict[str, str]:
+def row_for_case(
+    project: Path,
+    case: Path,
+    roles: dict[str, list[str]],
+    activity: float | None = None,
+) -> dict[str, str]:
     rel = case_rel(project, case)
     role = role_of(rel, roles) or "—"
-    activity = last_activity_mtime(case)
+    if activity is None:
+        activity = last_activity_mtime(case)
     src_n, src_latest = count_sources(case)
     livrables = count_livrables(case)
     sources_cell = f"{src_n}" if src_n else "0"
@@ -369,7 +375,9 @@ def row_for_case(project: Path, case: Path, roles: dict[str, list[str]]) -> dict
     }
 
 
-def render_table(rows: list[dict[str, str]], stamp: str, truncated: int = 0) -> str:
+def render_table(
+    rows: list[dict[str, str]], stamp: str, truncated: int = 0, filters: str = ""
+) -> str:
     header = [
         "# TABLEAU",
         "",
@@ -377,6 +385,10 @@ def render_table(rows: list[dict[str, str]], stamp: str, truncated: int = 0) -> 
         "",
         CITATIONS_NOTE,
         "",
+    ]
+    if filters:
+        header += [f"Filtre : {filters}", ""]
+    header += [
         "| Affaire | Rôle | Dernière activité | Sources | Livrables | Alertes |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
@@ -386,7 +398,10 @@ def render_table(rows: list[dict[str, str]], stamp: str, truncated: int = 0) -> 
     ]
     if truncated:
         body.append("")
-        body.append(f"… {truncated} affaires de plus")
+        body.append(
+            f"… {truncated} affaires de plus (les moins récemment actives ; "
+            "--sous-dossier ou --annee pour filtrer)"
+        )
     if not rows:
         body.append("| _aucune_ | — | — | — | — | — |")
     return "\n".join(header + body).rstrip() + "\n"
@@ -410,18 +425,43 @@ def atomic_write(path: Path, text: str) -> None:
         raise
 
 
-def build_tableau(project: Path, stamp: str) -> str:
+def activity_year(mtime: float) -> str:
+    """Annee civile (Paris) de la derniere activite, '' si aucune."""
+    if mtime <= 0:
+        return ""
+    return datetime.fromtimestamp(mtime, tz=timezone.utc).astimezone(PARIS).strftime("%Y")
+
+
+def build_tableau(project: Path, stamp: str, sous_dossier: str = "", annee: str = "") -> str:
+    """Les MAX_CASES affaires les plus recemment actives, apres filtres optionnels."""
     roles = load_project_roles(project)
     cases = list_cases(project)
-    total = len(cases)
-    extra = max(0, total - MAX_CASES)
-    if extra:
-        cases = sorted(cases, key=lambda p: str(p).casefold())[:MAX_CASES]
-    rows = [row_for_case(project, case, roles) for case in cases]
+    prefix = (sous_dossier or "").replace("\\", "/").strip().strip("/")
+    if prefix:
+        cases = [
+            c
+            for c in cases
+            if case_rel(project, c) == prefix or case_rel(project, c).startswith(prefix + "/")
+        ]
+    activity = {c: last_activity_mtime(c) for c in cases}
+    if annee:
+        cases = [c for c in cases if activity_year(activity[c]) == annee]
+    cases.sort(key=lambda c: (-activity[c], case_rel(project, c).casefold()))
+    extra = max(0, len(cases) - MAX_CASES)
+    cases = cases[:MAX_CASES]
+    rows = [row_for_case(project, case, roles, activity[case]) for case in cases]
     rows.sort(key=lambda r: (-r["_sort"], r["affaire"].casefold()))
     for row in rows:
         row.pop("_sort", None)
-    return render_table(rows, stamp, extra)
+    filters = " ; ".join(
+        item
+        for item in (
+            f"sous-dossier {prefix}" if prefix else "",
+            f"annee {annee}" if annee else "",
+        )
+        if item
+    )
+    return render_table(rows, stamp, extra, filters)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -429,7 +469,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", default=".", help="point de départ (affaire ou projet)")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--now", default="", help="horodatage ISO")
+    ap.add_argument("--sous-dossier", default="", help="affaires sous ce chemin du projet")
+    ap.add_argument("--annee", default="", help="annee de derniere activite (AAAA)")
     args = ap.parse_args(argv)
+    annee = (args.annee or "").strip()
+    if annee and not (len(annee) == 4 and annee.isdigit()):
+        print("--annee attend 4 chiffres (exemple 2026)", file=sys.stderr)
+        return 2
 
     start = Path(args.root).resolve()
     if not start.exists():
@@ -443,7 +489,7 @@ def main(argv: list[str] | None = None) -> int:
 
     stamp = (args.now or "").strip() or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        text = build_tableau(project, stamp)
+        text = build_tableau(project, stamp, args.sous_dossier, annee)
     except CarteError as exc:
         print(str(exc), file=sys.stderr)
         return 2

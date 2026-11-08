@@ -624,3 +624,13 @@ def test_suggest_deterministic_output(tmp_path: Path):
         case,
     )
     assert a.stdout == b.stdout
+
+
+def test_fts_line_ignores_hits_from_other_cases():
+    """PR19 : un hit d'une autre affaire n'a pas de crochets, suggest ne le prend pas."""
+    mod = load_suggest()
+    assert mod.FTS_LINE.match("- [extracts/a.md#page:2] method:native")
+    assert mod.FTS_LINE.match("- [extracts/a.md#page:2] method:vlm (a confirmer)")
+    other = "- (autre affaire : activites/b) extracts/m.md p.1 method:native — a confirmer, carte_stage pour citer"
+    assert not mod.FTS_LINE.match(other)
+    assert not mod.SEARCH_LINE.match(other)

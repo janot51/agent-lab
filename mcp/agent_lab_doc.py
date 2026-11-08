@@ -1513,18 +1513,33 @@ CARTE_REMEDY = (
         "référence d'abord. focus=sujet rapproche les sujets techniques, "
         "focus=activite les campagnes datées, focus=pilotage le contrat seulement. "
         "Sortie et NOTES d'une autre affaire : libellé conclusion datee. Plafond 8 par "
-        "rôle. Pas d'embeddings. Voisins : carte_get ou carte_stage seulement "
-        "après qu'un chemin a été choisi."
+        "rôle : la sortie dit N sur M, offset donne la suite. Insensible aux accents, "
+        "par début de mot (pas de sous-chaîne). Si aucun hit n'a tous les mots, la "
+        "sortie l'annonce et donne des résultats partiels. Pas d'embeddings. Voisins : "
+        "carte_get ou carte_stage seulement après qu'un chemin a été choisi."
     )
 )
-def carte_search(query: str, focus: str = "", case_dir: str = "") -> str:
+def carte_search(query: str, focus: str = "", offset: str = "0", case_dir: str = "") -> str:
     """Hits sans corps. La reference d'abord."""
     root = resolve_case(case_dir)
     if not (query or "").strip():
         return fail(2, "query vide", "passer une requete")
+    off = (offset or "0").strip()
+    if not off.isdigit():
+        return fail(2, f"offset invalide : {off}", "offset = entier >= 0, lu dans 'Suite : offset=N'")
     code, stdout, stderr = run_script(
         "carte.py",
-        ["--root", ".", "search", "--query", query.strip(), "--focus", (focus or "").strip()],
+        [
+            "--root",
+            ".",
+            "search",
+            "--query",
+            query.strip(),
+            "--focus",
+            (focus or "").strip(),
+            "--offset",
+            off,
+        ],
         root,
     )
     if code != 0 or not stdout.strip():
@@ -1637,21 +1652,49 @@ def carte_report(target: str, sentence: str, case_dir: str = "") -> str:
 
 @server.tool(
     description=(
-        "Recherche plein texte dans extracts/ déjà produits pour cette affaire. "
-        "Pas d'embeddings, pas le mail ni le wiki. Guillemets autour de la "
-        "requête pour un identifiant exact d'abord, sinon rang BM25. Chaque hit "
-        "renvoie la citation [extracts/<fichier>.md#page:N], method et un extrait. "
-        "method:vlm est marqué à confirmer."
+        "Recherche plein texte dans extracts/ déjà produits. Par défaut : l'affaire "
+        "courante et la référence ancrée. portee=toutes seulement si l'utilisateur "
+        "le demande. Pas d'embeddings, pas le mail ni le wiki. Un identifiant à "
+        "tiret, point ou souligné (REQ-77, 5.2.1) est cherché tel quel ; mot* pour "
+        "un préfixe ; OR, NOT. Rang BM25. Un hit de l'affaire renvoie la citation "
+        "[extracts/<fichier>.md#page:N], method et un extrait. Un hit d'une autre "
+        "affaire est sans crochets et à confirmer : il ne se cite pas. method:vlm et "
+        "vlm_disputed sont marqués à confirmer. La sortie dit N sur M ; offset pour "
+        "la suite."
     )
 )
-def carte_fts(query: str, limit: str = "8", case_dir: str = "") -> str:
+def carte_fts(
+    query: str,
+    limit: str = "8",
+    offset: str = "0",
+    portee: str = "affaire",
+    case_dir: str = "",
+) -> str:
     """Recherche FTS5 dans extracts/."""
     root = resolve_case(case_dir)
     if not (query or "").strip():
         return fail(2, "query vide", "passer un identifiant ou des mots")
+    off = (offset or "0").strip()
+    if not off.isdigit():
+        return fail(2, f"offset invalide : {off}", "offset = entier >= 0, lu dans 'Suite : offset=N'")
+    scope = (portee or "affaire").strip().lower()
+    if scope not in ("affaire", "toutes"):
+        return fail(2, f"portee invalide : {scope}", "portee = affaire (defaut) ou toutes")
     code, stdout, stderr = run_script(
         "carte.py",
-        ["--root", ".", "fts", "--query", query.strip(), "--limit", (limit or "8").strip()],
+        [
+            "--root",
+            ".",
+            "fts",
+            "--query",
+            query.strip(),
+            "--limit",
+            (limit or "8").strip(),
+            "--offset",
+            off,
+            "--portee",
+            scope,
+        ],
         root,
     )
     if code != 0 or not stdout.strip():
@@ -1731,7 +1774,10 @@ def doc_check_citations(file: str, case_dir: str = "") -> str:
     ),
 )
 def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
-    """Pistes de fin d'ingest, tableau de bord projet ou reprises de brouillon."""
+    """Pistes de fin d'ingest, tableau de bord projet ou reprises de brouillon.
+
+    kind=tableau : files optionnel = sous-dossier:<chemin> ; annee:<AAAA>.
+    """
     root = resolve_case(case_dir)
     k = (kind or "").strip().lower()
     if k not in ("suggest", "tableau", "reprise"):
@@ -1793,9 +1839,20 @@ def case_digest(kind: str, files: str = "", case_dir: str = "") -> str:
             )
         text = (stdout or "").strip()
         return text if text else "pistes indisponibles"
+    args = ["--root", ".", "--write"]
+    for part in (p.strip() for p in (files or "").split(";") if p.strip()):
+        key, _sep, value = part.partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if not value or value.startswith("-") or key not in ("sous-dossier", "annee"):
+            return fail(
+                2,
+                f"filtre refuse : {part}",
+                "files = sous-dossier:<chemin> et/ou annee:<AAAA>, separes par ;",
+            )
+        args.append(f"--{key}={value}")
     code, stdout, stderr = run_script(
         "tableau.py",
-        ["--root", ".", "--write"],
+        args,
         root,
     )
     if code == 0:

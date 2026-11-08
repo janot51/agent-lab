@@ -54,3 +54,7 @@ def run_script(
         errors="replace",
         env=merged,
     )
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: mesure de passage a l'echelle (PR19), quelques dizaines de secondes")

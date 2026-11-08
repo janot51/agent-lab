@@ -253,6 +253,37 @@ def test_tableau_caps_at_fifty_cases(tmp_path: Path):
     assert len(rows) == 50
 
 
+def test_tableau_keeps_most_recent_cases(tmp_path: Path):
+    project = make_project(tmp_path)
+    old = 1_600_000_000
+    for index in range(55):
+        case = make_case(project, f"activites/c{index:02d}")
+        os.utime(case / "NOTES.md", (old + index, old + index))
+    recent = make_case(project, "activites/zz-recente")
+    os.utime(recent / "NOTES.md", (old + 10_000_000, old + 10_000_000))
+    result = tableau(project)
+    assert result.returncode == 0, result.stderr
+    assert "activites/zz-recente" in result.stdout
+    assert "6 affaires de plus" in result.stdout
+    assert "| activites/c00 |" not in result.stdout
+
+
+def test_tableau_filters_by_subfolder_and_year(tmp_path: Path):
+    project = make_project(tmp_path)
+    a = make_case(project, "activites/2025/a")
+    b = make_case(project, "activites/2026/b")
+    t2025 = 1_740_000_000  # 2025-02-19
+    t2026 = 1_772_000_000  # 2026-02-25
+    os.utime(a / "NOTES.md", (t2025, t2025))
+    os.utime(b / "NOTES.md", (t2026, t2026))
+    sub = tableau(project, "--sous-dossier", "activites/2026")
+    assert "activites/2026/b" in sub.stdout and "activites/2025/a" not in sub.stdout
+    year = tableau(project, "--annee", "2025")
+    assert "activites/2025/a" in year.stdout and "activites/2026/b" not in year.stdout
+    bad = tableau(project, "--annee", "25")
+    assert bad.returncode == 2
+
+
 def test_tableau_role_from_projet_json(tmp_path: Path):
     project = make_project(
         tmp_path,
