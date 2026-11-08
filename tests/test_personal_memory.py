@@ -834,3 +834,26 @@ def test_lockfile_import_ok():
     from scripts.personal_memory import lockfile
 
     assert hasattr(lockfile, "profile_lock")
+
+
+def test_profile_lock_contention_timeout(tmp_path):
+    import threading
+    import time
+
+    from scripts.personal_memory.lockfile import MemoryLockError, profile_lock
+
+    lock = tmp_path / ".memory.lock"
+    ready = threading.Event()
+
+    def holder():
+        with profile_lock(lock, timeout=2.0):
+            ready.set()
+            time.sleep(0.4)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    assert ready.wait(timeout=2.0)
+    with pytest.raises(MemoryLockError, match="délai"):
+        with profile_lock(lock, timeout=0.15):
+            pass
+    thread.join(timeout=2.0)
