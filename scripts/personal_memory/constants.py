@@ -50,3 +50,17 @@ FORBIDDEN_EXPOSED_KEYS = frozenset(
 VALID_PURPOSE_CODES = frozenset({"read", "preference", "observation", "recall"})
 
 SCHEMA_VERSION = 1
+
+MEMORY_MCP_TOOL_NAMES: tuple[str, ...] = (
+    "memory_status",
+    "memory_set_profile",
+    "memory_grant_read_access",
+    "memory_context",
+    "memory_propose",
+    "memory_create_review",
+    "memory_forget_prepare",
+)
+
+MEMORY_MCP_KILO_KEYS: tuple[str, ...] = tuple(
+    f"memoire_{name}" for name in MEMORY_MCP_TOOL_NAMES
+)

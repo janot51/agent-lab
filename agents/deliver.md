@@ -35,6 +35,13 @@ permission:
     "*agent-lab*write_office.py*": allow
     "*": deny
   task: deny
+  memoire_memory_status: deny
+  memoire_memory_set_profile: deny
+  memoire_memory_grant_read_access: deny
+  memoire_memory_context: deny
+  memoire_memory_propose: deny
+  memoire_memory_create_review: deny
+  memoire_memory_forget_prepare: deny
 ---
 
 Tu rédiges des livrables. Un tool fabrique le fichier binaire, jamais toi.

@@ -12,9 +12,13 @@ sys.path.insert(0, str(HOME / "mcp"))
 
 import agent_lab_memory as memory_mcp  # noqa: E402
 from agent_lab_memory import MEMORY_TOOL_NAMES  # noqa: E402
-from scripts.personal_memory.engine import PersonalMemoryProfile, MemoryError
+from scripts.personal_memory.constants import (
+    FORBIDDEN_EXPOSED_KEYS,
+    SESSION_SELECTION_CHAR_BUDGET,
+)
+from scripts.personal_memory.engine import PersonalMemoryProfile
 from scripts.personal_memory.memory_home import resolve_memory_home
-from scripts.personal_memory.selection import SelectionError
+from scripts.personal_memory.review import ReviewError, ReviewStore
 
 
 @pytest.fixture(autouse=True)
@@ -86,6 +90,47 @@ def test_F01_no_persist_without_human_apply():
     assert not any(e["id"] == "pref-f01" for e in doc.get("entries", []))
 
 
+def test_F01_rejects_affair_paths_in_propose():
+    _on()
+    for payload in (
+        ("ok", "extracts/rapport.md"),
+        ("[extracts/x.md#page:2]", "demo"),
+        ("texte", "sources/pdf"),
+    ):
+        out = memory_mcp.memory_propose("preference", payload[0], "pref-x", payload[1], "")
+        assert "ECHEC" in out and "affaire" in out
+
+
+def test_F01_context_never_exposes_affair_paths():
+    pid = _on()
+    _seed_pref(pid)
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile(pid, "on")
+    memory_mcp.memory_grant_read_access()
+    raw = memory_mcp.memory_context("demo", "read", "4000")
+    assert "ECHEC" not in raw
+    blob = raw.lower()
+    for needle in ("extracts/", "sources/", "notes.md", "review_digest", "event_ref"):
+        assert needle not in blob
+
+
+def test_F01_verbatim_case_content_not_in_profile(tmp_path, monkeypatch):
+    """Texte type extrait affaire : autorisé en propose si sans chemin, jamais persisté sans apply."""
+    case = tmp_path / "affaire-demo"
+    (case / "extracts").mkdir(parents=True)
+    extract = "Vivian exige une procédure stricte sur la calibration thermique."
+    (case / "extracts" / "pv_demo.md").write_text(extract, encoding="utf-8")
+    pid = _on()
+    memory_mcp.memory_grant_read_access()
+    memory_mcp.memory_propose("observation", extract, "obs-f01b", "calibration", "reformulation")
+    memory_mcp.memory_create_review()
+    root = resolve_memory_home() / pid
+    doc = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert doc.get("entries") == []
+    snap_dir = root / ".memory_state" / "reviews"
+    assert list(snap_dir.glob("*.snapshot.json")), "snapshot attendu"
+
+
 def test_create_review_no_apply_tool():
     pid = _on()
     memory_mcp.memory_propose("observation", "obs test", "obs-f01", "", "")
@@ -145,3 +190,62 @@ def test_deactivate_invalidates_grant():
     memory_mcp.memory_set_profile(pid, "on")
     raw = memory_mcp.memory_context("demo", "read", "100")
     assert "ECHEC" in raw or "accès" in raw.lower()
+
+
+def test_off_purges_inflight_reviews():
+    pid = _on()
+    memory_mcp.memory_propose("preference", "volatil", "pref-vol", "", "")
+    payload = json.loads(memory_mcp.memory_create_review())
+    rid = payload["review_id"]
+    memory_mcp.memory_set_profile("", "off")
+    root = resolve_memory_home() / pid
+    store = ReviewStore(root)
+    with pytest.raises(ReviewError):
+        store.load(rid)
+    memory_mcp.memory_set_profile(pid, "on")
+    with pytest.raises(ReviewError):
+        store.load(rid)
+
+
+def test_mcp_exposed_fields_closed_list():
+    pid = _on()
+    _seed_pref(pid)
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile(pid, "on")
+    memory_mcp.memory_grant_read_access()
+    rows = json.loads(memory_mcp.memory_context("demo", "read", "4000"))
+    assert rows
+    for item in rows:
+        for key in FORBIDDEN_EXPOSED_KEYS:
+            assert key not in item
+            assert key not in json.dumps(item)
+
+
+def test_mcp_successive_context_budget_new_chars():
+    pid = _on()
+    root = resolve_memory_home() / pid
+    prof = PersonalMemoryProfile(root)
+    prof.activate(pid)
+    topics = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+    for i, topic in enumerate(topics):
+        from tests.test_personal_memory import _entry
+
+        rid = prof.create_review(
+            [{"op": "add", "entry": _entry(f"pref-mcp-l-{i}", "sujet " + topic + " démo", domain=topic)}]
+        )
+        store = ReviewStore(root)
+        store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
+        prof.apply_review(rid)
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile(pid, "on")
+    memory_mcp.memory_grant_read_access()
+    new_chars = 0
+    seen: set[str] = set()
+    for topic in topics:
+        chunk = json.loads(memory_mcp.memory_context(topic, "read", "800"))
+        assert chunk
+        for item in chunk:
+            if item["id"] not in seen:
+                new_chars += len(json.dumps(item, ensure_ascii=False))
+            seen.add(item["id"])
+    assert new_chars <= SESSION_SELECTION_CHAR_BUDGET

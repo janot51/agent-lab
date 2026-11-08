@@ -9,9 +9,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
+
+_AFFAIR_LEAK = re.compile(
+    r"(extracts/|sources/|NOTES\.md|output/|AGENTS\.md|\.\./|\\\\|#page:)",
+    re.I,
+)
 
 try:
     from mcp.server import MCPServer
@@ -43,17 +49,13 @@ except ImportError:  # pragma: no cover
                 raise SystemExit(4)
 
 HOME = Path(os.environ.get("AGENT_LAB_HOME") or Path(__file__).resolve().parent.parent)
+if str(HOME) not in sys.path:
+    sys.path.insert(0, str(HOME))
+
+from scripts.personal_memory.constants import MEMORY_MCP_TOOL_NAMES
 
 # Comptage harness test_memory_mcp_tool_count
-MEMORY_TOOL_NAMES = (
-    "memory_status",
-    "memory_set_profile",
-    "memory_grant_read_access",
-    "memory_context",
-    "memory_propose",
-    "memory_create_review",
-    "memory_forget_prepare",
-)
+MEMORY_TOOL_NAMES = MEMORY_MCP_TOOL_NAMES
 
 server = MCPServer(
     name="memoire",
@@ -74,6 +76,14 @@ def reset_state_for_tests() -> None:
 
 def _fail(msg: str) -> str:
     return f"ECHEC mémoire. {msg}"
+
+
+def _reject_affair_paths(*parts: str) -> str | None:
+    for part in parts:
+        text = (part or "").strip()
+        if text and _AFFAIR_LEAK.search(text):
+            return _fail("contenu ou chemin d'affaire interdit")
+    return None
 
 
 def _require_profile():
@@ -234,6 +244,9 @@ def memory_propose(
     context_summary: str = "",
 ) -> str:
     prof, err = _require_profile()
+    if err:
+        return err
+    err = _reject_affair_paths(statement, domain, context_summary, entry_id)
     if err:
         return err
     entry = _entry_from_scalars(kind, statement, entry_id, domain, context_summary)

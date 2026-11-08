@@ -542,6 +542,7 @@ def test_slash_commands_exist_and_are_routed(built: dict):
         "reprendre",
         "tableau",
         "biblio",
+        "memoire",
         "vision",
     } <= set(commands)
     assert commands["lint"]["agent"] == "lint"
@@ -760,6 +761,36 @@ def test_eliza_operational_body_matches_chef_rejects_duplicate_role_line():
     duplicated = chef + "\nTu es chef d'affaire, pas exécutant"
     with pytest.raises(AssertionError, match=r"occurrence\(s\)"):
         assert_eliza_operational_body_matches_chef(duplicated, eliza)
+
+
+def test_memoire_mcp_server_registered(built: dict):
+    assert "memoire" in built["mcp"]
+    cmd = built["mcp"]["memoire"]["command"]
+    assert isinstance(cmd, list)
+    assert cmd[-1].endswith("mcp/agent_lab_memory.py")
+
+
+def test_memoire_denied_for_non_primary_agents(built: dict):
+    from scripts.personal_memory.constants import MEMORY_MCP_KILO_KEYS
+
+    allowed = {"eliza", "chef"}
+    for name, agent in built["agent"].items():
+        if agent.get("disable") is True:
+            continue
+        if name in allowed:
+            continue
+        perms = agent.get("permission", {})
+        for key in MEMORY_MCP_KILO_KEYS:
+            assert perms.get(key) == "deny", f"{name}.{key}"
+
+
+def test_eliza_chef_memoire_permissions_ask(built: dict):
+    from scripts.personal_memory.constants import MEMORY_MCP_KILO_KEYS
+
+    for name in ("eliza", "chef"):
+        perms = built["agent"][name]["permission"]
+        for key in MEMORY_MCP_KILO_KEYS:
+            assert perms.get(key) == "ask", name
 
 
 def test_eliza_and_chef_share_permissions_and_model(built: dict):

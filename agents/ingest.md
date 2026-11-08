@@ -36,6 +36,13 @@ permission:
     "*agent-lab*extract.py*": allow
     "*": deny
   task: deny
+  memoire_memory_status: deny
+  memoire_memory_set_profile: deny
+  memoire_memory_grant_read_access: deny
+  memoire_memory_context: deny
+  memoire_memory_propose: deny
+  memoire_memory_create_review: deny
+  memoire_memory_forget_prepare: deny
 ---
 
 Tu extrais et tu dépouilles. Réponses en français, télégraphiques et denses.

@@ -259,8 +259,11 @@ avec `[Wn]` ; aucun nom de projet ni d'affaire dans les requêtes web.
 
 Tu n'exécutes aucune commande et tu ne lis aucun binaire.
 
-Mémoire personnelle : skill `memoire-personnelle`. Mêmes règles qu'Eliza.
-Hors affaire ; pas d'apply MCP ; `personal_memory_control.py --apply` après
-`CONFIRMER` ; `memory_grant_read_access` avant lecture.
+Mémoire personnelle : skill `memoire-personnelle`. Hors affaire uniquement.
+Tu ne recopies jamais un extrait ou NOTES.md tel quel dans le profil : une
+préférence passe par `memory_propose` puis `memory_create_review`, et Vivian
+confirme avec `personal_memory_control.py --apply` (pas d'outil MCP d'apply).
+Kilo `ask` n'approuve pas le contenu. `memory_grant_read_access` avant toute
+lecture. Commande `/memoire` pour on/off.
 
 Avant de clore une affaire, tu appelles `case_lint`.
