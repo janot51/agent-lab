@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "profile_id": "person-demo-001",
+  "revision": 3,
+  "updated_at": "2026-11-08T11:00:00+00:00",
+  "entries": [
+    {
+      "id": "pref-demo-001",
+      "kind": "preference",
+      "origin": { "mode": "declared", "actor": "user", "event_ref": "event-demo-01" },
+      "statement": "Préférer un exemple concret avant le formalisme.",
+      "retention": {
+        "authorization": "authorized",
+        "authorized_at": "2026-11-08T11:00:00+00:00",
+        "review_ref": "review-demo-1",
+        "review_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "epistemic": { "state": "hypothesis", "reason": "Déclaration unique" },
+      "created_at": "2026-11-08T11:00:00+00:00",
+      "updated_at": "2026-11-08T11:00:00+00:00",
+      "domain": "pédagogie synthétique",
+      "context_summary": "Exercice fictif",
+      "uncertainty": "high",
+      "evidence": [
+        {
+          "summary": "Indication utilisateur fictive",
+          "independent_of_memory_reuse": true,
+          "assistance": "none"
+        }
+      ],
+      "links": [],
+      "review_after": "2026-12-08",
+      "revisions": []
+    }
+  ],
+  "deleted_ids": []
+}

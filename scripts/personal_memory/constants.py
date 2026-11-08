@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+MAX_STATEMENT_LEN = 500
+MAX_ENTRIES = 200
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_CONTEXT_ENTRIES = 8
+MAX_CONTEXT_CHARS = 4000
+SESSION_SELECTION_CHAR_BUDGET = 4000
+SNAPSHOT_TTL_SECONDS = 3600
+TOPIC_PURPOSE_MAX_LEN = 64
+MEMORY_FILENAME = "memory.json"
+BACKUP_FILENAME = "memory.json.bak"
+VIEW_FILENAME = "memory.md"
+LOCK_FILENAME = ".memory.lock"
+STATE_DIR = ".memory_state"
+REVIEWS_DIR = "reviews"
+
+EXPOSED_ENTRY_FIELDS = frozenset(
+    {
+        "id",
+        "kind",
+        "statement",
+        "origin",
+        "epistemic",
+        "domain",
+        "context_summary",
+        "uncertainty",
+        "evidence",
+        "links",
+        "review_after",
+    }
+)
+
+EXPOSED_ORIGIN_KEYS = frozenset({"mode", "actor"})
+FORBIDDEN_EXPOSED_KEYS = frozenset(
+    {
+        "profile_id",
+        "review_digest",
+        "review_ref",
+        "event_ref",
+        "revisions",
+        "retention",
+        "created_at",
+        "updated_at",
+    }
+)
+
+SCHEMA_VERSION = 1
