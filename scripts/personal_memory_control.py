@@ -30,6 +30,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     profile = PersonalMemoryProfile(args.profile_root)
+    profile.activate()
     store = ReviewStore(args.profile_root)
     snap = store.load(args.review_id)
     print(json.dumps(snap.operations, ensure_ascii=False, indent=2))

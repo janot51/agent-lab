@@ -117,6 +117,16 @@
       "environment": {},
       "enabled": true,
       "timeout": 600000
+    },
+    "memoire": {
+      "type": "local",
+      "command": ["{{PYTHON}}", "{{AGENT_LAB_HOME}}/mcp/agent_lab_memory.py"],
+      "environment": {
+        "AGENT_LAB_HOME": "{{AGENT_LAB_HOME}}",
+        "AGENT_LAB_MEMORY_HOME": "{env:AGENT_LAB_MEMORY_HOME}"
+      },
+      "enabled": true,
+      "timeout": 120000
     }
     // Le serveur zotero (local, 127.0.0.1:23119) est ajoute par detect_kilo.py
     // si LAB_WEB=1. Lecture en allow. Ecriture en ask : creer, editer,
@@ -206,6 +216,11 @@
       "description": "Déposer une demande d'amélioration du harnais",
       "agent": "eliza",
       "template": "Utilise la skill harness-demande. Déclencheur : retour. Lis seulement le fichier de consigne visé, écris un seul demandes/AAAA-MM-JJ-<mot>.md, annonce le nom du fichier, et ARRETE-TOI. Interdit : éditer agents/, skills/, scripts/, config/kilo.base.jsonc, lancer detect_kilo.py.\n\n$ARGUMENTS"
+    },
+    "memoire": {
+      "description": "Memoire personnelle hors affaire (on/off, lecture, revues)",
+      "agent": "eliza",
+      "template": "Charge la skill memoire-personnelle. Demande a Vivian si la memoire est on ou off. On : memory_set_profile avec un profile_id demo et protocole lecture. Toute persistance exige le controleur local personal_memory_control.py --apply ; aucun apply MCP.\n\n$ARGUMENTS"
     },
     "biblio": {
       "description": "Recherche Zotero locale et web, sources externes etiquetees Wn",

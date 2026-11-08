@@ -82,10 +82,19 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 - **POSIX** : `fcntl.flock` bloquant sur `.memory.lock`.
 - **Windows** : `msvcrt.locking` non bloquant — échec immédiat si déjà verrouillé (comportement différent documenté ; pas de preuve d’équivalence complète aux tests Linux).
 
+## M2 — MCP `memoire` (Eliza/Chef)
+
+- Serveur : `mcp/agent_lab_memory.py` (**7 outils** ; pas de `memory_apply_review`).
+- Racine profils : `AGENT_LAB_MEMORY_HOME` ou défaut Windows `%LOCALAPPDATA%\AgentLab\PersonalMemory`.
+- Persistance : `python scripts/personal_memory_control.py <profil> <review_id> --apply` après `CONFIRMER`.
+- Commande Kilo : `/memoire` ; skill `memoire-personnelle`.
+- Dépendance PR #23 (M1) **non fusionnée** : branche M2 rebasée sur HEAD M1.
+
 ## Tests
 
 ```text
 PYTHONPATH=. python -m pytest tests/test_personal_memory.py -q
+PYTHONPATH=. python -m pytest tests/test_memory_mcp.py -q
 ```
 
-71 cas M1. Cas **F01** (non-fuite affaire→profil) réservé M2.
+72 cas M1 + suite M2 (`test_memory_mcp_tool_count`, F01, off/on, etc.).
