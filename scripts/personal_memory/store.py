@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from scripts.personal_memory.atomic_io import atomic_write_bytes, atomic_write_text
 from scripts.personal_memory.constants import (
     BACKUP_FILENAME,
     MEMORY_FILENAME,
@@ -65,13 +66,18 @@ class MemoryStore:
         self.root = root
         self.lock_path = root / ".memory.lock"
 
-    def load(self) -> dict[str, Any]:
-        if incomplete_purge_flag(self.root).is_file():
+    def load(self, *, ignore_incomplete_purge: bool = False) -> dict[str, Any]:
+        if (
+            not ignore_incomplete_purge
+            and incomplete_purge_flag(self.root).is_file()
+        ):
             raise MemoryError("effacement incomplet : profil bloqué")
         path = memory_path(self.root)
         tmp = path.with_suffix(".json.tmp")
         if tmp.is_file() and not path.is_file():
             raise MemoryError("écriture interrompue : recovery requis")
+        if tmp.is_file():
+            tmp.unlink(missing_ok=True)
         if not path.is_file():
             if backup_path(self.root).is_file():
                 raise MemoryError(
@@ -104,15 +110,23 @@ class MemoryStore:
                         f"actuel {current.get('revision')}"
                     )
             if path.is_file():
-                backup_path(self.root).write_bytes(path.read_bytes())
+                atomic_write_bytes(backup_path(self.root), path.read_bytes())
             tmp = path.with_suffix(".json.tmp")
             payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
             if len(payload.encode("utf-8")) > 2 * 1024 * 1024:
                 raise MemoryError("fichier mémoire trop volumineux")
-            tmp.write_text(payload, encoding="utf-8")
+            atomic_write_bytes(tmp, payload.encode("utf-8"))
             os.replace(tmp, path)
+
+    def atomic_rewrite_backup(self, data: dict[str, Any]) -> None:
+        payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        atomic_write_bytes(backup_path(self.root), payload.encode("utf-8"))
 
     def remove_view(self) -> None:
         view = view_path(self.root)
         if view.is_file():
             view.unlink()
+
+    def remove_stale_tmp(self) -> None:
+        tmp = memory_path(self.root).with_suffix(".json.tmp")
+        tmp.unlink(missing_ok=True)

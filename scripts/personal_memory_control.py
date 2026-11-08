@@ -37,7 +37,7 @@ def main() -> int:
     if not _confirm_prompt(snap.digest):
         print("Revue refusée.")
         return 2
-    store.mark_human_confirmed(args.review_id)
+    store.mark_human_confirmed(args.review_id, f"CONFIRMER {snap.digest[:8]}")
     print("Revue confirmée.")
     if args.apply:
         profile.apply_review_replace(args.review_id)

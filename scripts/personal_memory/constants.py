@@ -45,4 +45,6 @@ FORBIDDEN_EXPOSED_KEYS = frozenset(
     }
 )
 
+VALID_PURPOSE_CODES = frozenset({"read", "preference", "observation", "recall"})
+
 SCHEMA_VERSION = 1

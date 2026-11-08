@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from scripts.personal_memory.atomic_io import atomic_write_text
 from scripts.personal_memory.canon import digest_sha256
 from scripts.personal_memory.constants import REVIEWS_DIR, SNAPSHOT_TTL_SECONDS, STATE_DIR
 from scripts.personal_memory.paths import MemoryError
@@ -16,28 +17,37 @@ class ReviewError(Exception):
     pass
 
 
-@dataclass
+THREAT_MODEL = """
+Menace modèle M1 : un acteur disposant des droits OS sur le répertoire profil
+peut modifier ou supprimer librement memory.json, snapshots et marqueurs.
+Les marqueurs .confirmed / .consumed et l'empreinte liant created_at/expires_at
+protègent contre les mutations accidentelles et les erreurs de processus/tests,
+pas contre un attaquant même compte qui édite les fichiers à volonté.
+"""
+
+
+@dataclass(frozen=True)
 class ReviewSnapshot:
     review_id: str
     profile_id: str
     expected_revision: int
     operations: list[dict[str, Any]]
-    digest: str
     created_at: str
     expires_at: str
-    human_confirmed: bool = False
-    consumed: bool = False
+    digest: str
 
     def canonical_payload(self) -> dict[str, Any]:
         return {
             "profile_id": self.profile_id,
             "expected_revision": self.expected_revision,
             "operations": self.operations,
+            "created_at": self.created_at,
+            "expires_at": self.expires_at,
         }
 
     def verify_digest(self) -> None:
         if digest_sha256(self.canonical_payload()) != self.digest:
-            raise ReviewError("empreinte invalide")
+            raise ReviewError("empreinte invalide ou snapshot altéré")
 
 
 class ReviewStore:
@@ -45,8 +55,14 @@ class ReviewStore:
         self.dir = root / STATE_DIR / REVIEWS_DIR
         self.dir.mkdir(parents=True, exist_ok=True)
 
-    def _path(self, review_id: str) -> Path:
-        return self.dir / f"{review_id}.json"
+    def _snapshot_path(self, review_id: str) -> Path:
+        return self.dir / f"{review_id}.snapshot.json"
+
+    def _confirmed_path(self, review_id: str) -> Path:
+        return self.dir / f"{review_id}.confirmed"
+
+    def _consumed_path(self, review_id: str) -> Path:
+        return self.dir / f"{review_id}.consumed"
 
     def create(
         self,
@@ -57,28 +73,37 @@ class ReviewStore:
     ) -> ReviewSnapshot:
         now = datetime.now(timezone.utc)
         exp = now.timestamp() + SNAPSHOT_TTL_SECONDS
+        created_at = now.replace(microsecond=0).isoformat()
+        expires_at = (
+            datetime.fromtimestamp(exp, timezone.utc).replace(microsecond=0).isoformat()
+        )
+        ops = json.loads(json.dumps(operations))
         payload = {
             "profile_id": profile_id,
             "expected_revision": expected_revision,
-            "operations": operations,
+            "operations": ops,
+            "created_at": created_at,
+            "expires_at": expires_at,
         }
+        digest = digest_sha256(payload)
+        review_id = f"review-demo-{uuid4().hex[:10]}"
         snap = ReviewSnapshot(
-            review_id=f"review-demo-{uuid4().hex[:10]}",
+            review_id=review_id,
             profile_id=profile_id,
             expected_revision=expected_revision,
-            operations=json.loads(json.dumps(operations)),
-            digest=digest_sha256(payload),
-            created_at=now.replace(microsecond=0).isoformat(),
-            expires_at=datetime.fromtimestamp(exp, timezone.utc).replace(microsecond=0).isoformat(),
+            operations=ops,
+            created_at=created_at,
+            expires_at=expires_at,
+            digest=digest,
         )
-        path = self._path(snap.review_id)
+        path = self._snapshot_path(review_id)
         if path.exists():
             raise ReviewError("collision review_id")
-        path.write_text(json.dumps(snap.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(path, json.dumps(snap.__dict__, ensure_ascii=False, indent=2) + "\n")
         return snap
 
     def load(self, review_id: str) -> ReviewSnapshot:
-        path = self._path(review_id)
+        path = self._snapshot_path(review_id)
         if not path.is_file():
             raise ReviewError("review introuvable")
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -86,33 +111,53 @@ class ReviewStore:
         snap.verify_digest()
         return snap
 
-    def mark_human_confirmed(self, review_id: str) -> ReviewSnapshot:
-        snap = self.load(review_id)
-        if self._expired(snap):
-            raise ReviewError("review expirée")
-        snap.human_confirmed = True
-        self._path(review_id).write_text(
-            json.dumps(snap.__dict__, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        return snap
-
-    def mark_consumed(self, review_id: str) -> None:
-        snap = self.load(review_id)
-        snap.consumed = True
-        self._path(review_id).write_text(
-            json.dumps(snap.__dict__, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-
     def _expired(self, snap: ReviewSnapshot) -> bool:
         exp = datetime.fromisoformat(snap.expires_at)
         return datetime.now(timezone.utc) > exp
 
-    def assert_applyable(self, snap: ReviewSnapshot, doc: dict[str, Any], *, approved_flag: bool | None = None) -> None:
+    def is_confirmed(self, review_id: str) -> bool:
+        snap = self.load(review_id)
+        path = self._confirmed_path(review_id)
+        if not path.is_file():
+            return False
+        return path.read_text(encoding="utf-8").strip() == snap.digest
+
+    def is_consumed(self, review_id: str) -> bool:
+        return self._consumed_path(review_id).is_file()
+
+    def mark_human_confirmed(self, review_id: str, confirmation: str) -> ReviewSnapshot:
+        snap = self.load(review_id)
+        if self._expired(snap):
+            raise ReviewError("review expirée")
+        if self.is_consumed(review_id):
+            raise ReviewError("review déjà consommée")
+        token_short = f"CONFIRMER {snap.digest[:8]}"
+        conf = (confirmation or "").strip()
+        if conf not in {token_short, snap.digest}:
+            raise ReviewError("confirmation humaine invalide")
+        atomic_write_text(self._confirmed_path(review_id), snap.digest + "\n")
+        return snap
+
+    def mark_consumed(self, review_id: str) -> None:
+        snap = self.load(review_id)
+        if not self.is_confirmed(review_id):
+            raise ReviewError("approbation humaine absente")
+        atomic_write_text(self._consumed_path(review_id), snap.digest[:16] + "\n")
+
+    def assert_applyable(
+        self,
+        snap: ReviewSnapshot,
+        doc: dict[str, Any],
+        *,
+        approved_flag: bool | None = None,
+        review_id: str | None = None,
+    ) -> None:
         if approved_flag is not None:
             raise ReviewError("approbation booléenne interdite")
-        if snap.consumed:
+        rid = review_id or snap.review_id
+        if self.is_consumed(rid):
             raise ReviewError("review déjà consommée")
-        if not snap.human_confirmed:
+        if not self.is_confirmed(rid):
             raise ReviewError("approbation humaine absente")
         if self._expired(snap):
             raise ReviewError("review expirée")
@@ -123,18 +168,28 @@ class ReviewStore:
         snap.verify_digest()
 
     def clear_volatile(self) -> None:
-        if self.dir.is_dir():
-            for p in self.dir.glob("*.json"):
-                p.unlink()
+        if not self.dir.is_dir():
+            return
+        for pattern in ("*.snapshot.json", "*.confirmed", "*.consumed", "*.json"):
+            for p in self.dir.glob(pattern):
+                p.unlink(missing_ok=True)
 
 
-def apply_operations(doc: dict[str, Any], operations: list[dict[str, Any]], *, review_ref: str, review_digest: str) -> dict[str, Any]:
+def apply_operations(
+    doc: dict[str, Any],
+    operations: list[dict[str, Any]],
+    *,
+    review_ref: str,
+    review_digest: str,
+) -> dict[str, Any]:
     from scripts.personal_memory.store import utc_now
 
     doc = json.loads(json.dumps(doc))
     now = utc_now()
     for op in operations:
         kind = op.get("op")
+        if kind == "import_metadata":
+            continue
         if kind == "add":
             entry = op["entry"]
             entry["retention"] = {
@@ -156,7 +211,11 @@ def apply_operations(doc: dict[str, Any], operations: list[dict[str, Any]], *, r
                         e["epistemic"] = op["epistemic"]
                     e["updated_at"] = now
                     e.setdefault("revisions", []).append(
-                        {"at": now, "kind": op.get("revision_kind", "correction"), "review_ref": review_ref}
+                        {
+                            "at": now,
+                            "kind": op.get("revision_kind", "correction"),
+                            "review_ref": review_ref,
+                        }
                     )
                     break
             else:

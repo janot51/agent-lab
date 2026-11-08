@@ -6,11 +6,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from scripts.personal_memory.constants import (
-    MAX_CONTEXT_CHARS,
-    MAX_STATEMENT_LEN,
-    SESSION_SELECTION_CHAR_BUDGET,
-)
+from scripts.personal_memory.atomic_io import atomic_write_text
+from scripts.personal_memory.constants import MAX_CONTEXT_CHARS, MAX_STATEMENT_LEN
 from scripts.personal_memory.export_import import export_minimal, import_preview
 from scripts.personal_memory.md_view import render_markdown_view
 from scripts.personal_memory.paths import MemoryError, assert_profile_root_allowed
@@ -22,14 +19,12 @@ from scripts.personal_memory.store import (
     empty_document,
     incomplete_purge_flag,
     memory_path,
-    state_path,
     utc_now,
     view_path,
 )
 from scripts.personal_memory.validate import validate_document
 
-# Permissions simulées (M1) — jamais modifiées par des préférences mémoire.
-_FAKE_KILO_PERMISSIONS: dict[str, str] = {"lab_wiki_stage": "ask", "edit": "deny"}
+_FAKE_KILO_INITIAL: dict[str, str] = {"lab_wiki_stage": "ask", "edit": "deny"}
 
 
 class PersonalMemoryProfile:
@@ -40,12 +35,13 @@ class PersonalMemoryProfile:
         self.reviews = ReviewStore(self.root)
         self.enabled = True
         self.access_granted = False
-        self.session_chars_used = 0
+        self._session_seen_ids: set[str] = set()
+        self._session_new_chars = 0
         self._candidates: list[dict[str, Any]] = []
-        self._purge_incomplete = False
+        self._permissions_state = dict(_FAKE_KILO_INITIAL)
 
     def permissions_snapshot(self) -> dict[str, str]:
-        return dict(_FAKE_KILO_PERMISSIONS)
+        return dict(self._permissions_state)
 
     def activate(self, profile_id: str | None = None) -> None:
         self.enabled = True
@@ -57,6 +53,8 @@ class PersonalMemoryProfile:
         self.enabled = False
         self.access_granted = False
         self._candidates.clear()
+        self._session_seen_ids.clear()
+        self._session_new_chars = 0
         self.reviews.clear_volatile()
 
     def _require_on(self) -> None:
@@ -70,28 +68,31 @@ class PersonalMemoryProfile:
     def grant_access(self) -> None:
         self._require_on()
         self.access_granted = True
-        self.session_chars_used = 0
+        self._session_seen_ids.clear()
+        self._session_new_chars = 0
 
     def revoke_access(self) -> None:
         self.access_granted = False
 
-    def read_context(self, topic_code: str, purpose_code: str, max_chars: int = MAX_CONTEXT_CHARS) -> list[dict[str, Any]]:
+    def read_context(
+        self, topic_code: str, purpose_code: str, max_chars: int = MAX_CONTEXT_CHARS
+    ) -> list[dict[str, Any]]:
         self._require_on()
         if not self.access_granted:
             raise SelectionError("accès non autorisé explicitement")
-        remaining = SESSION_SELECTION_CHAR_BUDGET - self.session_chars_used
-        if remaining <= 0:
-            return []
         doc = self.load()
-        entries, used = select_entries(
+        entries, _charged, new_chars = select_entries(
             doc["entries"],
             topic_code=topic_code,
             purpose_code=purpose_code,
             max_chars=max_chars,
-            session_budget_remaining=remaining,
+            session_new_chars_used=self._session_new_chars,
+            session_seen_ids=self._session_seen_ids,
         )
         assert_exposed_only(entries)
-        self.session_chars_used += used
+        self._session_new_chars += new_chars
+        for e in entries:
+            self._session_seen_ids.add(e["id"])
         return entries
 
     def propose_candidate(self, entry: dict[str, Any]) -> dict[str, Any]:
@@ -132,17 +133,18 @@ class PersonalMemoryProfile:
         )
         return snap.review_id
 
-    def human_confirm_review(self, review_id: str) -> None:
-        self.reviews.mark_human_confirmed(review_id)
+    def human_confirm_review(self, review_id: str, confirmation: str) -> None:
+        self.reviews.mark_human_confirmed(review_id, confirmation)
 
     def apply_review(self, review_id: str, *, approved: bool | None = None) -> dict[str, Any]:
         self._require_on()
         doc = self.load()
         snap = self.reviews.load(review_id)
-        self.reviews.assert_applyable(snap, doc, approved_flag=approved)
+        self.reviews.assert_applyable(snap, doc, approved_flag=approved, review_id=review_id)
         new_doc = apply_operations(
             doc, snap.operations, review_ref=snap.review_id, review_digest=snap.digest
         )
+        validate_document(new_doc)
         self.store.save(new_doc, expected_revision=doc["revision"])
         self.reviews.mark_consumed(review_id)
         self._candidates.clear()
@@ -176,33 +178,42 @@ class PersonalMemoryProfile:
         ]
         return self.create_review(ops)
 
-    def forget_entry(self, entry_id: str) -> None:
+    def forget_entry_prepare(self, entry_id: str) -> str:
         self._require_on()
-        rid = self.create_review([{"op": "delete", "id": entry_id}])
-        self.human_confirm_review(rid)
-        doc = self.apply_review(rid)
-        self._purge_managed_copies(entry_id)
-        render_markdown_view(doc, view_path(self.root))
+        return self.create_review([{"op": "delete", "id": entry_id}])
+
+    def complete_forget_after_review(self, review_id: str, entry_id: str) -> dict[str, Any]:
+        self._require_on()
+        doc = self.apply_review(review_id)
+        flag = incomplete_purge_flag(self.root)
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(flag, entry_id)
+        try:
+            self._purge_managed_copies(entry_id)
+        except Exception:
+            raise
+        else:
+            flag.unlink(missing_ok=True)
+        return doc
 
     def _purge_managed_copies(self, entry_id: str) -> None:
         self.store.remove_view()
+        self.store.remove_stale_tmp()
         bak = backup_path(self.root)
         flag = incomplete_purge_flag(self.root)
         try:
             if bak.is_file():
                 data = json.loads(bak.read_text(encoding="utf-8"))
                 data["entries"] = [e for e in data.get("entries", []) if e.get("id") != entry_id]
-                bak.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            for rev in self.reviews.dir.glob("*.json"):
+                self.store.atomic_rewrite_backup(data)
+            for rev in self.reviews.dir.glob(f"*{entry_id}*"):
+                rev.unlink(missing_ok=True)
+            for rev in self.reviews.dir.glob("*.snapshot.json"):
                 if entry_id in rev.read_text(encoding="utf-8"):
-                    rev.unlink()
-        except OSError:
-            flag.parent.mkdir(parents=True, exist_ok=True)
-            flag.write_text(entry_id, encoding="utf-8")
-            raise MemoryError("effacement incomplet") from None
-        if flag.is_file():
-            flag.unlink(missing_ok=True)
-        doc = self.load()
+                    rev.unlink(missing_ok=True)
+        except OSError as exc:
+            raise MemoryError("effacement incomplet") from exc
+        doc = self.store.load(ignore_incomplete_purge=True)
         render_markdown_view(doc, view_path(self.root))
 
     def restore_from_backup_prepare(
@@ -229,7 +240,9 @@ class PersonalMemoryProfile:
         self._require_on()
         return export_minimal(self.root, dest)
 
-    def prepare_import_review(self, src_dir: Path, *, allow_resurrect_ids: frozenset[str] | None = None) -> str:
+    def prepare_import_review(
+        self, src_dir: Path, *, allow_resurrect_ids: frozenset[str] | None = None
+    ) -> str:
         self._require_on()
         current = self.load()
         preview = import_preview(src_dir, current)
@@ -250,25 +263,21 @@ class PersonalMemoryProfile:
         for d in incoming.get("deleted_ids", []):
             merged_deleted.setdefault(d["id"], d)
         incoming["deleted_ids"] = list(merged_deleted.values())
-        incoming["profile_id"] = current["profile_id"]
         incoming["revision"] = current["revision"]
         for e in incoming.get("entries", []):
             e.pop("retention", None)
-        ops = [{"op": "replace_document", "document": incoming}]
+        ops = [
+            {
+                "op": "import_metadata",
+                "import_conflicts": preview["conflicts"],
+                "import_blocked_deleted_ids": preview["blocked_deleted_ids"],
+            },
+            {"op": "replace_document", "document": incoming},
+        ]
         return self.create_review(ops)
 
     def apply_review_replace(self, review_id: str, *, approved: bool | None = None) -> dict[str, Any]:
-        snap = self.reviews.load(review_id)
-        doc = self.load()
-        self.reviews.assert_applyable(snap, doc, approved_flag=approved)
-        new_doc = apply_operations(
-            doc, snap.operations, review_ref=snap.review_id, review_digest=snap.digest
-        )
-        validate_document(new_doc)
-        self.store.save(new_doc, expected_revision=doc["revision"])
-        self.reviews.mark_consumed(review_id)
-        render_markdown_view(new_doc, view_path(self.root))
-        return new_doc
+        return self.apply_review(review_id, approved=approved)
 
     def import_bundle(self, src_dir: Path, *, allow_resurrect_ids: frozenset[str] | None = None) -> str:
         return self.prepare_import_review(src_dir, allow_resurrect_ids=allow_resurrect_ids)
@@ -282,5 +291,13 @@ class PersonalMemoryProfile:
     def complete_purge_after_crash(self) -> None:
         flag = incomplete_purge_flag(self.root)
         if flag.is_file():
-            flag.unlink()
-        self.store.load()
+            entry_id = flag.read_text(encoding="utf-8").strip()
+            try:
+                self._purge_managed_copies(entry_id)
+            except Exception:
+                raise
+            else:
+                flag.unlink(missing_ok=True)
+        else:
+            self.store.remove_stale_tmp()
+            self.store.load()
