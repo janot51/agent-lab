@@ -11,6 +11,7 @@
       "alwaysAllow": [
         "doc_inventory",
         "doc_extract",
+        "doc_cover",
         "case_lint",
         "case_init",
         "wiki_search",

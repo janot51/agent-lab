@@ -62,7 +62,9 @@ server = MCPServer(
         "I/O documentaire des dossiers d'affaire. On n'appelle ces outils que si "
         "Vivian demande de lire, d'inventorier ou de normaliser. Pas sur une "
         "salutation. Lire extracts/ quand le miroir de la source est là ; PERIME veut "
-        "doc_extract sur ce seul fichier. Jamais de parseur. Image du chat : "
+        "doc_extract sur ce seul fichier. Jamais de parseur. Page de garde "
+        "hors affaire : doc_cover, chemin absolu, pages 1 et 2, rien n'est écrit. "
+        "Image du chat : "
         "doc_stage_image. Page ou figure PDF nommée : doc_render_pages. "
         "Description d'un PNG : doc_describe_image. Wiki, mail et carte sont "
         "du contexte, ancrés seulement après un oui explicite."
@@ -331,7 +333,9 @@ def mirror_state(root: Path, subdir: str, source: str) -> str:
 
 @server.tool(
     description=(
-        "Inventorie un dossier d'affaire sans rien extraire. Par fichier : "
+        "Inventorie sources/ d'une affaire, avant doc_extract. "
+        "Pas un listage de PDF hors affaire, pas un catalogue Zotero : "
+        "pour ça, glob. Par fichier : "
         "chemin relatif, extension, taille, nombre réel de pages, feuilles ou "
         "diapositives, besoin d'OCR, extrait frais ou PERIME. Peu coûteux. "
         "À appeler avant de décider un doc_extract. Un fichier qui ne répond "
@@ -1005,6 +1009,36 @@ def doc_stage_image(
         6: "dest doit etre sous sources/ (defaut sources/images/), image < 20 Mo.",
     }.get(code, "relire le message d'erreur")
     return fail(code, err_text, remedy_text)
+
+
+# --------------------------------------------------------------------------- #
+# Page de garde : deux premieres pages, hors affaire, rien sur le disque
+# --------------------------------------------------------------------------- #
+@server.tool(
+    description=(
+        "Texte des pages 1 et 2 d'un PDF quelconque, pour relever un titre "
+        "ou un numéro de révision. file est un chemin absolu, dans ou hors "
+        "affaire. N'écrit rien : pas de sources/, pas d'extracts/, pas de "
+        "miroir. Pas une extraction : pas d'ancre #page, pas de method. "
+        "case_dir est ignoré. Distinct de doc_extract."
+    )
+)
+def doc_cover(file: str, case_dir: str = "") -> str:
+    """Page de garde. file absolu. case_dir est accepte et ignore."""
+    del case_dir
+    path = (file or "").strip()
+    if not path:
+        return "file est obligatoire : chemin absolu d'un PDF."
+    code, stdout, stderr = run_script(
+        "extract.py", ["--cover", path], Path.cwd()
+    )
+    if code == 0 and stdout.strip():
+        return stdout.strip()
+    remedy = {
+        2: "file = chemin absolu d'un PDF existant. Un chemin relatif est refuse.",
+        4: "installer la toolbox : pip install -r requirements.txt",
+    }.get(code, "relire le message d'erreur. Ne pas ecrire de parseur.")
+    return fail(code, stderr or stdout, remedy)
 
 
 # --------------------------------------------------------------------------- #

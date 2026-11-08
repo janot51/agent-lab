@@ -818,6 +818,40 @@ def _allow_fix_suffix(config_path: Path) -> str:
     )
 
 
+def _ping_zotero_find_file() -> tuple[bool, str]:
+    """Le plugin répond-il sur le port local. Pas de téléchargement."""
+    from zotero_find_file import FIND_FILE_URL
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(
+        FIND_FILE_URL,
+        data=b'{"ping": true}',
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with opener.open(request, timeout=3) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+            status = getattr(response, "status", 200)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False, "module Find PDF non charge"
+        return False, f"HTTP {exc.code}"
+    except urllib.error.URLError:
+        return False, "Zotero n'est pas lance"
+    except Exception as exc:
+        return False, str(exc)[:200]
+    if status != 200:
+        return False, f"HTTP {status}"
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return False, "module Find PDF absent"
+    if isinstance(payload, dict) and payload.get("ready") is True:
+        return True, "module Find PDF charge"
+    return False, "module Find PDF absent"
+
+
 def check_zotero(doc: Doctor) -> None:
     sys.path.insert(0, str(HOME / "config"))
     import detect_kilo
@@ -1051,6 +1085,13 @@ def check_zotero(doc: Doctor) -> None:
         fix=f'"{HOME / "install.ps1"}" -InstallWeb puis -ApplyConfig',
         critical=True,
     )
+    doc.add(
+        "MCP zotero via launch_zotero.py",
+        len(cmd) >= 2 and str(cmd[1]).endswith("launch_zotero.py"),
+        " ".join(str(x) for x in cmd) if cmd else "absent",
+        fix=f'"{HOME / "install.ps1"}" -ApplyConfig',
+        critical=False,
+    )
     req_path = HOME / "requirements-zotero.txt"
     want_versions: dict[str, str] = {}
     if req_path.is_file():
@@ -1144,6 +1185,15 @@ def check_zotero(doc: Doctor) -> None:
         fix=api_fix,
         critical=False,
     )
+    if api_ok:
+        ready, ready_detail = _ping_zotero_find_file()
+        doc.add(
+            "Module Zotero Find PDF",
+            ready,
+            ready_detail,
+            fix="Fermer puis rouvrir Zotero. Le lanceur pose le module au démarrage.",
+            critical=False,
+        )
 
     if cmd and zpy.is_file():
         try:
@@ -1156,8 +1206,13 @@ def check_zotero(doc: Doctor) -> None:
                 timeout=120,
             )
             expected = {
-                k.removeprefix("zotero_") for k in detect_kilo.ZOTERO_ASK_TOOLS
-            } | {k.removeprefix("zotero_") for k in detect_kilo.ZOTERO_DENY_TOOLS}
+                k.removeprefix("zotero_")
+                for k in (
+                    detect_kilo.ZOTERO_ALLOW_TOOLS
+                    + detect_kilo.ZOTERO_ASK_TOOLS
+                    + detect_kilo.ZOTERO_DENY_TOOLS
+                )
+            }
             tool_set = set(tools)
             missing = sorted(expected - tool_set)
             hand_ok = len(tools) == detect_kilo.ZOTERO_TOOL_COUNT and not missing
@@ -1202,6 +1257,7 @@ def check_mcp_handshake(doc: Doctor) -> None:
         "case_lint",
         "doc_extract",
         "doc_extract_annot",
+        "doc_cover",
         "doc_inventory",
         "doc_stage_image",
         "doc_render_pages",

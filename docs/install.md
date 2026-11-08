@@ -108,7 +108,7 @@ manuel rapide :
 2. Ouvrir **Zotero 7**, activer l'API locale (Réglages > Avances).
 3. `.\install.ps1 -ApplyConfig`, fermer et rouvrir VS Code.
 4. `python doctor.py` : ligne Zotero, Python `.venv-zotero`, API
-   `127.0.0.1:23119`, handshake 34 outils si Zotero est ouvert.
+   `127.0.0.1:23119`, handshake 35 outils si Zotero est ouvert.
 5. Dans une affaire de test : `/biblio` avec une requête connue ; chaque outil
    Zotero passe par l'invite `ask` ; le chat montre des URLs en clair.
 
@@ -292,7 +292,7 @@ voient pas à chaud.
 
 Contrôles :
 
-1. Panneau Kilo → MCP `lab` → 29 tools
+1. Panneau Kilo → MCP `lab` → 30 tools
 2. `.\.venv\Scripts\python.exe doctor.py` : zéro `ECHEC` critique
 3. Ouvrir un dossier d'affaire (pas ce dépôt) et coller [premiere-session.md](premiere-session.md)
 4. Dérouler [ACCEPTANCE.md](ACCEPTANCE.md) une fois par machine

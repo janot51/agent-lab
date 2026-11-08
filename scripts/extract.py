@@ -40,6 +40,7 @@ Usage
   extract.py --file sources/lot2/spec.pdf --in sources --out extracts --force
   extract.py --annots --file sources/lot2/spec.pdf --in sources --out extracts
   extract.py --inventory-only --in sources --json-report -
+  extract.py --cover C:/chemin/document.pdf
   extract.py --in sources --out extracts --vlm auto --vlm-max-pages 20 --vlm-verify
 
 Un fichier qui ne repond pas est marque heavy et le lot continue :
@@ -365,6 +366,59 @@ def _to_markdown(path: Path, pages: list[int] | None, layout: bool) -> dict[int,
             page = int(meta_page) if meta_page else index + 1
         out[page] = (chunk.get("text") or "").strip()
     return out
+
+
+def read_cover(path: Path) -> str:
+    """Texte des pages 1 et 2, moteur natif. N'ecrit rien, pas d'ancre.
+
+    Pas de pymupdf4llm : son import charge onnxruntime (decision OCR).
+    Une DLL en echec ne doit pas faire disparaitre la garde. Le texte
+    natif suffit pour un titre et un numero de revision.
+    """
+    import pymupdf
+
+    doc = pymupdf.open(path)
+    try:
+        count = doc.page_count
+        if count <= 0:
+            return "PDF sans page."
+        parts: list[str] = []
+        for index in range(min(count, 2)):
+            text = (doc[index].get_text("text") or "").strip()
+            body = text if text else "(page sans texte natif)"
+            parts.append(f"page {index + 1}\n{body}")
+        if count == 1:
+            parts.append("page 2\n(absente : le PDF n'a qu'une page)")
+        return "\n\n".join(parts)
+    finally:
+        doc.close()
+
+
+def run_cover(raw: str) -> int:
+    """Texte des pages 1 et 2 sur stdout. Code 2 si le chemin est refuse."""
+    text = (raw or "").strip()
+    if not text:
+        log.error("chemin absolu obligatoire")
+        return 2
+    path = Path(text)
+    if not path.is_absolute():
+        log.error("chemin relatif refuse : %s", raw)
+        return 2
+    if not path.is_file():
+        log.error("fichier absent : %s", raw)
+        return 2
+    if path.suffix.casefold() != ".pdf":
+        log.error("pas un PDF : %s", raw)
+        return 2
+    try:
+        sys.stdout.write(read_cover(path) + "\n")
+    except ImportError as exc:
+        log.error("pymupdf absent : %s", exc)
+        return 4
+    except Exception as exc:
+        log.error("lecture impossible : %s", exc)
+        return 1
+    return 0
 
 
 def pdf_probe(
@@ -1447,6 +1501,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="fichier relatif a --root (sources/a.pdf) ou nom seul dans --in. Absolu refuse",
     )
+    ap.add_argument(
+        "--cover",
+        default="",
+        help="chemin absolu d'un PDF : texte des pages 1 et 2 sur stdout, sans ecrire",
+    )
     ap.add_argument("--force", action="store_true", help="reextraire meme si inchange")
     ap.add_argument(
         "--annots",
@@ -1939,6 +1998,8 @@ def _finish_inventory(
 def main(argv: Sequence[str] | None = None) -> int:
     opts = build_parser().parse_args(argv)
     setup_logging(opts.verbose)
+    if opts.cover:
+        return run_cover(opts.cover)
     if opts.inventory_worker:
         return run_inventory_worker()
     if opts.extract_worker:

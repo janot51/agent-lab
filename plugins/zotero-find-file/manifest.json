@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Agent Lab Find File",
+  "version": "1.0.0",
+  "description": "Télécharge le PDF d'une fiche Zotero à partir de son DOI.",
+  "applications": {
+    "zotero": {
+      "id": "agent-lab-find-file@agent-lab",
+      "update_url": "https://www.zotero.org/download/plugins/agent-lab-find-file/updates.json",
+      "strict_min_version": "7.0",
+      "strict_max_version": "10.*"
+    }
+  }
+}

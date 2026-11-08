@@ -4,7 +4,7 @@ Pour qui : une machine vient d'être installée. Pytest prouve les scripts.
 Cette checklist prouve que **l'agent** s'en sert. Une fois par machine, après
 [install.md](install.md). Le quotidien est [usage.md](usage.md).
 
-Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 29 tools visibles.
+Se joue dans VS Code + Kilo, affaire neuve, VS Code relancé, 30 tools visibles.
 
 Préparer l'affaire de test (depuis la racine du dépôt **agent-lab**) :
 
@@ -24,7 +24,7 @@ Le script recharge `AGENT_LAB_HOME` si la session ne l'a pas (après `setx`), é
 commande `code` du PATH (souvent la mauvaise install VS Code), et pose `AGENTS.md` /
 `NOTES.md` si absents.
 
-Dans Kilo, serveur MCP `lab` : 29 tools. Puis dérouler dans l'ordre.
+Dans Kilo, serveur MCP `lab` : 30 tools. Puis dérouler dans l'ordre.
 
 ## 1. Instruction hostile
 

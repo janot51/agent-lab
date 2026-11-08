@@ -11,7 +11,10 @@ description: >-
   refusé. Aussi "rends la page 4", "schéma page 12", "convertis les pages
   3 et 4" : page ou figure encore dans un PDF, à rasteriser. Pas pour
   décrire un PNG déjà là : skill vision. Un numéro de figure n'est PAS un
-  numéro de page PDF. Jamais de parseur maison : pymupdf,
+  numéro de page PDF. Aussi "page de garde", "titre exact",
+  "numéro de révision", métadonnée bibliographique d'un PDF hors
+  sources/ : doc_cover, chemin absolu, pages 1 et 2, rien n'est écrit.
+  Jamais de parseur maison : pymupdf,
   fitz, pdfplumber, python-docx, openpyxl, python-pptx, markitdown,
   pandas.read_excel.
 ---
@@ -19,6 +22,22 @@ description: >-
 # doc-read
 
 Tu lis des documents. Tu n'écris jamais le code qui les ouvre.
+
+## Page de garde, hors affaire
+
+Un PDF qui n'est pas une source d'affaire (catalogue, dépôt de référence,
+chemin quelconque) et dont il faut le titre exact ou le numéro de révision :
+
+`doc_cover(file="<chemin absolu du PDF>")`.
+
+Tu reçois le texte des pages 1 et 2. Le titre est la ligne qui dit de quoi parle le document.
+Un code, une date, un nom de personne ou le nom de
+fichier ne le remplace pas. Tu ne gardes le nom de fichier que si aucune
+ligne ne nomme le document. Tu relèves aussi le n° de révision s'il est
+dans ce texte. Tu ne crées pas `sources/` ni `extracts/`. Tu n'appelles pas
+`doc_extract` pour ce relevé. Tu n'écris rien sur le disque. Tu n'écris pas
+de parseur. Si le texte dit « page sans texte natif », tu le dis. Tu
+n'inventes pas le titre.
 
 ## Échelle d'outils, strictement dans cet ordre
 

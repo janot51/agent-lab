@@ -8,7 +8,7 @@ Tu n’ouvres **jamais** le dépôt `agent-lab` pour travailler. Tu ouvres **le
 dossier de l’affaire**. Si la question dépasse ce dossier, le projet au-dessus
 a une carte : tu choisis ce qu’on va lire. L’assistant ne fouille pas tout seul.
 
-Vérification de 10 secondes : le serveur MCP `lab` expose 29 tools.
+Vérification de 10 secondes : le serveur MCP `lab` expose 30 tools.
 Sinon → [install.md](install.md) puis [depannage.md](depannage.md).
 
 ---
@@ -510,13 +510,25 @@ reviennent **en clair** dans le chat, pas en lien markdown.
 
 #### Depuis ta bibliothèque Zotero
 
-Ordre : **Zotero d'abord**, puis le web. Outils en lecture seule (`search_items`,
+Ordre : **Zotero d'abord**, puis le web. Lecture (`search_items`,
 `search_by_tag`, `get_item_metadata`, puis notes, annotations, pages PDF si
-utile), un appel approuvé à la fois. Dans un livrable : `[Wn]` avec DOI ou URL
-https publique, puis `zotero://select/library/items/<clé>` et « consulté le
-AAAA-MM-JJ ». Sans DOI ni URL publique : « référence non vérifiée » (pas de
-chiffre appuyé). Un PDF Zotero reste `[Wn]` tant que Vivian ne l'a pas copié
-dans `sources/` puis ingéré (`/ingest`) pour une vraie source `[REF]`.
+utile), un appel approuvé à la fois. Écriture, sur demande : une fois
+`authorize_local_writes` (Vivian répond dans Zotero), puis
+`create_collection`, une fiche en CSL JSON ou BibTeX (`add_item`,
+`attach_mode=none`), puis `attach_file` avec `link_mode=linked`. Une URL
+sœur sous une fiche déjà créée : `attach_file` avec `url=` http(s) et
+`link_mode=linked` (enfant « Lien Web », sans copie). Le PDF d'une fiche
+qui a déjà un DOI : `zotero_find_file`. Zotero le télécharge. L'URL PDF
+d'un éditeur sur `attach_file` reçoit un 403. Le défaut
+du paquet copie le PDF : `add_item(source_type=file)` produit un
+`imported_file`. La voie sans doublon est le CSL JSON ou le BibTeX, puis le
+lien. `delete_item` met l'item ou la pièce jointe à la corbeille. Notes et
+suppression de collection restent fermées. Dans un
+livrable : `[Wn]` avec DOI ou URL https publique, puis
+`zotero://select/library/items/<clé>` et « consulté le AAAA-MM-JJ ». Sans DOI
+ni URL publique : « référence non vérifiée » (pas de chiffre appuyé). Un PDF
+Zotero reste `[Wn]` tant que Vivian ne l'a pas copié dans `sources/` puis
+ingéré (`/ingest`) pour une vraie source `[REF]`.
 
 Quatre familles ensuite, dans cet ordre. Chacune rend des fiches : titre, auteurs,
 identifiant, résumé.

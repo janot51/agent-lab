@@ -1747,7 +1747,7 @@ def test_case_digest_tool_is_declared():
 def test_tool_count_is_documented():
     tools = _mcp_tool_functions()
     count = len(tools)
-    assert count == 29
+    assert count == 30
     paths = (
         HOME / "README.md",
         HOME / "docs/install.md",
@@ -1759,15 +1759,17 @@ def test_tool_count_is_documented():
         HOME / "install.ps1",
     )
     for path in paths:
-        assert "29 tools" in path.read_text(encoding="utf-8"), path
+        assert "30 tools" in path.read_text(encoding="utf-8"), path
     harness = (HOME / "docs/harness.md").read_text(encoding="utf-8")
-    assert "Vingt-neuf tools" in harness
+    assert "Trente tools" in harness
     assert "Dix-sept tools documentaires" not in harness
     for path in paths + (HOME / "docs/harness.md",):
         text = path.read_text(encoding="utf-8")
+        assert "29 tools" not in text, path
         assert "28 tools" not in text, path
         assert "27 tools" not in text, path
         assert "25 tools" not in text, path
+        assert "Vingt-neuf" not in text, path
         assert "Vingt-huit" not in text, path
         assert "Vingt-sept" not in text, path
 
@@ -2352,6 +2354,13 @@ def test_biblio_command_between_retour_and_vision(built: dict):
 
 def test_recherche_externe_in_chef_and_eliza():
     markers = (
+        "Zotero : skill `biblio`",
+        "Pour lister les PDF : `glob`",
+        "Pas de `doc_inventory`",
+        "doc_cover",
+        "get_collections",
+        "répertoire du PDF",
+        'source_type="file"',
         "Recherche externe",
         "skill `biblio`",
         "/biblio",
@@ -2381,6 +2390,9 @@ def test_doc_write_references_externes_section():
 def test_biblio_skill_surface():
     text = (HOME / "skills" / "biblio" / "SKILL.md").read_text(encoding="utf-8")
     assert "name: biblio" in text
+    assert "ajoute à Zotero" in text
+    assert "PDF dans Zotero" in text
+    assert "catalogue Zotero" in text
     assert "References externes" in text
     assert "scix_search" in text or "scix" in text
     assert "papers_download_scihub" in text
@@ -2396,6 +2408,26 @@ def test_biblio_skill_surface():
     assert "python doctor.py" in text
     assert "read_pdf_pages" in text
     assert "provenance" in text.lower() or "parente" in text
+    assert "authorize_local_writes" in text
+    assert "get_collections" in text
+    assert "la plus profonde" in text
+    assert "Pas de `doc_inventory`" in text
+    assert "Tu listes les PDF avec `glob`" in text
+    assert "Un accord vaut pour ce sous-dossier" in text
+    assert "Tu ne redemandes ni le lien" in text
+    assert "Le nom de fichier n'est pas une dispense" in text
+    assert "la ligne qui dit de quoi parle le document" in text
+    cover = (HOME / "skills" / "doc-read" / "SKILL.md").read_text(encoding="utf-8")
+    assert "la ligne qui dit de quoi parle le document" in cover
+    assert 'attach_mode="none"' in text
+    assert 'link_mode="linked"' in text
+    assert "Lien Web" in text
+    assert "linked_url" in text
+    assert "zotero_find_file" in text
+    assert "403" in text
+    assert 'source_type="file"' in text
+    assert "imported_file" in text
+    assert "delete_item" in text
 
 
 def test_harness_demande_mentions_web_biblio():
@@ -2569,7 +2601,11 @@ def test_web_fiabilite_rules_chef_eliza_parity():
 
 
 def _zotero_all_keys() -> tuple[str, ...]:
-    return detect_kilo.ZOTERO_ASK_TOOLS + detect_kilo.ZOTERO_DENY_TOOLS
+    return (
+        detect_kilo.ZOTERO_ALLOW_TOOLS
+        + detect_kilo.ZOTERO_ASK_TOOLS
+        + detect_kilo.ZOTERO_DENY_TOOLS
+    )
 
 
 def _config_with_zotero(monkeypatch, lab_web: str) -> dict:
@@ -2590,9 +2626,23 @@ def test_zotero_server_declared_local_stdio(monkeypatch):
     assert spec["type"] == "local"
     cmd = spec["command"]
     assert ".venv-zotero" in cmd[0]
-    assert cmd[1:] == ["-m", "zotero_mcp.cli", "serve", "--transport", "stdio"]
+    assert str(cmd[1]).endswith("launch_zotero.py")
+    assert len(cmd) == 2
     assert spec.get("cwd") == detect_kilo.substitutions()["{{AGENT_LAB_HOME}}"]
-    assert spec["timeout"] == 60000
+    assert spec["timeout"] == 180000
+    script = (HOME / "scripts" / "launch_zotero.py").read_text(encoding="utf-8")
+    assert "write_requests_bundle" in script
+    assert "REQUESTS_CA_BUNDLE" in script
+    assert "SSL_CERT_FILE" in script
+    assert "CURL_CA_BUNDLE" in script
+    assert "zotero_mcp.cli" in script
+    assert "zotero_linked_url" in script
+    assert "zotero_find_file" in script
+    assert "ensure_plugin" in script
+    assert "install()" in script
+    assert "serve" in script and "stdio" in script
+    assert "verify=False" not in script
+    assert "verify = False" not in script
 
 
 def test_zotero_environment_is_local_only(monkeypatch):
@@ -2603,7 +2653,7 @@ def test_zotero_environment_is_local_only(monkeypatch):
         "ZOTERO_LIBRARY_ID": "0",
         "ZOTERO_LIBRARY_TYPE": "user",
         "ZOTERO_API_KEY": "",
-        "ZOTERO_LOCAL_WRITE": "false",
+        "ZOTERO_LOCAL_WRITE": "true",
         "ZOTERO_WEBDAV_URL": "",
         "ZOTERO_MCP_TOOLSETS": "none",
         "ZOTERO_MCP_SCHEMA_REFRESH": "0",
@@ -2654,26 +2704,42 @@ def test_zotero_follows_lab_web(monkeypatch, lab_web):
 
 
 def test_zotero_tool_counts_match_decision_2():
+    assert len(detect_kilo.ZOTERO_ALLOW_TOOLS) == 16
     assert len(detect_kilo.ZOTERO_ASK_TOOLS) == 16
-    assert len(detect_kilo.ZOTERO_DENY_TOOLS) == 18
-    assert detect_kilo.ZOTERO_TOOL_COUNT == 34
+    assert len(detect_kilo.ZOTERO_DENY_TOOLS) == 3
+    assert detect_kilo.ZOTERO_TOOL_COUNT == 35
+    allow_set = set(detect_kilo.ZOTERO_ALLOW_TOOLS)
     ask_set = set(detect_kilo.ZOTERO_ASK_TOOLS)
     deny_set = set(detect_kilo.ZOTERO_DENY_TOOLS)
-    assert not ask_set & deny_set
-    assert len(ask_set | deny_set) == 34
+    assert not (allow_set & ask_set or allow_set & deny_set or ask_set & deny_set)
+    assert len(allow_set | ask_set | deny_set) == 35
     for suffix in (
         "get_item_children",
         "get_item_fulltext",
         "read_pdf_pages",
         "get_notes",
         "get_annotations",
+        "get_collections",
+        "search_items",
+    ):
+        assert f"zotero_zotero_{suffix}" in allow_set
+    for suffix in (
+        "create_collection",
+        "add_item",
+        "attach_file",
+        "find_file",
+        "authorize_local_writes",
+        "delete_item",
+        "manage_note",
+        "delete_collection",
+        "update_item",
+        "batch_update",
     ):
         assert f"zotero_zotero_{suffix}" in ask_set
     for suffix in (
         "synthesize_annotations",
         "export_bibliography",
         "write_capabilities",
-        "manage_note",
     ):
         assert f"zotero_zotero_{suffix}" in deny_set
 
@@ -2703,6 +2769,9 @@ def test_zotero_off_denies_everything(monkeypatch):
 def test_zotero_ask_and_deny_when_on(monkeypatch):
     config = _config_with_zotero(monkeypatch, "1")
     for agent in ("chef", "eliza"):
+        for key in detect_kilo.ZOTERO_ALLOW_TOOLS:
+            assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "allow"
+            assert not detect_kilo.kilo_tool_disabled(config, agent, key)
         for key in detect_kilo.ZOTERO_ASK_TOOLS:
             assert detect_kilo.kilo_evaluate_action(config, agent, key, "*") == "ask"
             assert not detect_kilo.kilo_tool_disabled(config, agent, key)
@@ -2814,23 +2883,31 @@ def test_zotero_permission_block_order(monkeypatch):
     assert keys.index("zotero_*") < keys.index(detect_kilo.ZOTERO_DENY_TOOLS[0])
     deny_end = keys.index(detect_kilo.ZOTERO_DENY_TOOLS[-1])
     ask_start = keys.index(detect_kilo.ZOTERO_ASK_TOOLS[0])
-    assert deny_end < ask_start
+    ask_end = keys.index(detect_kilo.ZOTERO_ASK_TOOLS[-1])
+    allow_start = keys.index(detect_kilo.ZOTERO_ALLOW_TOOLS[0])
+    assert deny_end < ask_start < ask_end < allow_start
 
 
-def test_zotero_never_allow(monkeypatch):
+def test_zotero_allow_is_read_only(monkeypatch):
     config = _config_with_zotero(monkeypatch, "1")
+    reads = set(detect_kilo.ZOTERO_ALLOW_TOOLS)
 
-    def no_allow(perm: dict) -> None:
+    def check(perm: dict) -> None:
         for key, val in perm.items():
-            if detect_kilo.is_zotero_permission_key(key):
+            if not detect_kilo.is_zotero_permission_key(key):
+                continue
+            if isinstance(val, dict):
+                assert "allow" not in val.values()
+                continue
+            if key in reads:
+                assert val == "allow"
+            else:
                 assert val != "allow"
-                if isinstance(val, dict):
-                    assert "allow" not in val.values()
 
-    no_allow(config.get("permission") or {})
+    check(config.get("permission") or {})
     for spec in (config.get("agent") or {}).values():
         if isinstance(spec, dict) and isinstance(spec.get("permission"), dict):
-            no_allow(spec["permission"])
+            check(spec["permission"])
     mcp_json = HOME / "config" / "mcp.json"
     if mcp_json.is_file():
         assert "zotero" not in mcp_json.read_text(encoding="utf-8").lower()
@@ -2913,22 +2990,25 @@ def test_zotero_cleanup_reorders_trapped_user_keys(
     written = _load_jsonc(tmp_path / "kilo.jsonc")
     perm = written["permission"]
     assert perm.get("zotero_*") == "deny"
-    assert perm.get("zotero_zotero_search_items") == "ask"
-    assert perm.get("zotero_zotero_delete_item") == "deny"
+    assert perm.get("zotero_zotero_search_items") == "allow"
+    assert perm.get("zotero_zotero_delete_item") == "ask"
+    assert perm.get("zotero_zotero_manage_note") == "ask"
     keys = list(perm.keys())
-    assert keys.index("zotero_*") < keys.index("zotero_zotero_delete_item")
-    assert keys.index("zotero_zotero_delete_item") < keys.index(
+    assert keys.index("zotero_*") < keys.index("zotero_zotero_manage_note")
+    assert keys.index("zotero_zotero_manage_note") < keys.index(
         "zotero_zotero_search_items"
     )
     assert (
         detect_kilo.kilo_evaluate_action(
             written, "eliza", "zotero_zotero_search_items", "*"
         )
-        == "ask"
+        == "allow"
     )
-    assert not any(
-        detect_kilo.is_zotero_permission_key(k) and v == "allow"
-        for k, v in written.get("permission", {}).items()
+    assert (
+        detect_kilo.kilo_evaluate_action(
+            written, "eliza", "zotero_zotero_delete_item", "*"
+        )
+        == "ask"
     )
     assert "permission corrigee" in capsys.readouterr().out
 

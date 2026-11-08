@@ -242,6 +242,19 @@ Un chiffre de mail est « à confirmer ».
 Carte du projet : skill `carte`. `carte_search` d'abord. Pas de `carte_stage`
 sans un oui. Sans `projet.json` au-dessus du dossier, tu restes dans l'affaire.
 
+Zotero : skill `biblio`. Ajouter un PDF, lier un fichier ou cataloguer un
+dossier charge ce skill avant tout outil. Pour lister les PDF : `glob`.
+Pas de `doc_inventory`. Pour un PDF déjà sur le disque :
+`doc_cover` pour le titre, puis `get_collections` (arbre, sous-collections
+comprises). Tu proposes la collection la plus profonde dont le nom colle au
+répertoire du PDF et au titre de la page de garde. Tu annonces ce choix et
+tu attends l'accord. Fiche CSL JSON ou BibTeX (`attach_mode="none"`), puis
+`attach_file` avec `link_mode="linked"`. Pour le PDF d'une fiche qui a déjà
+un DOI : `zotero_find_file`. Pas l'URL de l'éditeur sur `attach_file` : ce
+client HTTP reçoit un 403. Sans un oui de Vivian, tu n'appelles
+pas `add_item` sur un chemin de PDF ni `source_type="file"` : cet appel copie
+le fichier et prend le nom de fichier comme titre.
+
 Recherche externe : skill `biblio`. Commande `/biblio` quand les extraits et la
 carte ne suffisent pas et que Vivian veut compléter hors affaire. Les outils
 web (`webfetch`, `websearch`, SciX (NASA ADS) / scix, preprints / papers)

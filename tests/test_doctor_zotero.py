@@ -43,6 +43,7 @@ def _neutral_env(monkeypatch, tmp_path):
 
 
 _TOOL_NAMES = [f"zotero_{s}" for s in (
+    *(t.removeprefix("zotero_zotero_") for t in detect_kilo.ZOTERO_ALLOW_TOOLS),
     *(t.removeprefix("zotero_zotero_") for t in detect_kilo.ZOTERO_ASK_TOOLS),
     *(t.removeprefix("zotero_zotero_") for t in detect_kilo.ZOTERO_DENY_TOOLS),
 )]
@@ -62,6 +63,9 @@ def _fake_subprocess_run(args, **kwargs):
 class _FakeHTTPResponse:
     def __init__(self, status: int):
         self.status = status
+
+    def read(self):
+        return b'{"ok": true, "ready": true}'
 
     def __enter__(self):
         return self
@@ -103,11 +107,7 @@ def _minimal_zotero_config(zpy: Path) -> dict:
                 "type": "local",
                 "command": [
                     zpy.as_posix(),
-                    "-m",
-                    "zotero_mcp.cli",
-                    "serve",
-                    "--transport",
-                    "stdio",
+                    f"{home}/scripts/launch_zotero.py",
                 ],
                 "cwd": home,
                 "timeout": 60000,
@@ -181,8 +181,17 @@ def test_venv_absent_no_mcp_or_api_checks(monkeypatch, tmp_path):
     assert _chk(doc, "Python .venv-zotero").critical is False
     assert "InstallWeb" in (_chk(doc, "Python .venv-zotero").fix or "")
     assert "MCP zotero lance le python .venv-zotero" not in names
+    assert "MCP zotero via launch_zotero.py" not in names
     assert "API locale Zotero (127.0.0.1:23119)" not in names
     assert "Handshake MCP zotero" not in names
+
+
+def test_zotero_command_uses_launch_script(monkeypatch, tmp_path):
+    doc, _, _ = _run_check(monkeypatch, tmp_path)
+    chk = _chk(doc, "MCP zotero via launch_zotero.py")
+    assert chk.ok is True
+    assert chk.critical is False
+    assert "launch_zotero.py" in (chk.detail or "")
 
 
 def test_zotero_import_timeout_is_reported(monkeypatch, tmp_path):

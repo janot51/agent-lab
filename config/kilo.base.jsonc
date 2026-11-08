@@ -118,8 +118,10 @@
       "enabled": true,
       "timeout": 600000
     }
-    // Le serveur zotero (lecture seule, 127.0.0.1:23119) est ajoute par detect_kilo.py
-    // si LAB_WEB=1. Voir docs/reference.md.
+    // Le serveur zotero (local, 127.0.0.1:23119) est ajoute par detect_kilo.py
+    // si LAB_WEB=1. Lecture en allow. Ecriture en ask : creer, editer,
+    // supprimer. Deny : write_capabilities, export, synthese.
+    // Voir docs/reference.md.
   },
 
   // --- Commandes / : les rituels qu'on ne retape pas ---------------------

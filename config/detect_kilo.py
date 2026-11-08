@@ -168,8 +168,11 @@ WEB_AGENTS_DENY = ("qa", "ingest", "deliver", "lint", "vision", "grok")
 
 MCP_ZOTERO = "zotero"
 
-# Decision 2 = B (janot51) : 16 ask, 18 deny, lecture seule
-_ZOTERO_ASK_SUFFIXES = (
+# Decision 2 = B, puis 2026-11-08 : 16 allow (lecture), 16 ask (créer,
+# éditer, supprimer, authorize_local_writes, find_file), 3 deny
+# (diagnostic, export, synthèse). delete_item met a la corbeille.
+# find_file demande à Zotero le PDF d'une fiche qui a un DOI.
+_ZOTERO_ALLOW_SUFFIXES = (
     "search_items",
     "search_by_tag",
     "search_by_citation_key",
@@ -187,25 +190,28 @@ _ZOTERO_ASK_SUFFIXES = (
     "get_notes",
     "get_annotations",
 )
-_ZOTERO_DENY_SUFFIXES = (
-    "synthesize_annotations",
-    "export_bibliography",
-    "write_capabilities",
+_ZOTERO_ASK_SUFFIXES = (
+    "create_collection",
     "add_item",
     "attach_file",
+    "find_file",
     "authorize_local_writes",
+    "delete_item",
     "batch_update",
     "create_annotation",
     "update_annotation",
     "delete_annotation",
-    "create_collection",
     "update_collection",
     "delete_collection",
-    "delete_item",
     "update_item",
     "set_item_collections",
     "set_item_parent",
     "manage_note",
+)
+_ZOTERO_DENY_SUFFIXES = (
+    "synthesize_annotations",
+    "export_bibliography",
+    "write_capabilities",
 )
 
 
@@ -213,9 +219,10 @@ def _zotero_perm_key(suffix: str) -> str:
     return f"{MCP_ZOTERO}_zotero_{suffix}"
 
 
+ZOTERO_ALLOW_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_ALLOW_SUFFIXES)
 ZOTERO_ASK_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_ASK_SUFFIXES)
 ZOTERO_DENY_TOOLS = tuple(_zotero_perm_key(s) for s in _ZOTERO_DENY_SUFFIXES)
-ZOTERO_TOOL_COUNT = 34
+ZOTERO_TOOL_COUNT = 35
 ZOTERO_AGENTS_ASK = ("chef", "eliza")
 ZOTERO_AGENTS_DENY = (
     "qa",
@@ -233,7 +240,7 @@ ZOTERO_ENVIRONMENT: dict[str, str] = {
     "ZOTERO_LIBRARY_ID": "0",
     "ZOTERO_LIBRARY_TYPE": "user",
     "ZOTERO_API_KEY": "",
-    "ZOTERO_LOCAL_WRITE": "false",
+    "ZOTERO_LOCAL_WRITE": "true",
     "ZOTERO_WEBDAV_URL": "",
     "ZOTERO_MCP_TOOLSETS": "none",
     "ZOTERO_MCP_SCHEMA_REFRESH": "0",
@@ -413,7 +420,7 @@ def cleanup_web_permissions(merged: dict[str, Any], patch: dict[str, Any]) -> No
 
 
 def zotero_permission_key_names() -> frozenset[str]:
-    keys = {"zotero_*", *ZOTERO_ASK_TOOLS, *ZOTERO_DENY_TOOLS}
+    keys = {"zotero_*", *ZOTERO_ALLOW_TOOLS, *ZOTERO_ASK_TOOLS, *ZOTERO_DENY_TOOLS}
     return frozenset(keys)
 
 
@@ -425,9 +432,12 @@ def zotero_permission_block(enabled: bool) -> dict[str, str]:
     block: dict[str, str] = {"zotero_*": "deny"}
     for tool in ZOTERO_DENY_TOOLS:
         block[tool] = "deny"
-    action = "ask" if enabled else "deny"
+    write = "ask" if enabled else "deny"
+    read = "allow" if enabled else "deny"
     for tool in ZOTERO_ASK_TOOLS:
-        block[tool] = action
+        block[tool] = write
+    for tool in ZOTERO_ALLOW_TOOLS:
+        block[tool] = read
     return block
 
 
@@ -472,18 +482,18 @@ def apply_lab_zotero_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
         return
     home = subs.get("{{AGENT_LAB_HOME}}", HOME.as_posix())
     python_zotero = subs.get("{{PYTHON_ZOTERO}}", "")
+    # Le lanceur ajoute les racines du magasin Windows. requests et httpx
+    # ne le lisent pas ; Kilo (Electron) si. Sans ça, l'inspection TLS
+    # d'entreprise coupe CrossRef et la prise de métadonnées d'une URL.
     mcp[MCP_ZOTERO] = {
         "type": "local",
         "command": [
             python_zotero,
-            "-m",
-            "zotero_mcp.cli",
-            "serve",
-            "--transport",
-            "stdio",
+            f"{home}/scripts/launch_zotero.py",
         ],
         "cwd": home,
-        "timeout": 60000,
+        # find_file attend que Zotero ait fini de chercher le PDF.
+        "timeout": 180000,
         "environment": dict(ZOTERO_ENVIRONMENT),
         "enabled": True,
     }

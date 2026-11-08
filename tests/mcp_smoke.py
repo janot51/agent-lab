@@ -76,6 +76,7 @@ async def run(case: Path) -> int:
                 "doc_describe_image",
                 "doc_extract",
                 "doc_extract_annot",
+                "doc_cover",
                 "doc_inventory",
                 "doc_render_pages",
                 "doc_stage_image",

@@ -14,6 +14,7 @@ Tous : `case_dir` optionnel, défaut = CWD du serveur = racine du workspace.
 | `doc_inventory` | `subdir?` défaut `sources` | Comptages réels O(1) : pages / feuilles / diapos, `NEEDS_OCR`. État `A EXTRAIRE`, `DEJA EXTRAIT` ou `PERIME` (sha256 source ≠ meta). Un fichier muet au-delà de 20 s est `LOURD` : le lot continue, pas d'extraction groupée. `sources/` vide et fichiers à la racine : attendre `rangé`, ne pas relancer. Ligne « Encore a la racine » : hors inventaire. N'extrait pas |
 | `doc_extract` | `subdir?`, `file?` (`sources/a.pdf` ou nom seul dans `subdir`), `layout=auto\|on\|off`, `force?`, `vlm=off\|auto`, `vlm_verify?`, `vlm_max_pages=20`, `section?`, `allow_heavy?` | Miroir Markdown + `.meta.json`. Si le `.md` existe, le lire, sauf inventaire `PERIME` : `force=true` sur ce seul fichier. Sans `force`, des octets inchangés ne sont pas réécrits, même si `layout` ou `vlm` changent. `force` ne répare pas un chemin faux. Plafond 180 s par fichier : au-delà, statut `heavy`, le lot continue. `allow_heavy=true` retire ce plafond, seulement après un oui, sur ce fichier. Réécrit `extracts/_quality.json` à chaque passe, y compris si le fichier est inchangé. `section` lit le TOC du meta et nomme les pages couvertes ; ça ne découpe pas l'extrait |
 | `doc_extract_annot` | `subdir?`, `file` (`sources/a.pdf` ou nom seul), `force?` | Annotations Acrobat vers `extracts/<même chemin>.annot.md` + `.annot.meta.json`. Ne réécrit pas le `.pdf.md` des pages. Seulement si on demande les commentaires. Idempotent sur le sha256 de la source. Revue, rien n'est tranché. Citation `[extracts/….annot.md]` sans `#page` et sans `#annot`. Un nombre collé à ce lien est un avertissement `ANNOT`, pas une mesure |
+| `doc_cover` | `file` (chemin absolu d'un PDF). `case_dir` est ignoré | Texte des pages 1 et 2, moteur natif. Dans ou hors affaire. Rien n'est écrit : pas de `sources/`, pas d'`extracts/`, pas de miroir, pas d'ancre `#page`, pas de `method`. Une page sans texte natif est signalée. Un PDF d'une page indique que la page 2 est absente. Le titre et le n° de révision se relèvent dans ce texte |
 | `doc_stage_image` | `dest` (`sources/images/nom.png` ou nom seul), `kind?` (`original` \| `excerpt`), `from_file?`, `from_page?`, `from_figure?`, `src_path?`, `force?` | Pose dans `sources/images/` la dernière image collée dans le chat Kilo (`kilo.db`) et écrit `<nom>.png.meta.json`. `kind=excerpt` exige `from_file` vers un binaire déjà sous `sources/`. Sans `kind`, sidecar `unspecified` (le PNG est quand même écrit). Un second appel `dest`+`kind` met à jour le sidecar sans relire `kilo.db`. Rend `markdown` (`sources/images/…` pour `NOTES.md`), `markdown_from_output` (`../sources/images/…` pour `output/`) et `provenance_line`. `src_path` seulement si le fichier est déjà sur disque. Pas de base64 |
 | `doc_render_pages` | `file` (`sources/a.pdf` ou nom seul), `pages?` (index de feuille PDF : `4` ou `3-5,8`) **ou** `figure?` (légende : `2`, `Fig. 2`, `tableau 3`), `dpi?` (200), `force?` | Rasterise vers `extracts/<pdf>.pN.png`. Un PNG déjà là, PDF pas plus récent, est réutilisé : pas de second appel, `dpi` ne l'écrase pas. `force` seulement si l'utilisateur demande de remplacer. `pages` n'est **pas** un numéro de figure : « figure 2 » → `figure='2'`. Pas `all`, pas un PDF entier. N'écrit pas `extracts/*.pdf.md`. `markdown` pour `NOTES.md`, `markdown_from_output` (`../extracts/…`) pour `output/` |
 | `doc_write_docx` | `out_path`, `markdown?` (texte validé) ou `markdown_path?` sous `output/` | Word. Un brouillon dans `extracts/` est refusé |
@@ -93,20 +94,39 @@ Refusés pour toute valeur de `LAB_WEB` : `papers_*`, `papers_download_*`,
 PubMed, bioRxiv, Semantic Scholar et le téléchargement de PDF restent donc
 fermés, même si le paquet les contient.
 
-## Serveur MCP `zotero` (lecture seule locale)
+## Serveur MCP `zotero` (local)
 
 Déclaré par `detect_kilo.py` quand `LAB_WEB=1`, installé dans `.venv-zotero`
-via `install.ps1 -InstallWeb` (`requirements-zotero.lock.txt`). Avec
+via `install.ps1 -InstallWeb` (`requirements-zotero.lock.txt`). Lancement :
+`scripts/launch_zotero.py` avec le Python de `.venv-zotero`. Le script ajoute
+les racines Windows au bundle `certifi` avant d'importer le serveur. Avec
 `LAB_WEB=0`, le serveur est absent et tous les outils `zotero_*` sont en `deny`.
-Avec `LAB_WEB=1`, `chef` et `eliza` ont `ask` sur **16** outils de lecture
-(métadonnées, notes, texte complet, pages PDF) ; **18** outils d'écriture,
-diagnostic et synthèse sont en `deny` nommé. Les autres agents restent en
-`deny`. Lecture des ressources MCP (`mcp:zotero:…`) refusée via `read` (`mcp:*`
-en `deny` juste après `*`). Aucune clé API Zotero ni WebDAV : mode local
-127.0.0.1:23119 uniquement. Le contenu lu (notes, PDF) part vers le fournisseur
-LLM configuré (Albert ou Sidonie) : chaque appel est approuvé par l'utilisateur.
-Les commandes `zotero:zotero_*` du menu `/` ne sont pas des raccourcis supportés.
-Doctor : `python doctor.py` (ligne Zotero, handshake 34 outils si Zotero 7 ouvert).
+Avec `LAB_WEB=1`, `chef` et `eliza` ont `allow` sur **16** lectures
+(recherche, collections, métadonnées, notes, annotations, texte complet,
+pages PDF) et `ask` sur **16** écritures : créer, éditer, supprimer
+(`create_collection`, `add_item`, `attach_file`, `find_file`, `authorize_local_writes`,
+`delete_item`, `update_item`, collections, notes, annotations,
+`batch_update`). **3** outils restent en `deny` : `write_capabilities`,
+`export_bibliography`, `synthesize_annotations`. Les autres agents
+restent en `deny`. `delete_item` met l'item ou la pièce
+jointe à la corbeille ; vider la corbeille se fait dans Zotero.
+Le lien fichier est `attach_file` avec `link_mode=linked` et un chemin.
+Un enfant « Lien Web » (`linked_url`) est `attach_file` avec `url=` http(s)
+et `link_mode=linked` : le lanceur `scripts/zotero_linked_url.py` l'accepte,
+sans télécharger. Le paquet seul exigeait `file_path` et refusait `url`.
+`zotero_find_file` demande à Zotero de télécharger le PDF d'une fiche qui
+a un DOI. Le client HTTP du MCP ne va pas chercher l'URL de l'éditeur.
+`add_item(source_type=file)` copie le PDF (`imported_file`). Le skill
+`biblio` impose une fiche en CSL JSON ou BibTeX (`attach_mode=none`), puis
+le lien, et un appel approuvé à la fois.
+`authorize_local_writes` ouvre une boîte dans Zotero. Lecture des ressources
+MCP (`mcp:zotero:…`) refusée via `read` (`mcp:*` en `deny` juste après `*`).
+Aucune clé API Zotero ni WebDAV : mode local 127.0.0.1:23119 uniquement. Le
+contenu lu (notes, PDF) part vers le fournisseur LLM configuré (Albert ou
+Sidonie). Les lectures partent sans carte. Chaque écriture attend l'accord.
+Les commandes
+`zotero:zotero_*` du menu `/` ne sont pas des raccourcis supportés.
+Doctor : `python doctor.py` (ligne Zotero, handshake 35 outils si Zotero est ouvert).
 `WEB_REF` signale aussi une définition `Wn` à **URL locale** ou **URL invalide**
 dans `## References externes`.
 
@@ -123,7 +143,7 @@ Déclarées dans `config/kilo.base.jsonc`, injectées par `--apply`.
 | `/reprendre` | `eliza` | Reprise via `case_digest(kind="reprise")` : liste, choix utilisateur, puis NOTES → reprise → livrable ; `$ARGUMENTS` = nom partiel ou `liste` |
 | `/noter` | `eliza` | `case_digest(kind="reprise", files="noter:…")` : consigne un point sous « En attente : » de la reprise, sans le traiter ni toucher au livrable ; `$ARGUMENTS` = `<nom> <point>` ; sans nom valide, liste les notes |
 | `/retour` | `eliza` | Dépose une demande d'amélioration dans `demandes/` via le skill `harness-demande`, puis s'arrête. N'édite pas le harnais |
-| `/biblio` | `eliza` | `LAB_WEB=1` : bibliothèque Zotero d'abord, puis web (skill `biblio`), URLs en clair, `[Wn]` + `## References externes` (DOI/https, `zotero://select/…`, date). Pas une preuve extract. `$ARGUMENTS` = consigne |
+| `/biblio` | `eliza` | `LAB_WEB=1` : bibliothèque Zotero d'abord, puis web (skill `biblio`). Écriture : collection, fiche CSL ou BibTeX, lien fichier, corbeille d'un item ou d'une pièce jointe, un ask par appel. URLs en clair, `[Wn]` + `## References externes` (DOI/https, `zotero://select/…`, date). Pas une preuve extract. `$ARGUMENTS` = consigne |
 | `/tableau` | `chef` | Tableau de bord projet (`TABLEAU.md`), `$ARGUMENTS` = consigne |
 | `/lint` | `lint` | `case_lint` seul (Flash), verdict non adouci |
 | `/stage-image` | `chef` | Dernière image du chat → `sources/images/` + sidecar de provenance, `sources/images/…` dans `NOTES.md`, `../sources/images/…` dans `output/`. `$ARGUMENTS` = nom de fichier. Dire originale vs extrait d'un binaire de `sources/` |
@@ -172,7 +192,7 @@ pas chargée. Ne pas l'adoucir.
 | `CONFLUENCE_VERIFY_SSL` | Défaut `false` (instance CNES) | `wiki.py` |
 | `MAIL_PST` | Au plus 16 chemins de PST, séparés par `;` | `mail.py` (env puis `.env`). Hors liste : refus. Noms de portée : `Archive_YYYY.pst`, `Courrier-recent.pst`. `mail.py index` ne relit un fichier que si sa taille ou sa date a changé |
 | `MAIL_INDEX_DIR` | Dossier de l'index. Défaut `%LOCALAPPDATA%\agent-lab\mail-index` | `mail.py` |
-| `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*`, `papers_*` et serveur `zotero` absents, tout `zotero_*` en `deny`. `1` : `ask` sur scix, papers et 16 outils Zotero listés ci-dessus | `detect_kilo.py` au `--apply` |
+| `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*`, `papers_*` et serveur `zotero` absents, tout `zotero_*` en `deny`. `1` : `ask` sur scix et papers. Zotero : 16 lectures en `allow`, 16 écritures en `ask`, 3 en `deny` | `detect_kilo.py` au `--apply` |
 | `SCIX_API_TOKEN` | Jeton API SciX / NASA ADS. Variable Windows, jamais dans le dépôt | MCP `scix`, via `{env:SCIX_API_TOKEN}` |
 | `KILO_WEBSEARCH_PROVIDER` | Provider de `websearch`. `exa` quand `LAB_WEB=1` (`doctor.py` le vérifie) | Kilo |
 

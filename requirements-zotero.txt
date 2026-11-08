@@ -1,4 +1,4 @@
-# zotero-mcp-server lecture seule (API locale). Repli : 0.15.1
+# zotero-mcp-server (API locale). Cinq outils d'écriture en ask. Repli : 0.15.1
 zotero-mcp-server==0.15.2
 fastmcp==3.4.11
 mcp==1.30.0
