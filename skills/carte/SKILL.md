@@ -43,10 +43,9 @@ Pas de base vectorielle.
    Hits **sans corps**, plafond 8 par rôle. La référence reste en tête.
    `output` et `NOTES.md` d'une autre affaire portent `conclusion datee`.
 
-   **Restitue la liste TELLE QUELLE** dans le message de chat. Le tool
-   `question` n'affiche que du texte brut. Colle la liste dans le chat avant
-   cet appel. N'appelle **pas** `carte_get` ni `carte_stage` tant que
-   l'utilisateur n'a pas désigné un chemin.
+   **Restitue la liste TELLE QUELLE** dans le message de chat. Vivian choisit
+   en répondant dans le chat. N'appelle **pas** `carte_get` ni `carte_stage`
+   tant que l'utilisateur n'a pas désigné un chemin.
 
 2. **`carte_get(path="...")`** — seulement après un choix. Aperçu borné et
    nombre de pages. Pas de copie. Un dossier : des noms, pas un corps.

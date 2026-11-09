@@ -48,6 +48,7 @@ flowchart TB
 
 Une consigne a un seul texte. On ne la recopie pas d'un fichier à l'autre.
 Cette page gagne si un futur correctif recolle un mode d'emploi dans la carte.
+Le poids mesuré de ce tableau, MCP coupés ou non, est dans [tokens.md](tokens.md).
 
 | Texte | Quand Kilo l'envoie | Ce qu'il a le droit de contenir |
 |---|---|---|
@@ -154,6 +155,14 @@ Ce qui n'a pas sa place ici :
    `os.system`. `Get-ChildItem`, `dir`, `ls` n'ont pas de carte d'approbation.
    Kilo retire aussi l'outil `edit` / `write` si la dernière règle `edit` est
    `*: deny`, et l'outil `task` si la dernière règle `task` est `*: deny`.
+   Eliza et Chef ont en plus un deny scalaire sur le catalogue VS Code
+   (`question`, `todowrite`, `todoread`, `suggest`, `plan_exit`, `open_plan`,
+   `chart`, `goal`, `goal_report`, `agent_manager`, `agent_manager_models`,
+   `cron_create`, `cron_list`, `cron_delete`, `schedule_wakeup`,
+   `cancel_wakeup`). Une valeur `deny` devient la règle `*` en `deny`, et
+   `resolveTools` retire l'outil du prompt. Un `allow` plus bas le ferait
+   revenir. `bash` et `background_process` avaient déjà cette forme. On ne
+   les recomptait pas dans ce geste.
    Sur `chef`, ces refus sont en tête : `NOTES.md`, `AGENTS.md`, `output/*.md`,
    `output/**/*.md` et `analysis/**/*.py` sont après, de même qu'`ingest`,
    `deliver` et `qa`.

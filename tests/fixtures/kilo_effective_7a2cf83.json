@@ -50,12 +50,12 @@
         "disabled": false
       },
       "todowrite": {
-        "action": "ask",
-        "disabled": false
+        "action": "deny",
+        "disabled": true
       },
       "question": {
-        "action": "ask",
-        "disabled": false
+        "action": "deny",
+        "disabled": true
       },
       "lab_doc_extract": {
         "action": "ask",
@@ -104,12 +104,12 @@
         "disabled": false
       },
       "todowrite": {
-        "action": "ask",
-        "disabled": false
+        "action": "deny",
+        "disabled": true
       },
       "question": {
-        "action": "ask",
-        "disabled": false
+        "action": "deny",
+        "disabled": true
       },
       "lab_doc_extract": {
         "action": "ask",

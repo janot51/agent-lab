@@ -15,6 +15,25 @@ import yaml
 HOME = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HOME / "config"))
 
+VSCODE_CATALOG_DENY = (
+    "question",
+    "todowrite",
+    "todoread",
+    "suggest",
+    "plan_exit",
+    "open_plan",
+    "chart",
+    "goal",
+    "goal_report",
+    "agent_manager",
+    "agent_manager_models",
+    "cron_create",
+    "cron_list",
+    "cron_delete",
+    "schedule_wakeup",
+    "cancel_wakeup",
+)
+
 import detect_kilo  # noqa: E402
 
 
@@ -444,6 +463,8 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert task_keys.index("*") < task_keys.index("ingest")
     assert task_keys[-1] != "*"
     assert permission["background_process"] == {"*": "deny"}
+    for key in VSCODE_CATALOG_DENY:
+        assert permission[key] == "deny", key
     text = (HOME / "agents" / f"{primary}.md").read_text(encoding="utf-8")
     assert "doc_describe_image" in text
     assert "general" in text
@@ -660,13 +681,13 @@ def test_plan_searches_wiki_via_mcp():
     assert "mail_stage" in text
     skill = (HOME / "skills" / "wiki" / "SKILL.md").read_text(encoding="utf-8")
     assert "cherche dans Confluence" in skill
-    assert "texte brut" in skill
+    assert "dans le message de chat" in skill
     assert "TELLE QUELLE" in skill
     assert "wiki_create" in skill
     assert "wiki_unstage" in skill
     assert "extracts/wiki/" in skill
     assert "[titre](url)" in skill
-    assert "tool `question`" in skill
+    assert "tool `question`" not in skill
     assert "enlève-le de l'affaire" in skill
     mail = (HOME / "skills" / "mail" / "SKILL.md").read_text(encoding="utf-8")
     assert "mail_unstage" in mail
@@ -677,6 +698,7 @@ def test_plan_searches_wiki_via_mcp():
     assert 'CONFLUENCE_TOKEN' not in bash
     assert "wiki_unstage seulement apres un oui" in bash
     assert "mail_unstage seulement apres un oui" in bash
+    assert "tool question" not in bash
 
 
 def test_plan_searches_carte_via_mcp():

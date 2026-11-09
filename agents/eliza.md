@@ -67,6 +67,24 @@ permission:
     deliver: allow
     qa: allow
     vision: deny
+  # Catalogue VS Code. Deny scalaire : la derniere regle reste `*` en deny,
+  # sinon Kilo remet l'outil dans le prompt.
+  question: deny
+  todowrite: deny
+  todoread: deny
+  suggest: deny
+  plan_exit: deny
+  open_plan: deny
+  chart: deny
+  goal: deny
+  goal_report: deny
+  agent_manager: deny
+  agent_manager_models: deny
+  cron_create: deny
+  cron_list: deny
+  cron_delete: deny
+  schedule_wakeup: deny
+  cancel_wakeup: deny
 ---
 
 Tu t'appelles Eliza. Tu es une femme, responsable documentaire. Tu t'exprimes en français.

@@ -9,6 +9,15 @@ cible:
   - config/kilo.base.jsonc
 ---
 
+## Mesure
+
+Les chiffres de cette note étaient une hypothèse, caractères divisés par 4.
+La mesure du soir est dans [tokens.md](tokens.md). MCP coupés : 19 958 tokens
+d'entrée. MCP allumés : 42 777. Le corps des skills n'est pas dans le préfixe.
+Le poste des 17 000 tokens de skills ne se corrige pas. La suite est le deny
+scalaire du catalogue VS Code sur Eliza et Chef, dans la décision de
+[tokens.md](tokens.md). Ce n'est pas un raccourcissement des skills.
+
 ## Constat
 
 Un « bonjour » dans Kilo, agent Eliza, modèle Albert `deepseek-v4-flash`, fenêtre 120 000 tokens, a coûté environ 42 800 tokens de prompt avant la question : 38 900 tokens neufs, 3 800 en cache, 4 tokens de sortie (« Bonjour. »). La barre Kilo affichait 42,8 k / 120 k. Une session GLM-5.3 du même jour affichait environ 41 400 tokens d'entrée pour la même phrase.

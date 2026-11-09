@@ -84,6 +84,7 @@ Un avis `INDEX PERIME`, `INDEX ABSENT` ou `PST ABSENT` se suit tel que la répon
 - Stager ou désancrer sans un oui explicite
 - Exporter une pièce jointe d'un message qui n'est pas stagé
 - Envoyer le corpus entier hors du poste
+- Déposer la liste des hits dans un widget de choix
 
 ## Échec
 
