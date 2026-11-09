@@ -2,7 +2,7 @@
 description: >-
   Ouvrier d'extraction. Convertit les documents d'une affaire en Markdown dans
   extracts/ et rend un dépouillement dense. À utiliser pour extraire ou
-  dépouiller des PDF, DOCX, XLSX, XLS, PPTX, CSV.
+  dépouiller des PDF, DOCX, XLSX, XLS, PPTX, CSV, MSG.
 mode: all
 model: albert/deepseek-v4-flash
 permission:
@@ -22,6 +22,7 @@ permission:
     "**/*.tiff": deny
     "**/*.bmp": deny
     "**/*.pst": deny
+    "**/*.msg": deny
   edit:
     "*": deny
     "**/extracts/**/*.md": allow

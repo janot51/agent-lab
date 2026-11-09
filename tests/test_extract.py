@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import struct
+import subprocess
 import unicodedata
 from pathlib import Path
 
@@ -974,3 +976,197 @@ def test_out_rel_extracts_outside_sources_without_copying(tmp_path: Path):
     )
     assert escaped.returncode == 2
     assert "hors affaire" in escaped.stderr
+
+
+def _run_msg_extract(case: Path, rel: str) -> subprocess.CompletedProcess:
+    return run_script(
+        "extract.py",
+        ["--file", rel, "--root", ".", "--in", "sources", "--out", "extracts", "--force"],
+        case,
+    )
+
+
+def test_msg_unicode_metadata_and_body(tmp_path: Path):
+    from tests.msg_ole_cfb import (
+        filetime,
+        stream,
+        u16,
+        u32,
+        write_cfb,
+    )
+    import datetime as dt
+
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "note.msg"
+    sent = dt.datetime(2024, 1, 15, 23, 30, tzinfo=dt.timezone.utc)
+    root = {
+        stream("0037", "001F", u16("Sujet test"))[0]: stream("0037", "001F", u16("Sujet test"))[1],
+        stream("1000", "001F", u16("Corps principal"))[0]: stream("1000", "001F", u16("Corps principal"))[1],
+        stream("0C1A", "001F", u16("Pierre"))[0]: stream("0C1A", "001F", u16("Pierre"))[1],
+        stream("5D01", "001F", u16("pierre@example.com"))[0]: stream("5D01", "001F", u16("pierre@example.com"))[1],
+        stream("0C1F", "001F", u16("/O=EXCHANGE/stuff"))[0]: stream("0C1F", "001F", u16("/O=EXCHANGE/stuff"))[1],
+        stream("1035", "001F", u16("<id@test>"))[0]: stream("1035", "001F", u16("<id@test>"))[1],
+        stream("0039", "0040", filetime(sent))[0]: stream("0039", "0040", filetime(sent))[1],
+    }
+    write_cfb(msg, root)
+    result = _run_msg_extract(case, "sources/note.msg")
+    assert result.returncode == 0, result.stderr
+    text = read_extract(case, "note.msg")
+    assert "Corps principal" in text
+    assert "Pierre <pierre@example.com>" in text
+    assert "Message-ID: <id@test>" in text
+    assert "Europe/Paris" in text
+    assert "2024-01-16 00:30" in text
+    assert "/O=EXCHANGE" not in text
+    assert "<!-- page:" not in text
+
+
+def test_msg_ansi_fallback(tmp_path: Path):
+    from tests.msg_ole_cfb import stream, write_cfb
+
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "ansi.msg"
+    root = {
+        stream("3FFD", "0003", struct.pack("<i", 1252))[0]: struct.pack("<i", 1252),
+        stream("0037", "001E", "Sujet \xe9".encode("cp1252"))[0]: "Sujet \xe9".encode("cp1252"),
+        stream("1000", "001E", "Corps \xe9".encode("cp1252"))[0]: "Corps \xe9".encode("cp1252"),
+    }
+    write_cfb(msg, root)
+    result = _run_msg_extract(case, "sources/ansi.msg")
+    assert result.returncode == 0, result.stderr
+    text = read_extract(case, "ansi.msg")
+    assert "Sujet é" in text
+    assert "Corps é" in text
+
+
+def test_msg_recipient_and_attachment_without_octets(tmp_path: Path):
+    from tests.msg_ole_cfb import i32, stream, u16, write_cfb
+
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "pj.msg"
+    root = {
+        stream("1000", "001F", u16("Corps"))[0]: stream("1000", "001F", u16("Corps"))[1],
+        "__recip_version1.0_#00000000": {
+            stream("0C15", "0003", i32(1))[0]: i32(1),
+            stream("3001", "001F", u16("Destinataire"))[0]: stream("3001", "001F", u16("Destinataire"))[1],
+            stream("39FE", "001F", u16("dest@example.com"))[0]: stream("39FE", "001F", u16("dest@example.com"))[1],
+        },
+        "__attach_version1.0_#00000000": {
+            stream("3704", "001F", u16("rapport.pdf"))[0]: stream("3704", "001F", u16("rapport.pdf"))[1],
+            stream("0E20", "0003", i32(2048))[0]: i32(2048),
+            stream("3701", "0102", b"PJ-OCTETS-SENTINELLE")[0]: b"PJ-OCTETS-SENTINELLE",
+        },
+    }
+    write_cfb(msg, root)
+    result = _run_msg_extract(case, "sources/pj.msg")
+    assert result.returncode == 0, result.stderr
+    text = read_extract(case, "pj.msg")
+    assert "dest@example.com" in text
+    assert "rapport.pdf" in text
+    assert "PJ-OCTETS-SENTINELLE" not in text
+    assert len(list((case / "sources").glob("*"))) == 1
+
+
+def test_msg_embedded_image_section(tmp_path: Path):
+    from tests.msg_ole_cfb import i32, stream, u16, u16_bool_true, write_cfb
+
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "img.msg"
+    root = {
+        stream("1000", "001F", u16("Corps"))[0]: stream("1000", "001F", u16("Corps"))[1],
+        "__attach_version1.0_#00000000": {
+            stream("3704", "001F", u16("image001.png"))[0]: stream("3704", "001F", u16("image001.png"))[1],
+            stream("0E20", "0003", i32(10))[0]: i32(10),
+            stream("3712", "001F", u16("<sig@local>"))[0]: stream("3712", "001F", u16("<sig@local>"))[1],
+            stream("7FFE", "000B", u16_bool_true())[0]: u16_bool_true(),
+        },
+    }
+    write_cfb(msg, root)
+    result = _run_msg_extract(case, "sources/img.msg")
+    assert result.returncode == 0, result.stderr
+    text = read_extract(case, "img.msg")
+    assert "## Images integrees" in text
+    assert "image001.png" in text
+    assert "## Pieces jointes" in text
+    lines = text.splitlines()
+    pj = lines.index("## Pieces jointes")
+    img = lines.index("## Images integrees")
+    assert pj < img
+    assert "- (aucune)" in text
+
+
+def test_msg_html_strips_hidden_and_script(tmp_path: Path):
+    from tests.msg_ole_cfb import stream, write_cfb
+
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "html.msg"
+    html = (
+        b"<html><body><script>alert(1)</script>"
+        b'<div style="display:none">cache</div>'
+        b"<p>Visible</p></body></html>"
+    )
+    root = {
+        stream("1013", "0102", html)[0]: html,
+    }
+    write_cfb(msg, root)
+    result = _run_msg_extract(case, "sources/html.msg")
+    assert result.returncode == 0, result.stderr
+    text = read_extract(case, "html.msg")
+    assert "Visible" in text
+    assert "cache" not in text
+    assert "alert" not in text
+
+
+def test_msg_refuses_sources_mail_path(tmp_path: Path):
+    from tests.msg_ole_cfb import stream, u16, write_cfb
+
+    case = tmp_path / "affaire"
+    (case / "sources" / "mail").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "mail" / "note.msg"
+    write_cfb(
+        msg,
+        {stream("1000", "001F", u16("Corps"))[0]: stream("1000", "001F", u16("Corps"))[1]},
+    )
+    result = _run_msg_extract(case, "sources/mail/note.msg")
+    assert result.returncode != 0
+    assert "sources/mail/" in result.stderr
+
+
+def test_eml_stays_unsupported(tmp_path: Path):
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    (case / "sources" / "note.eml").write_text("From: a\n", encoding="utf-8")
+    result = _run_msg_extract(case, "sources/note.eml")
+    assert result.returncode != 0
+    assert "non pris en charge" in result.stderr or result.returncode == 1
+
+
+def test_msg_smime_fails(tmp_path: Path):
+    from tests.msg_ole_cfb import stream, u16, write_cfb
+
+    case = tmp_path / "affaire"
+    (case / "sources").mkdir(parents=True)
+    (case / "extracts").mkdir()
+    msg = case / "sources" / "crypt.msg"
+    write_cfb(
+        msg,
+        {
+            stream("001A", "001F", u16("IPM.Note.SMIME"))[0]: stream("001A", "001F", u16("IPM.Note.SMIME"))[1],
+            stream("1000", "001F", u16("Corps"))[0]: stream("1000", "001F", u16("Corps"))[1],
+        },
+    )
+    result = _run_msg_extract(case, "sources/crypt.msg")
+    assert result.returncode != 0
+    assert "chiffre" in result.stderr

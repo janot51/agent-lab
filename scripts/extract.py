@@ -65,17 +65,20 @@ import base64
 import csv
 import datetime as _dt
 import hashlib
+import html.parser
 import io
 import json
 import logging
 import os
 import queue
 import re
+import struct
 import subprocess
 import sys
 import threading
 import time
 import unicodedata
+from zoneinfo import ZoneInfo
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
@@ -103,6 +106,7 @@ WORKER_READY_TIMEOUT_S = 60.0
 
 PDF_EXT = {".pdf"}
 DOCX_EXT = {".docx"}
+MSG_EXT = {".msg"}
 SHEET_EXT = {".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"}
 PPTX_EXT = {".pptx"}
 CSV_EXT = {".csv", ".tsv"}
@@ -890,9 +894,356 @@ def extract_image(path: Path, opts: argparse.Namespace, res: Result) -> str:
     )
 
 
+MSG_MAIL_PREFIX = "mail/"
+_MSG_RESERVE = (
+    "sources/mail/ reserve au journal /mail. Deposer le .msg ailleurs dans sources/"
+)
+_FILETIME_EPOCH = _dt.datetime(1601, 1, 1, tzinfo=_dt.timezone.utc)
+_PARIS = ZoneInfo("Europe/Paris")
+
+
+class _MsgHtmlText(html.parser.HTMLParser):
+    """Retire script, style, commentaires et blocs display:none."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._hidden: list[bool] = []
+        self.parts: list[str] = []
+
+    def _is_hidden(self) -> bool:
+        return any(self._hidden)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in {"script", "style"}:
+            self._hidden.append(True)
+            return
+        style = ""
+        for key, value in attrs:
+            if key.lower() == "style" and value:
+                style = value
+                break
+        compact = re.sub(r"\s+", "", style).lower()
+        hidden = "display:none" in compact or self._is_hidden()
+        self._hidden.append(hidden)
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in {"script", "style"}:
+            if self._hidden:
+                self._hidden.pop()
+            return
+        if self._hidden:
+            self._hidden.pop()
+
+    def handle_data(self, data: str) -> None:
+        if self._is_hidden() or not data.strip():
+            return
+        self.parts.append(data)
+
+    def handle_comment(self, data: str) -> None:
+        return
+
+
+def _msg_decode_unicode(data: bytes) -> str:
+    if not data:
+        return ""
+    if len(data) % 2:
+        data += b"\x00"
+    return data.decode("utf-16-le").rstrip("\x00")
+
+
+def _msg_encoding(cp: int | None) -> str:
+    if cp in (None, 0):
+        return "cp1252"
+    if cp == 65001:
+        return "utf-8"
+    try:
+        return f"cp{cp}"
+    except Exception:
+        return "cp1252"
+
+
+def _msg_decode_ansi(data: bytes, cp: int | None) -> str:
+    if not data:
+        return ""
+    enc = _msg_encoding(cp)
+    try:
+        return data.decode(enc).rstrip("\x00")
+    except (LookupError, UnicodeDecodeError):
+        return data.decode("cp1252", errors="replace").rstrip("\x00")
+
+
+def _msg_stream_parts(path_parts: tuple[str, ...], prop: str, ptype: str) -> tuple[str, ...]:
+    return path_parts + (f"__substg1.0_{prop}{ptype}",)
+
+
+def _msg_read_stream(ole: Any, path_parts: tuple[str, ...], prop: str, ptype: str) -> bytes | None:
+    import olefile
+
+    if not isinstance(ole, olefile.OleFileIO):
+        return None
+    name = _msg_stream_parts(path_parts, prop, ptype)
+    try:
+        if ole.exists(name):
+            return ole.openstream(name).read()
+    except OSError:
+        pass
+    flat = "/".join(name)
+    try:
+        if ole.exists(flat):
+            return ole.openstream(flat).read()
+    except OSError:
+        pass
+    return None
+
+
+def _msg_read_text(
+    ole: Any, path_parts: tuple[str, ...], prop: str, codepage: int | None
+) -> str:
+    data = _msg_read_stream(ole, path_parts, prop, "001F")
+    if data is not None:
+        return _msg_decode_unicode(data)
+    data = _msg_read_stream(ole, path_parts, prop, "001E")
+    if data is not None:
+        return _msg_decode_ansi(data, codepage)
+    return ""
+
+
+def _msg_read_int(ole: Any, path_parts: tuple[str, ...], prop: str) -> int | None:
+    data = _msg_read_stream(ole, path_parts, prop, "0003")
+    if data is None or len(data) < 4:
+        return None
+    return struct.unpack("<i", data[:4])[0]
+
+
+def _msg_read_bool(ole: Any, path_parts: tuple[str, ...], prop: str) -> bool:
+    data = _msg_read_stream(ole, path_parts, prop, "000B")
+    if data is None or len(data) < 2:
+        return False
+    return struct.unpack("<H", data[:2])[0] != 0
+
+
+def _msg_read_filetime(ole: Any, path_parts: tuple[str, ...], prop: str) -> _dt.datetime | None:
+    data = _msg_read_stream(ole, path_parts, prop, "0040")
+    if data is None or len(data) < 8:
+        return None
+    value = struct.unpack("<Q", data[:8])[0]
+    if value == 0:
+        return None
+    seconds = value / 10_000_000
+    try:
+        return _FILETIME_EPOCH + _dt.timedelta(seconds=seconds)
+    except OverflowError:
+        return None
+
+
+def _msg_format_datetime(when: _dt.datetime) -> str:
+    utc = when.astimezone(_dt.timezone.utc)
+    paris = when.astimezone(_PARIS)
+    utc_s = utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    paris_s = paris.strftime("%Y-%m-%d %H:%M Europe/Paris")
+    return f"{utc_s} ({paris_s})"
+
+
+def _msg_html_to_text(raw: bytes) -> str:
+    if not raw:
+        return ""
+    if raw.startswith(b"\xfe\xff") or raw.startswith(b"\xff\xfe"):
+        try:
+            html_text = raw.decode("utf-16")
+        except UnicodeDecodeError:
+            html_text = raw.decode("utf-16-le", errors="replace")
+    else:
+        try:
+            html_text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            html_text = raw.decode("latin-1")
+    parser = _MsgHtmlText()
+    try:
+        parser.feed(html_text)
+        parser.close()
+    except Exception:
+        return re.sub(r"<[^>]+>", "", html_text)
+    return "\n".join(line.strip() for line in " ".join(parser.parts).splitlines() if line.strip())
+
+
+def _msg_exchange_dn(value: str) -> bool:
+    text = (value or "").strip()
+    return text.startswith("/O=") or text.startswith("/o=")
+
+
+def _msg_recipient_display(name: str, address: str) -> str:
+    name = (name or "").strip()
+    address = (address or "").strip()
+    if address and not _msg_exchange_dn(address):
+        if name:
+            return f"{name} <{address}>"
+        return address
+    return name or address
+
+
+def _msg_list_attachments(ole: Any, codepage: int | None) -> tuple[list[str], list[str]]:
+    import olefile
+
+    attachments: list[str] = []
+    embedded: list[str] = []
+    if not isinstance(ole, olefile.OleFileIO):
+        return attachments, embedded
+    attach_names = sorted(
+        {
+            e[0]
+            for e in ole.listdir()
+            if e and e[0].startswith("__attach_version1.0_#")
+        }
+    )
+    for stor_name in attach_names:
+        path_parts = (stor_name,)
+        long_name = _msg_read_text(ole, path_parts, "3707", codepage)
+        short_name = _msg_read_text(ole, path_parts, "3704", codepage)
+        name = (long_name or short_name or "piece-jointe").strip()
+        size = _msg_read_int(ole, path_parts, "0E20") or 0
+        hidden = _msg_read_bool(ole, path_parts, "7FFE")
+        content_id = _msg_read_text(ole, path_parts, "3712", codepage).strip()
+        line = f"- {name} — {size} octets"
+        if hidden or content_id:
+            embedded.append(line)
+        else:
+            attachments.append(line)
+        _ = _msg_read_stream(ole, path_parts, "3701", "0102")
+    return attachments, embedded
+
+
+def _msg_list_recipients(ole: Any, codepage: int | None) -> tuple[str, str]:
+    import olefile
+
+    to_lines: list[str] = []
+    cc_lines: list[str] = []
+    if not isinstance(ole, olefile.OleFileIO):
+        return "", ""
+    storages = sorted(
+        {
+            e[0]
+            for e in ole.listdir()
+            if e and e[0].startswith("__recip_version1.0_#")
+        }
+    )
+    for stor_name in storages:
+        path_parts = (stor_name,)
+        rtype = _msg_read_int(ole, path_parts, "0C15")
+        name = _msg_read_text(ole, path_parts, "3001", codepage)
+        address = _msg_read_text(ole, path_parts, "39FE", codepage)
+        if not address:
+            address = _msg_read_text(ole, path_parts, "3003", codepage)
+        display = _msg_recipient_display(name, address)
+        if not display:
+            continue
+        if rtype == 1:
+            to_lines.append(display)
+        elif rtype == 2:
+            cc_lines.append(display)
+    if storages:
+        return "; ".join(to_lines), "; ".join(cc_lines)
+    root = ()
+    to_disp = _msg_read_text(ole, root, "0E04", codepage)
+    cc_disp = _msg_read_text(ole, root, "0E03", codepage)
+    return to_disp, cc_disp
+
+
+def _msg_section_lines(title: str, lines: list[str]) -> list[str]:
+    out = [title, ""]
+    if lines:
+        out.extend(lines)
+    else:
+        out.append("- (aucune)")
+    out.append("")
+    return out
+
+
+def extract_msg(path: Path, opts: argparse.Namespace, res: Result) -> str:
+    rel = res.rel.replace("\\", "/")
+    if rel.lower().startswith(MSG_MAIL_PREFIX):
+        raise ValueError(_MSG_RESERVE)
+    try:
+        import olefile
+    except ImportError as exc:  # pragma: no cover
+        raise MissingDependency(f"olefile absent: {exc}") from exc
+    if not olefile.isOleFile(path):
+        raise ValueError("fichier OLE attendu pour .msg")
+
+    with olefile.OleFileIO(str(path)) as ole:
+        codepage = _msg_read_int(ole, (), "3FFD")
+        subject = _msg_read_text(ole, (), "0037", codepage)
+        msg_class = _msg_read_text(ole, (), "001A", codepage)
+        if "SMIME" in (msg_class or "").upper():
+            raise ValueError("message chiffre, non lu")
+
+        sender_name = _msg_read_text(ole, (), "0C1A", codepage)
+        smtp = _msg_read_text(ole, (), "5D01", codepage)
+        legacy_addr = _msg_read_text(ole, (), "0C1F", codepage)
+        if smtp:
+            sender_addr = smtp
+        elif legacy_addr and not _msg_exchange_dn(legacy_addr):
+            sender_addr = legacy_addr
+        else:
+            sender_addr = ""
+        if sender_name and sender_addr:
+            sender = f"{sender_name} <{sender_addr}>"
+        elif sender_name:
+            sender = sender_name
+        else:
+            sender = sender_addr
+
+        message_id = _msg_read_text(ole, (), "1035", codepage)
+        sent = _msg_read_filetime(ole, (), "0039")
+        received = _msg_read_filetime(ole, (), "0E06")
+
+        body_text = _msg_read_text(ole, (), "1000", codepage)
+        if not body_text.strip():
+            html_raw = _msg_read_stream(ole, (), "1013", "0102")
+            if html_raw:
+                body_text = _msg_html_to_text(html_raw)
+        if not body_text.strip():
+            raise ValueError("corps illisible (RTF compresse non lu)")
+
+        to_line, cc_line = _msg_list_recipients(ole, codepage)
+        attachments, embedded = _msg_list_attachments(ole, codepage)
+
+        for line in attachments + embedded:
+            if "smime.p7m" in line.lower():
+                raise ValueError("message chiffre, non lu")
+
+    res.methods["olefile"] = 1
+    res.units, res.unit_name = 1, "messages"
+    res.numbers = None
+
+    heading = subject or "(sans sujet)"
+    lines: list[str] = [f"# {heading}", ""]
+    if sender:
+        lines.append(f"De : {sender}")
+    if to_line:
+        lines.append(f"A : {to_line}")
+    if cc_line:
+        lines.append(f"Cc : {cc_line}")
+    if sent is not None:
+        lines.append(f"Envoi : {_msg_format_datetime(sent)}")
+    if received is not None:
+        lines.append(f"Reception : {_msg_format_datetime(received)}")
+    if message_id.strip():
+        lines.append(f"Message-ID: {message_id.strip()}")
+    if lines[-1] != "":
+        lines.append("")
+    lines.extend(_msg_section_lines("## Pieces jointes", attachments))
+    lines.extend(_msg_section_lines("## Images integrees", embedded))
+    lines.append(body_text.strip())
+    lines.append("")
+    return "\n".join(lines)
+
+
 EXTRACTORS: list[tuple[set[str], Any, str]] = [
     (PDF_EXT, extract_pdf, "pdf"),
     (DOCX_EXT, extract_docx, "docx"),
+    (MSG_EXT, extract_msg, "msg"),
     (SHEET_EXT, extract_sheet, "sheet"),
     (PPTX_EXT, extract_pptx, "pptx"),
     (CSV_EXT, extract_csv, "csv"),
@@ -978,6 +1329,17 @@ def inventory_one(path: Path) -> dict[str, Any]:
                     needs_ocr=True,
                     note="PROVENANCE A COMPLETER",
                 )
+        elif suffix in MSG_EXT:
+            import olefile
+
+            if olefile.isOleFile(path):
+                with olefile.OleFileIO(str(path)) as ole:
+                    cp = _msg_read_int(ole, (), "3FFD")
+                    subject = _msg_read_text(ole, (), "0037", cp)
+                note = subject[:80] + ("…" if len(subject) > 80 else "")
+                entry.update(units=1, unit_name="messages", note=note)
+            else:
+                entry.update(units=1, unit_name="messages", note="fichier OLE invalide")
         elif suffix in LEGACY_EXT:
             entry["note"] = "format legacy : convertir en .docx/.pptx en amont"
     except Exception as exc:

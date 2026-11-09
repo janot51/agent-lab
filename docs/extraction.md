@@ -14,7 +14,9 @@ imprimable dans un livrable. Architecte : tu modifies `scripts/extract.py`.
 | `.csv` `.tsv` | stdlib + charset-normalizer | lignes | BOM UTF-8 accepté ; troncature à 400 lignes dans l'extrait |
 | `.md` `.txt` `.json` `.yaml` `.log` … | texte | lignes | Encodage détecté (cp1252 forcé si latin1) |
 | `.png` `.jpg` `.tif` … | PyMuPDF | 1 | Non transcrit sauf `vlm=auto` |
+| `.msg` | olefile | messages | Ancre `#mail`, pas `<!-- page:`. Pièces jointes et images intégrées nommées seulement. Corps RTF compressé non lu. Citation `#mail` = tout le fichier, y compris les messages plus anciens cités dans le fil ; un chiffre peut venir d'un autre auteur |
 | `.doc` `.ppt` | — | — | **Non lus.** Convertir en `.docx` / `.pptx` en amont |
+| `.eml` | — | — | **Non lu.** Déposer un `.msg` ou imprimer en PDF |
 
 Écriture (autre script, `write_office.py`) :
 

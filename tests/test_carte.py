@@ -592,6 +592,42 @@ def test_reprise_md_is_not_indexed(tmp_path: Path):
     assert "output/note.md" in q.stdout
 
 
+def test_fts_indexes_msg_extract_without_page_anchor(tmp_path: Path, monkeypatch):
+    case = tmp_path / "affaire"
+    for name in ("sources", "extracts", "output", "analysis"):
+        (case / name).mkdir(parents=True)
+    token = "motuniqueftsmsg77"
+    (case / "sources" / "note.msg").write_bytes(b"\x00")
+    md = case / "extracts" / "note.msg.md"
+    md.write_text(f"# Sujet\n\n{token} dans le corps.\n", encoding="utf-8")
+    meta = {
+        "source": "sources/note.msg",
+        "sha256": "",
+        "kind": "msg",
+        "unit_name": "messages",
+        "messages": 1,
+    }
+    md.with_name("note.msg.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    lad = tmp_path / "lad"
+    monkeypatch.setenv("LOCALAPPDATA", str(lad))
+    rebuild = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--rebuild"],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert rebuild.returncode == 0, rebuild.stderr
+    hit = run_script(
+        "carte.py",
+        ["--root", ".", "fts", "--query", token],
+        case,
+        env={"LOCALAPPDATA": str(lad)},
+    )
+    assert hit.returncode == 0, hit.stderr
+    assert "#mail" in hit.stdout
+    assert "#page:" not in hit.stdout
+
+
 def test_code_does_not_name_a_real_project():
     for relative in ("scripts/carte.py", "skills/carte/SKILL.md"):
         text = (HOME / relative).read_text(encoding="utf-8")

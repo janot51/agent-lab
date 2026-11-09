@@ -196,6 +196,22 @@ def test_mail_number_is_a_warning_not_a_measurement(tmp_path: Path):
     assert codes(report) == ["MAIL"]
 
 
+def test_msg_md_number_is_a_warning_not_a_measurement(tmp_path: Path):
+    case = make_case(tmp_path)
+    write_extract(
+        case,
+        "note.msg.md",
+        "# Mail\n\nCorps sans chiffre.\n",
+    )
+    (case / "output" / "note.md").write_text(
+        "Tension 3,2 V [extracts/note.msg.md#mail].\n",
+        encoding="utf-8",
+    )
+    code, report = check(case)
+    assert code == 0
+    assert codes(report) == ["MAIL"]
+
+
 def test_missing_mail_extract_is_a_file_error(tmp_path: Path):
     case = make_case(tmp_path)
     (case / "output" / "note.md").write_text(

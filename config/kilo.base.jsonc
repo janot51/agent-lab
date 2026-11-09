@@ -250,7 +250,8 @@
       "**/*.tif": "deny",
       "**/*.tiff": "deny",
       "**/*.bmp": "deny",
-      "**/*.pst": "deny"
+      "**/*.pst": "deny",
+      "**/*.msg": "deny"
     },
     "edit": {
       "**/*.py": "ask",
