@@ -11,10 +11,46 @@ _HOME = Path(__file__).resolve().parent.parent
 if str(_HOME) not in sys.path:
     sys.path.insert(0, str(_HOME))
 
-from scripts.personal_memory.advisor import advise_operations, load_affair_context  # noqa: E402
 from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
 from scripts.personal_memory.guard import warnings_for_operations  # noqa: E402
 from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E402
+
+
+def _print_advisor(operations: list) -> None:
+    """Tout le classeur est non bloquant, y compris la lecture de NOTES.md."""
+    from scripts.personal_memory.advisor import (
+        _model,
+        _model_2,
+        advisor_enabled,
+        advise_operations,
+        load_affair_context,
+    )
+
+    if not advisor_enabled():
+        return
+    print(
+        "Classeur actif : l'extrait de NOTES.md de l'affaire, s'il est lisible, "
+        "est envoyé à Albert avec les phrases à classer."
+    )
+    try:
+        ctx = load_affair_context()
+    except Exception:
+        print("Avis du modèle : PROFILE_ADVICE_INDISPONIBLE: classeur indisponible")
+        return
+    sent = "oui" if ctx.get("notes_included") else "non"
+    print(f"Classeur : modèle {_model()} ; extrait NOTES envoyé à Albert : {sent}.")
+    second = _model_2()
+    if second:
+        print(
+            f"Classeur : second modèle {second} ; extrait NOTES envoyé à Albert : {sent}."
+        )
+    try:
+        lines = advise_operations(operations, ctx)
+    except Exception:
+        print("Avis du modèle : PROFILE_ADVICE_INDISPONIBLE: classeur indisponible")
+        return
+    for line in lines:
+        print(line)
 
 
 def _confirm_prompt(digest: str) -> bool:
@@ -51,8 +87,7 @@ def main() -> int:
         print("Avertissements déterministes (relire avant CONFIRMER) :")
         for line in warns:
             print(f"  - {line}")
-    for line in advise_operations(snap.operations, load_affair_context()):
-        print(f"Avis classeur (non bloquant) : {line}")
+    _print_advisor(snap.operations)
     print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
     if not _confirm_prompt(snap.digest):
         print("Revue refusée.")

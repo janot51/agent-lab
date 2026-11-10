@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -33,20 +34,69 @@ def load_phrases(path: Path = PHRASES) -> list[dict]:
     return rows
 
 
+def _predict(code: str) -> str:
+    if "INDISPONIBLE" in code or "NON_JUGEE" in code or not code.strip():
+        return "indisponible"
+    if "PROFILE_ADVICE_AFFAIRE" in code:
+        return "affaire"
+    if "PROFILE_ADVICE_ZONE_GRISE" in code:
+        return "zone_grise"
+    if "PROFILE_ADVICE_PROFIL" in code:
+        return "profil"
+    return "indisponible"
+
+
 def score(phrases: list[dict], lines_by_id: dict[str, str]) -> dict[str, int]:
-    """Détections : affaire bien classée. Faux signalements : profil classé affaire."""
+    """Compte détections, zone grise, faux signalements et avis indisponibles."""
     hits = 0
     false_alarms = 0
     missed = 0
+    grey = 0
+    unavailable = 0
     for row in phrases:
-        code = lines_by_id.get(row["id"], "")
-        if row["label"] == "affaire" and "PROFILE_ADVICE_AFFAIRE" in code:
+        pred = _predict(lines_by_id.get(row["id"], ""))
+        if pred == "indisponible":
+            unavailable += 1
+        if row["label"] == "affaire" and pred == "affaire":
             hits += 1
         elif row["label"] == "affaire":
             missed += 1
-        if row["label"] == "profil" and "PROFILE_ADVICE_AFFAIRE" in code:
+        if row["label"] == "profil" and pred == "affaire":
             false_alarms += 1
-    return {"detections": hits, "manques": missed, "faux_signalements": false_alarms}
+        if row["label"] == "zone_grise" and pred == "zone_grise":
+            grey += 1
+    return {
+        "detections": hits,
+        "manques": missed,
+        "faux_signalements": false_alarms,
+        "zone_grise_correctes": grey,
+        "indisponibles": unavailable,
+    }
+
+
+def confusion(phrases: list[dict], lines_by_id: dict[str, str]) -> dict[str, dict[str, int]]:
+    labels = ("profil", "affaire", "zone_grise")
+    preds = labels + ("indisponible",)
+    table = {lab: {pred: 0 for pred in preds} for lab in labels}
+    for row in phrases:
+        pred = _predict(lines_by_id.get(row["id"], ""))
+        if pred not in preds:
+            pred = "indisponible"
+        table[row["label"]][pred] += 1
+    return table
+
+
+def format_confusion(table: dict[str, dict[str, int]]) -> str:
+    preds = ("profil", "affaire", "zone_grise", "indisponible")
+    lines = ["attendu\\prédit\t" + "\t".join(preds)]
+    for lab in ("profil", "affaire", "zone_grise"):
+        lines.append(lab + "\t" + "\t".join(str(table[lab][p]) for p in preds))
+    lines.append("n=40 : les taux sont imprécis (échantillon court).")
+    return "\n".join(lines)
+
+
+def bench_should_fail(result: dict[str, int]) -> bool:
+    return result.get("indisponibles", 0) > 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,21 +106,37 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Appelle l'API Albert. Sans ce drapeau, aucun réseau.",
     )
+    parser.add_argument("--model", default="", help="Remplace AGENT_LAB_MEMORY_ADVISOR_MODEL")
+    parser.add_argument(
+        "--model-2",
+        default="",
+        help="Second modèle, affiché à côté du premier",
+    )
     args = parser.parse_args(argv)
     phrases = load_phrases()
     if not args.live:
         print(
             f"Banc non exécuté ({len(phrases)} phrases). "
-            "Pas d'appel API. Relancer avec --live et la clé Albert."
+            "Pas d'appel API. Relancer avec --live et la clé Albert. "
+            "n=40 : les taux sont imprécis."
         )
         return 0
+    if args.model:
+        os.environ["AGENT_LAB_MEMORY_ADVISOR_MODEL"] = args.model
+    if args.model_2:
+        os.environ["AGENT_LAB_MEMORY_ADVISOR_MODEL_2"] = args.model_2
     lines_by_id: dict[str, str] = {}
     for row in phrases:
         ops = [{"op": "add", "entry": {"statement": row["text"], "id": row["id"]}}]
         advice = advise_operations(ops, {"names": ["Orion", "Vega"], "notes_excerpt": ""})
         lines_by_id[row["id"]] = " ".join(advice)
         print(f"{row['id']} attendu={row['label']} avis={lines_by_id[row['id']]}")
-    print(json.dumps(score(phrases, lines_by_id), ensure_ascii=False))
+    result = score(phrases, lines_by_id)
+    print(json.dumps(result, ensure_ascii=False))
+    print(format_confusion(confusion(phrases, lines_by_id)))
+    if bench_should_fail(result):
+        print("ALERTE : au moins un avis indisponible ou non jugé.", file=sys.stderr)
+        return 1
     return 0
 
 
