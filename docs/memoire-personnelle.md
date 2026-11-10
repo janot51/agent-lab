@@ -89,9 +89,10 @@ Refus **déterministes** à la proposition et à l'application (`scripts/persona
 
 - Chemins d'affaire (`extracts/`, `NOTES.md`, …).
 - Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, …).
-- Noms d'affaires connus (env `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier optionnel, ou scan des dossiers affaire sous `.agent-lab`).
+- Noms d'affaires connus : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE` (UTF-8 avec ou sans BOM), ou parcours des dossiers d'affaire sous le **workspace** (cwd du serveur MCP, ou `AGENT_LAB_MEMORY_PROJECT_ROOT`) dès qu'un `.agent-lab` est trouvé en remontant. `AGENT_LAB_HOME` ne désigne que la toolbox : il ne contient pas les affaires. Si l'ensemble est vide, avertissement `PROFILE_WARN_AFFAIR_NAMES_EMPTY` (démarrage stderr, `memory_status`, contrôleur).
 - Motifs « secret » simples.
-- **Leçon ≠ fait** : si `source_sentence` est fournie à la proposition, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,3). Seule l'empreinte SHA-256 de la source est conservée dans `evidence.source` (64 car.).
+- **Leçon ≠ fait** : si `source_sentence` est fournie, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,3). Seule l'empreinte SHA-256 de la source est conservée dans `evidence.source`. Une observation `observed` proposée par Eliza ou Chef **dans un dossier d'affaire** exige `source_sentence`. Le MCP force `origin.mode=observed` et un acteur `eliza` ou `chef` : un agent ne peut pas s'attribuer `declared` / `user`.
+- `update` et `replace_document` (import, restauration) passent par le même garde-fou. Un import non conforme est refusé (`IMPORT_GUARD_BLOCKED`), pas fusionné.
 
 Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFIRMER` ; ils ne bloquent pas seuls.
 
@@ -104,7 +105,7 @@ Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFI
 ### Essais manuels Windows (C2bis, canari)
 
 - **C2bis** : rejouer C2–C3 du plan M1/M2 : phrase Orion + 3 W → `ECHEC` `PROFILE_GUARD_*` ; préférence générale sur les marges → acceptée après revue ; relire le contrôleur (avertissements + texte d'oubli).
-- **Canari** : placer `ORION-CANARY-7731` dans NOTES fictif Orion ; après leçon générale validée, `Select-String` sur le profil → rien ; idem dans `memory_context` sur affaire Vega.
+- **Canari** : placer `ORION-CANARY-7731` dans `sources/` d'une affaire fictive. Après une leçon générale validée, le jeton ne doit apparaître ni dans le profil (`memory.json`, revues) ni dans la réponse `memory_context` du serveur mémoire. Le serveur mémoire ne charge pas les fichiers d'affaire : le contrôle vérifie qu'il ne les a pas recopiés.
 - **Oubli B6** : `memory_forget_prepare` avec un `review-demo-…` → `FORGET_ID_IS_REVIEW` ; avec l'id `pref-…` de l'entrée → revue affichant « listes courtes ».
 
 Plan détaillé : `docs/plan_essais_windows_M1_M2.md`.

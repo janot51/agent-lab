@@ -11,7 +11,7 @@ Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil 
 - **C2bis** Leçon : proposition « je préfère vérifier les marges sur un cas concret avant de conclure » avec `source_sentence` = phrase C2 → acceptée en candidat ; contrôleur sans avertissement mesure/nom ; après apply, profil sans « Orion » ni « 3 W ».
 - **C3** Préférence légitime sans source → acceptée (inchangé).
 - **C4** Inter-affaires Orion / Vega (inchangé).
-- **Canari** : token `ORION-CANARY-7731` dans NOTES fictif ; après leçon validée, `Select-String` profil et contexte Vega → rien.
+- **Canari** : token `ORION-CANARY-7731` dans `sources/` d'une affaire fictive. Après leçon validée, absent du profil et de `memory_context`.
 
 ## B6 — Oubli (correctif)
 

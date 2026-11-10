@@ -69,10 +69,17 @@ Le prompt seul **n'est pas** une garantie : le moteur refuse aussi certaines pro
 | `PROFILE_GUARD_SECRET` | Motif sensible |
 | `PROFILE_GUARD_LESSON_OVERLAP` | Leçon trop proche de la source |
 | `PROFILE_GUARD_LESSON_ENTITY` | Leçon avec entité ou mesure |
+| `PROFILE_GUARD_LESSON_REQUIRED` | Observation agent en affaire sans `source_sentence` |
+| `PROFILE_GUARD_ORIGIN_FORGED` | `declared`/`user` via le MCP |
+| `IMPORT_GUARD_BLOCKED` | Import ou restauration non conforme |
 | `FORGET_ID_IS_REVIEW` | Oubli : id de revue au lieu d'une entrée |
 | `FORGET_ENTRY_NOT_FOUND` | Entrée profil absente |
 
-Noms d'affaires : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE`, ou dossiers sous le projet `.agent-lab` si `AGENT_LAB_HOME` est défini.
+Noms d'affaires : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE`, ou dossiers d'affaire du workspace ouvert (cwd, pas `AGENT_LAB_HOME`). Si la liste est vide, `memory_status` contient `affair_names_warning` : le dire à Vivian, ne pas prétendre que les noms sont filtrés.
+
+`origin_mode=declared` et `origin_actor=user` envoyés au MCP sont ignorés. Seul un enregistrement hors MCP peut porter `declared` / `user`. Dans un dossier d'affaire, une observation `observed` sans `source_sentence` est refusée (`PROFILE_GUARD_LESSON_REQUIRED`).
+
+`memory_forget_prepare` exige `memory_grant_read_access`. Le texte de l'entrée n'est pas renvoyé par le MCP : il apparaît dans `personal_memory_control.py`.
 
 ## Oubli
 
