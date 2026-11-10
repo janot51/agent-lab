@@ -199,6 +199,7 @@ pas chargée. Ne pas l'adoucir.
 | `LAB_WEB` | `0` (défaut) : `websearch`, `webfetch`, `scix_*`, `papers_*` et serveur `zotero` absents, tout `zotero_*` en `deny`. `1` : `ask` sur scix et papers. Zotero : 16 lectures en `allow`, 16 écritures en `ask`, 3 en `deny` | `detect_kilo.py` au `--apply` |
 | `SCIX_API_TOKEN` | Jeton API SciX / NASA ADS. Variable Windows, jamais dans le dépôt | MCP `scix`, via `{env:SCIX_API_TOKEN}` |
 | `KILO_WEBSEARCH_PROVIDER` | Provider de `websearch`. `exa` quand `LAB_WEB=1` (`doctor.py` le vérifie) | Kilo |
+| `KILO_DB` | Chemin de la base Kilo (absolu, relatif sous `~/.local/share/kilo`, ou lecture via visualiseur) | `tools/agentlab_trace.py`, Kilo Code |
 
 `.env` : mémo + source pour `detect_kilo.py`. Exception : `wiki.py` et `mail.py`
 relisent `.env` à chaque appel, pour ne jamais cuire un secret ni un chemin de
@@ -270,7 +271,15 @@ $py $AGENT_LAB_HOME/scripts/wiki.py stage --page-id 123 --root .
 $py $AGENT_LAB_HOME/doctor.py
 $py $AGENT_LAB_HOME/config/detect_kilo.py --build
 $py $AGENT_LAB_HOME/config/detect_kilo.py --apply
+$py $AGENT_LAB_HOME/tools/agentlab_trace.py --list
+$py $AGENT_LAB_HOME/tools/agentlab_trace.py --session ses_…
+.\lab.ps1 trace
 ```
+
+| Entrée | Rôle |
+|---|---|
+| `tools/agentlab_trace.py` / `.\lab.ps1 trace` | Visualiseur local des traces Kilo → HTML sous `%LOCALAPPDATA%\agent-lab\traces\` (lecture seule SQLite) |
+| `KILO_DB` | Chemin absolu ou relatif (sous `%USERPROFILE%\.local\share\kilo`) de la base à lire ; lecture seule |
 
 ## Codes de sortie
 
