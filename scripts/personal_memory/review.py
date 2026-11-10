@@ -279,7 +279,20 @@ def apply_operations(
         if kind == "import_metadata":
             continue
         if kind == "add":
+            from scripts.personal_memory.guard import check_profile_statement
+
             entry = op["entry"]
+            extra = " ".join(
+                x
+                for x in (entry.get("domain") or "", entry.get("context_summary") or "")
+                if x
+            )
+            check_profile_statement(
+                entry.get("statement") or "",
+                kind=str(entry.get("kind") or "preference"),
+                extra_text=extra,
+                source_sentence=None,
+            )
             entry["retention"] = {
                 "authorization": "authorized",
                 "authorized_at": now,
@@ -310,6 +323,8 @@ def apply_operations(
                 raise MemoryError(f"entrée absente : {entry_id}")
         elif kind == "delete":
             entry_id = op["id"]
+            if not any(e.get("id") == entry_id for e in doc.get("entries", [])):
+                raise MemoryError(f"entrée absente : {entry_id}")
             doc["entries"] = [e for e in doc["entries"] if e["id"] != entry_id]
             doc["deleted_ids"].append({"id": entry_id, "deleted_at": now})
         elif kind == "replace_document":

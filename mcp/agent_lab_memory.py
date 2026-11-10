@@ -9,15 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Any
-
-_AFFAIR_LEAK = re.compile(
-    r"(extracts/|sources/|NOTES\.md|output/|AGENTS\.md|\.\./|\\\\|#page:)",
-    re.I,
-)
 
 try:
     from mcp.server import MCPServer
@@ -78,12 +72,12 @@ def _fail(msg: str) -> str:
     return f"ECHEC mémoire. {msg}"
 
 
-def _reject_affair_paths(*parts: str) -> str | None:
-    for part in parts:
-        text = (part or "").strip()
-        if text and _AFFAIR_LEAK.search(text):
-            return _fail("contenu ou chemin d'affaire interdit")
-    return None
+def _fail_exception(exc: BaseException) -> str:
+    from scripts.personal_memory.errors import CodedMemoryError
+
+    if isinstance(exc, CodedMemoryError):
+        return _fail(str(exc))
+    return _fail(str(exc))
 
 
 def _require_profile():
@@ -99,25 +93,65 @@ def _require_profile():
     return _active, None
 
 
+def _normalize_origin_mode(mode: str) -> str:
+    m = (mode or "observed").strip().casefold()
+    if m in {"declared", "declare", "utilisateur", "user"}:
+        return "declared"
+    return "observed"
+
+
+def _normalize_origin_actor(actor: str) -> str:
+    a = (actor or "eliza").strip().casefold()
+    if a in {"chef"}:
+        return "chef"
+    if a in {"user", "utilisateur", "vivian"}:
+        return "user"
+    return "eliza"
+
+
 def _entry_from_scalars(
     kind: str,
     statement: str,
     entry_id: str,
     domain: str,
     context_summary: str,
+    *,
+    origin_mode: str,
+    origin_actor: str,
+    source_sentence: str,
 ) -> dict[str, Any]:
+    from scripts.personal_memory.ids import entry_id_for_candidate, source_fingerprint
     from scripts.personal_memory.store import utc_now
 
     now = utc_now()
-    eid = entry_id.strip() or (
-        f"{'pref' if kind == 'preference' else 'obs'}-"
-        f"{abs(hash(statement)) % 10**8:08d}"
-    )
+    stmt = statement.strip()
+    eid = entry_id_for_candidate(kind, stmt, entry_id)
+    actor = _normalize_origin_actor(origin_actor)
+    mode = _normalize_origin_mode(origin_mode)
+    if mode == "declared":
+        actor = "user"
+    evidence: list[dict[str, Any]] = [
+        {
+            "summary": "proposition agent MCP",
+            "assistance": actor if actor in {"eliza", "chef"} else "eliza",
+            "independent_of_memory_reuse": True,
+        }
+    ]
+    src = (source_sentence or "").strip()
+    if src:
+        evidence.append(
+            {
+                "summary": "empreinte source affaire (pas le texte)",
+                "assistance": actor if actor in {"eliza", "chef"} else "eliza",
+                "independent_of_memory_reuse": False,
+                "source": source_fingerprint(src),
+            }
+        )
     return {
         "id": eid,
         "kind": kind,
-        "statement": statement.strip(),
-        "origin": {"mode": "declared", "actor": "user", "event_ref": "event-demo-mcp"},
+        "statement": stmt,
+        "origin": {"mode": mode, "actor": actor, "event_ref": "event-demo-mcp"},
         "epistemic": {"state": "hypothesis", "reason": "proposition agent"},
         "created_at": now,
         "updated_at": now,
@@ -127,13 +161,7 @@ def _entry_from_scalars(
         "links": [],
         "review_after": "2026-12-01",
         "revisions": [],
-        "evidence": [
-            {
-                "summary": "proposition MCP",
-                "assistance": "eliza",
-                "independent_of_memory_reuse": True,
-            }
-        ],
+        "evidence": evidence,
     }
 
 
@@ -405,19 +433,39 @@ def memory_propose(
     entry_id: str = "",
     domain: str = "",
     context_summary: str = "",
+    origin_mode: str = "observed",
+    origin_actor: str = "",
+    source_sentence: str = "",
 ) -> str:
     prof, err = _require_profile()
     if err:
         return err
-    err = _reject_affair_paths(statement, domain, context_summary, entry_id)
-    if err:
-        return err
-    entry = _entry_from_scalars(kind, statement, entry_id, domain, context_summary)
+    actor = origin_actor.strip() or os.environ.get("AGENT_LAB_MEMORY_AGENT", "eliza")
     try:
-        cand = prof.propose_candidate(entry)
+        entry = _entry_from_scalars(
+            kind,
+            statement,
+            entry_id,
+            domain,
+            context_summary,
+            origin_mode=origin_mode,
+            origin_actor=actor,
+            source_sentence=source_sentence,
+        )
+        cand = prof.propose_candidate(
+            entry,
+            source_sentence=(source_sentence or "").strip() or None,
+        )
     except Exception as exc:
-        return _fail(str(exc))
-    return json.dumps({"candidate_id": cand["id"], "volatile": True}, ensure_ascii=False)
+        return _fail_exception(exc)
+    return json.dumps(
+        {
+            "candidate_id": cand["id"],
+            "volatile": True,
+            "origin": cand.get("origin"),
+        },
+        ensure_ascii=False,
+    )
 
 
 @server.tool(
@@ -456,12 +504,20 @@ def memory_forget_prepare(entry_id: str) -> str:
         return err
     try:
         rid = prof.forget_entry_prepare(entry_id.strip())
+        snap = prof.reviews.load(rid)
+        op = snap.operations[0] if snap.operations else {}
     except Exception as exc:
-        return _fail(str(exc))
-    return json.dumps(
-        {"review_id": rid, "op": "delete", "entry_id": entry_id.strip()},
-        ensure_ascii=False,
-    )
+        return _fail_exception(exc)
+    payload: dict[str, Any] = {
+        "review_id": rid,
+        "op": "delete",
+        "entry_id": op.get("id", entry_id.strip()),
+    }
+    if op.get("statement"):
+        payload["statement"] = op["statement"]
+    if op.get("kind"):
+        payload["kind"] = op["kind"]
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def tool_count() -> int:

@@ -12,6 +12,7 @@ if str(_HOME) not in sys.path:
     sys.path.insert(0, str(_HOME))
 
 from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
+from scripts.personal_memory.guard import warnings_for_operations  # noqa: E402
 from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E402
 
 
@@ -38,7 +39,17 @@ def main() -> int:
     store = ReviewStore(args.profile_root)
     snap = store.resolve(args.review_id)
     print(f"Revue {snap.review_id}")
+    for op in snap.operations:
+        if op.get("op") == "delete" and op.get("statement"):
+            print(
+                f"Oubli cible : [{op.get('id')}] ({op.get('kind', '?')}) — {op['statement']}"
+            )
     print(json.dumps(snap.operations, ensure_ascii=False, indent=2))
+    warns = warnings_for_operations(snap.operations)
+    if warns:
+        print("Avertissements déterministes (relire avant CONFIRMER) :")
+        for line in warns:
+            print(f"  - {line}")
     print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
     if not _confirm_prompt(snap.digest):
         print("Revue refusée.")

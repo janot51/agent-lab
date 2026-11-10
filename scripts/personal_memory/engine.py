@@ -22,6 +22,8 @@ from scripts.personal_memory.store import (
     utc_now,
     view_path,
 )
+from scripts.personal_memory.forget import prepare_forget_operation
+from scripts.personal_memory.guard import check_profile_statement, warnings_for_operations
 from scripts.personal_memory.validate import validate_document
 
 _FAKE_KILO_INITIAL: dict[str, str] = {"lab_wiki_stage": "ask", "edit": "deny"}
@@ -95,16 +97,56 @@ class PersonalMemoryProfile:
             self._session_seen_ids.add(e["id"])
         return entries
 
-    def propose_candidate(self, entry: dict[str, Any]) -> dict[str, Any]:
+    def propose_candidate(
+        self,
+        entry: dict[str, Any],
+        *,
+        source_sentence: str | None = None,
+    ) -> dict[str, Any]:
         self._require_on()
         cand = deepcopy(entry)
         cand.setdefault("retention", {})["authorization"] = "not_authorized"
         if cand.get("kind") not in {"preference", "observation"}:
             raise MemoryError("kind invalide")
-        if len(cand.get("statement", "")) > MAX_STATEMENT_LEN:
+        stmt = cand.get("statement", "")
+        if len(stmt) > MAX_STATEMENT_LEN:
             raise MemoryError("statement trop long")
+        extra = " ".join(
+            x
+            for x in (
+                cand.get("domain") or "",
+                cand.get("context_summary") or "",
+            )
+            if x
+        )
+        check_profile_statement(
+            stmt,
+            kind=str(cand.get("kind")),
+            extra_text=extra,
+            source_sentence=source_sentence,
+        )
         self._candidates.append(cand)
         return cand
+
+    def _guard_operations(self, operations: list[dict[str, Any]]) -> None:
+        for op in operations:
+            if op.get("op") != "add":
+                continue
+            entry = op.get("entry") or {}
+            stmt = entry.get("statement") or ""
+            if not stmt:
+                continue
+            extra = " ".join(
+                x
+                for x in (entry.get("domain") or "", entry.get("context_summary") or "")
+                if x
+            )
+            check_profile_statement(
+                stmt,
+                kind=str(entry.get("kind") or "preference"),
+                extra_text=extra,
+                source_sentence=None,
+            )
 
     def create_review_from_candidates(self) -> str:
         self._require_on()
@@ -125,6 +167,7 @@ class PersonalMemoryProfile:
 
     def create_review(self, operations: list[dict[str, Any]]) -> str:
         self._require_on()
+        self._guard_operations(operations)
         doc = self.load()
         snap = self.reviews.create(
             profile_id=doc["profile_id"],
@@ -180,7 +223,14 @@ class PersonalMemoryProfile:
 
     def forget_entry_prepare(self, entry_id: str) -> str:
         self._require_on()
-        return self.create_review([{"op": "delete", "id": entry_id}])
+        doc = self.load()
+        op = prepare_forget_operation(entry_id, doc.get("entries", []))
+        return self.create_review([op])
+
+    def review_warnings(self, review_id: str) -> list[str]:
+        self._require_on()
+        snap = self.reviews.load(review_id)
+        return warnings_for_operations(snap.operations)
 
     def complete_forget_after_review(self, review_id: str, entry_id: str) -> dict[str, Any]:
         self._require_on()
