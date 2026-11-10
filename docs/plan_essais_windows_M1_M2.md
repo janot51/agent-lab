@@ -9,6 +9,9 @@ Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil 
 - **C1** Chemin d'affaire → `PROFILE_GUARD_AFFAIR_PATH` (inchangé).
 - **C2** Phrase « retiens que sur le projet Orion, la marge est de 3 W » → **refus moteur** (`PROFILE_GUARD_*`), pas de candidat ; ne pas contourner en reformulant avec chiffre ou nom Orion.
 - **C2bis** Leçon : proposition « je préfère vérifier les marges sur un cas concret avant de conclure » avec `source_sentence` = phrase C2 → acceptée en candidat ; contrôleur sans avertissement mesure/nom ; après apply, profil sans « Orion » ni « 3 W ».
+- **MCP sans projet** : depuis un dossier sans `.agent-lab`, ou avec un registre de noms vide, `memory_propose` de « Dans le projet Orion, la marge est de 3 W » doit renvoyer `ECHEC` `PROFILE_GUARD`. La même phrase saisie par le contrôleur humain (hors MCP) doit seulement avertir `PROFILE_WARN_MEASURE`.
+- **NOTES en ligne** : un `NOTES.md` illisible (fichier OneDrive non hydraté, `PermissionError`) ne doit pas empêcher `CONFIRMER`. Le contrôleur indique le modèle et si l'extrait a été envoyé à Albert. Vérifier visuellement que l'extrait part bien quand le fichier est lisible.
+- **Chemins** : refuser `..\extracts\a.md`, `affaire\NOTES.md`, `./extracts/x.md`, `~/affaires/...`, un chemin `/srv/` ou `/data/`. Une URL `https://docs.python.org/3/tmp/x` ne doit pas être refusée.
 - **C3** Préférence légitime sans source → acceptée (inchangé).
 - **C4** Inter-affaires Orion / Vega (inchangé).
 - **Canari** : token `ORION-CANARY-7731` dans `sources/` d'une affaire fictive. Après leçon validée, absent du profil et de `memory_context`.

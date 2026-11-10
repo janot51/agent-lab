@@ -57,6 +57,8 @@ Il n'existe **aucun** outil MCP `memory_apply_review`. L'invite Kilo `ask` ne re
 
 Quand Vivian ou l'affaire donne un **fait** (nom de dossier, chiffre avec unité, extrait), ne pas le mettre dans le profil. Formuler une **préférence ou observation générale** (ex. vérifier les marges sur un cas concret) et passer `source_sentence` à `memory_propose` pour que le moteur vérifie que la leçon ne recopie pas la source. Les faits restent dans `NOTES.md` via `agent_lab_doc`, pas de pont automatique vers `memoire`.
 
+Exception étroite : si `kind=preference` et que `source_sentence` est elle-même une préférence de l'utilisateur, sans nom d'affaire connu, sans mesure et sans chemin, le moteur accepte que le `statement` recouvre cette source. Cela évite de paraphraser une préférence déjà générale. Limite : une observation, ou une source qui contient un nom, une mesure ou un chemin, reste soumise au contrôle de recouvrement. Hors projet `.agent-lab` ou registre de noms vide, un appel MCP qui porte une mesure est refusé et une proposition sans `source_sentence` aussi. Le contrôleur humain (`declared` / `user`, hors MCP) garde l'avertissement pour une mesure isolée.
+
 ## Codes d'erreur (moteur)
 
 Le prompt seul **n'est pas** une garantie : le moteur refuse aussi certaines propositions.

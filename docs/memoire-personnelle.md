@@ -88,12 +88,14 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 Refus **déterministes** à la proposition et à l'application (`scripts/personal_memory/guard.py`) :
 
 - Chemins d'affaire (`extracts/`, `NOTES.md`, …).
-- Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, …).
+- Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, µs, N, tr/min, …). `min` et `h` seuls ne sont pas des unités.
 - Noms d'affaires connus : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE` (UTF-8 avec ou sans BOM), ou dossiers d'affaire trouvés en remontant depuis `AGENT_LAB_MEMORY_PROJECT_ROOT` (à défaut le répertoire courant du processus) jusqu'à `.agent-lab`. `AGENT_LAB_HOME` ne désigne que la toolbox. Le schéma Kilo `McpLocalConfig` autorise `cwd` : la config pose `cwd: "."` (chemin relatif au workspace, d'après le schéma). Ce dépôt n'a pas vérifié que le processus Kilo sous Windows honore ce champ.
 - Liste vide : un seul avertissement `PROFILE_WARN_AFFAIR_NAMES_EMPTY` (démarrage stderr, champ `affair_names_warning` de `memory_status`, contrôleur). `memory_status` ne contient pas de chemin absolu. Le cache des noms suit l'environnement, le mtime du fichier et l'apparition d'un dossier d'affaire.
 - Motifs « secret » simples.
 - **Leçon ≠ fait** : si `source_sentence` est fournie, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,3). Seule l'empreinte SHA-256 de la source est conservée. Sous un projet `.agent-lab`, toute proposition d'agent (préférence ou observation), y compris sans `origin` ou avec `declared`/`user` non issu d'un canal humain marqué, exige `source_sentence`. Le MCP force `observed` et `eliza` ou `chef`.
-- Une mesure sans nom d'affaire et sans chemin (`80 %`, `50 €`, `60 °C`) produit `PROFILE_WARN_MEASURE` et n'est pas refusée. Le refus reste si un nom connu ou un chemin (`sources/note.md`, pas le mot `sources/références`) est présent. Un import n'est pas bloqué pour ce seul avertissement.
+- Exception `kind=preference` : si la phrase source est une déclaration de préférence de l'utilisateur, sans nom d'affaire, sans mesure et sans chemin, le recouvrement est permis. Le contrôle de recouvrement reste pour une observation tirée d'un fait d'affaire. Limite : le moteur ne comprend pas le sens, il ne fait que l'absence de nom, de mesure et de chemin dans la source.
+- Appel MCP sans projet `.agent-lab`, ou avec un registre de noms vide : une mesure est un refus (`PROFILE_GUARD_BUSINESS_FACT`) et `source_sentence` est exigée. Le contrôleur humain hors MCP garde `PROFILE_WARN_MEASURE`.
+- Une mesure sans nom d'affaire et sans chemin (`80 %`, `50 €`, `60 °C`) produit `PROFILE_WARN_MEASURE` et n'est pas refusée, sauf dans le cas MCP aveugle ci-dessus. Le refus reste si un nom connu ou un chemin (`sources/note.md`, pas le mot `sources/références`) est présent. Un import n'est pas bloqué pour ce seul avertissement.
 - `epistemic.reason`, `evidence.summary`, `domain`, `context_summary` et `id` sont contrôlés. `contest_entry` aussi.
 - `update` et `replace_document` (import, restauration) passent par le même garde-fou. Un import non conforme est refusé (`IMPORT_GUARD_BLOCKED`), pas fusionné.
 
@@ -107,15 +109,18 @@ Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFI
 
 ## Classeur consultatif (contrôleur humain)
 
-`scripts/personal_memory/advisor.py` est appelé uniquement par `personal_memory_control.py`, après les avertissements et avant `CONFIRMER`. L'agent MCP ne voit pas l'avis. L'avis n'est pas bloquant et n'entre pas dans l'empreinte de la revue.
+`scripts/personal_memory/advisor.py` est appelé uniquement par `personal_memory_control.py`, après les avertissements et avant `CONFIRMER`. L'agent MCP ne voit pas l'avis. L'avis n'est pas bloquant et n'entre pas dans l'empreinte de la revue. Un `NOTES.md` illisible (fichier en ligne seulement, permission refusée) n'empêche pas la confirmation : l'extrait est alors vide.
 
-Modèle par défaut : `deepseek-v4-flash` (catalogue Kilo : `albert/deepseek-v4-flash`). La chaîne exacte acceptée par l'API Albert est à vérifier côté Albert ; la remplacer avec `AGENT_LAB_MEMORY_ADVISOR_MODEL` si besoin. URL : `AGENT_LAB_MEMORY_ADVISOR_BASE_URL` ou, à défaut, `LAB_ALBERT_URL` (base OpenAI-compatible, suffixe `/chat/completions`). Clé : `ALBERT_API_KEY`, sinon `AGENT_LAB_MEMORY_ADVISOR_API_KEY`. Aucune clé dans le dépôt. Délai : `AGENT_LAB_MEMORY_ADVISOR_TIMEOUT` (défaut 10 s). Extrait de `NOTES.md` : `AGENT_LAB_MEMORY_ADVISOR_NOTES_MAX` (défaut 1500). Désactivation : `AGENT_LAB_MEMORY_ADVISOR=0`. Sans clé, sans URL, ou si la réponse n'est pas un JSON valide : « classeur indisponible » ou « avis indisponible », puis la confirmation continue.
+Quand le classeur est actif, l'extrait de `NOTES.md` de l'affaire part chez Albert avec les phrases à classer. Le contrôleur affiche le modèle utilisé et si cet extrait a été envoyé. La justification affichée est un avis du modèle : caractères de contrôle et séquences ANSI retirés, le mot `CONFIRMER` et les empreintes hexadécimales neutralisés, longueur bornée.
 
-Banc (40 phrases fictives), sans réseau par défaut :
+Modèle par défaut, décision de janot51 : `deepseek-v4-flash`. Chez Albert ce modèle est expérimental jusqu'au 1er décembre 2026, recommandé pour le code, et extra-européen. Alternative : `openweight-small` via `AGENT_LAB_MEMORY_ADVISOR_MODEL`. Un second avis, affiché à côté et non bloquant, se demande avec `AGENT_LAB_MEMORY_ADVISOR_MODEL_2`. Température : `AGENT_LAB_MEMORY_ADVISOR_TEMPERATURE`, défaut `0` (reproductible) ; la recommandation d'usage est `1.0`. URL : `AGENT_LAB_MEMORY_ADVISOR_BASE_URL` ou, à défaut, `LAB_ALBERT_URL`. Seule une base HTTPS est acceptée, ou HTTP vers `localhost` / `127.0.0.1`. Clé : `ALBERT_API_KEY`, sinon `AGENT_LAB_MEMORY_ADVISOR_API_KEY`. Aucune clé dans le dépôt. Délai : `AGENT_LAB_MEMORY_ADVISOR_TIMEOUT` (défaut 10 s). Extrait de `NOTES.md` : `AGENT_LAB_MEMORY_ADVISOR_NOTES_MAX` (défaut 1500). Désactivation : `AGENT_LAB_MEMORY_ADVISOR=0`. Sans clé, sans URL autorisée, ou si la réponse n'est pas un JSON valide : « classeur indisponible » ou « avis indisponible », puis la confirmation continue. Une phrase sans avis est marquée `PROFILE_ADVICE_NON_JUGEE`.
+
+Banc (40 phrases), sans réseau par défaut. Les phrases n'annoncent pas elles-mêmes leur caractère d'exercice. La zone grise est notée. Un avis indisponible est compté à part et fait échouer le banc en `--live`. `n=40` donne des taux imprécis. `--model` et `--model-2` permettent de comparer deux modèles.
 
 ```text
 python scripts/eval_memory_advisor.py
 python scripts/eval_memory_advisor.py --live
+python scripts/eval_memory_advisor.py --live --model openweight-small --model-2 deepseek-v4-flash
 ```
 
 `--live` est réservé à janot51, avec sa clé.
