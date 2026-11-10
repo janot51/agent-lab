@@ -1,28 +1,55 @@
 from __future__ import annotations
 
+import json
 import os
 import re
-from typing import Iterable
+import unicodedata
+from typing import Any, Iterable
 
-from scripts.personal_memory.affair_registry import known_affair_name_tokens
+from scripts.personal_memory.affair_registry import (
+    affair_names_diagnostic,
+    known_affair_name_tokens,
+)
 from scripts.personal_memory.canon import nfc
 from scripts.personal_memory.errors import CodedMemoryError
+from scripts.personal_memory.workspace import in_affair_context
 
-_AFFAIR_PATH = re.compile(
-    r"(extracts/|sources/|NOTES\.md|output/|AGENTS\.md|\.\./|\\\\|#page:)",
+_AFFAIR_REL = re.compile(r"(?:^|[\s\"'(\[])(?:extracts|sources|output)[/\\]\S*", re.I)
+_AFFAIR_MARKERS = re.compile(
+    r"(?:^|[\s\"'(\[])(?:NOTES\.md|AGENTS\.md|\.\./|#page:)",
     re.I,
 )
+_WIN_ABS = re.compile(r"\b[A-Za-z]:[/\\]\S+")
+_UNIX_ABS = re.compile(r"/(?:home|Users|mnt|tmp|var|opt|private)/\S+", re.I)
 
+_FR_NUM = r"(?:\d+[\s\u00a0.,]?\d*|\b(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\b)"
+_UNIT = (
+    r"watts?"
+    r"|mW|kW|\bW\b"
+    r"|mV|\bV\b"
+    r"|mK|\bK\b"
+    r"|°C|degC"
+    r"|kHz|MHz|\bHz\b"
+    r"|kWh"
+    r"|dB"
+    r"|(?<=\s)\bA\b"
+    r"|(?<=\s)\bs\b"
+    r"|k€|€|EUR"
+    r"|%"
+    r"|kg"
+    r"|\bmm\b|\bcm\b"
+)
 _MEASURE_WITH_UNIT = re.compile(
-    r"(?<!\w)"
-    r"(?:\d+[\s\u00a0.,]?\d*)"
-    r"\s*"
-    r"(?:W|mW|kW|V|mV|K|mK|°C|degC|Hz|kHz|MHz|k€|€|EUR|%|kg|g|mm|cm|m)\b",
+    rf"(?<!\w){_FR_NUM}\s*(?:{_UNIT})(?!\w)",
     re.I,
 )
 
 _SECRET_PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9]{8,}\b"),
+    re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{10,}\b", re.I),
     re.compile(r"(?i)(api[_-]?key|password|secret)\s*[=:]\s*\S+"),
 )
@@ -34,6 +61,11 @@ REVIEW_ID_PREFIX = "review-demo-"
 
 def is_review_id(token: str) -> bool:
     return (token or "").strip().startswith(REVIEW_ID_PREFIX)
+
+
+def _fold_accents(text: str) -> str:
+    nfd = unicodedata.normalize("NFKD", nfc(text))
+    return "".join(c for c in nfd if not unicodedata.combining(c)).casefold()
 
 
 def _lesson_overlap_threshold() -> float:
@@ -67,15 +99,15 @@ def _jaccard(a: set[str], b: set[str]) -> float:
 
 
 def _affair_names_in_text(text: str, names: Iterable[str]) -> list[str]:
-    folded = nfc(text).casefold()
+    folded = _fold_accents(text)
     hits: list[str] = []
     for name in names:
         if not name:
             continue
-        needle = nfc(name).casefold()
+        needle = _fold_accents(name)
         if len(needle) < 2:
             continue
-        pattern = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)", re.I)
+        pattern = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
         if pattern.search(folded):
             hits.append(name)
     return hits
@@ -85,14 +117,49 @@ def _raise(code: str, message: str) -> None:
     raise CodedMemoryError(code, message)
 
 
+def _scan_affair_paths(text: str) -> bool:
+    blob = (text or "").strip()
+    if not blob:
+        return False
+    if _AFFAIR_REL.search(blob):
+        return True
+    if _AFFAIR_MARKERS.search(blob):
+        return True
+    if _WIN_ABS.search(blob):
+        return True
+    if _UNIX_ABS.search(blob):
+        return True
+    return False
+
+
 def check_affair_path_fields(*parts: str) -> None:
     for part in parts:
         text = (part or "").strip()
-        if text and _AFFAIR_PATH.search(text):
+        if text and _scan_affair_paths(text):
             _raise(
                 "PROFILE_GUARD_AFFAIR_PATH",
                 "contenu ou chemin d'affaire interdit ; "
                 "noter le fait dans NOTES.md de l'affaire via agent_lab_doc",
+            )
+
+
+def require_lesson_for_agent_observation(
+    kind: str,
+    origin: dict[str, Any] | None,
+    source_sentence: str | None,
+) -> None:
+    if kind != "observation":
+        return
+    if not in_affair_context():
+        return
+    origin = origin or {}
+    if origin.get("mode") == "declared" and origin.get("actor") == "user":
+        return
+    if origin.get("actor") in {"eliza", "chef"} and origin.get("mode") == "observed":
+        if not (source_sentence or "").strip():
+            _raise(
+                "PROFILE_GUARD_LESSON_REQUIRED",
+                "source_sentence requise pour une observation agent en contexte affaire",
             )
 
 
@@ -102,8 +169,16 @@ def check_profile_statement(
     kind: str,
     extra_text: str = "",
     source_sentence: str | None = None,
+    origin: dict[str, Any] | None = None,
+    via_mcp: bool = False,
 ) -> None:
     """Refuse les faits d'affaire dans le profil. Valide leçon ≠ fait si source fournie."""
+    if via_mcp and origin:
+        if origin.get("mode") == "declared" and origin.get("actor") == "user":
+            _raise(
+                "PROFILE_GUARD_ORIGIN_FORGED",
+                "seul le contrôleur humain peut marquer origin declared/user",
+            )
     blob = " ".join(x for x in (statement, extra_text) if x).strip()
     check_affair_path_fields(statement, extra_text)
     for pat in _SECRET_PATTERNS:
@@ -123,6 +198,7 @@ def check_profile_statement(
             "PROFILE_GUARD_BUSINESS_FACT",
             "mesure ou valeur d'affaire détectée ; consigner dans NOTES.md via agent_lab_doc",
         )
+    require_lesson_for_agent_observation(kind, origin, source_sentence)
     if kind == "observation" and (source_sentence or "").strip():
         validate_lesson_not_fact(statement, source_sentence.strip(), affair_names=names)
 
@@ -133,7 +209,6 @@ def validate_lesson_not_fact(
     *,
     affair_names: frozenset[str] | None = None,
 ) -> None:
-    """La leçon générale ne doit pas recopier la source."""
     names = affair_names if affair_names is not None else known_affair_name_tokens()
     lesson_tokens = _tokenize(lesson)
     source_tokens = _tokenize(source_sentence)
@@ -160,13 +235,40 @@ def validate_lesson_not_fact(
         )
 
 
+def validate_import_document(document: dict[str, Any]) -> None:
+    """Refuse un import dont une entrée viole le garde-fou profil."""
+    blocked: list[dict[str, str]] = []
+    for entry in document.get("entries") or []:
+        stmt = entry.get("statement") or ""
+        if not stmt:
+            continue
+        extra = " ".join(
+            x for x in (entry.get("domain") or "", entry.get("context_summary") or "")
+            if x
+        )
+        try:
+            check_profile_statement(
+                stmt,
+                kind=str(entry.get("kind") or "preference"),
+                extra_text=extra,
+                source_sentence=None,
+                origin=entry.get("origin"),
+            )
+        except CodedMemoryError as exc:
+            blocked.append({"id": str(entry.get("id", "")), "code": exc.code})
+    if blocked:
+        _raise(
+            "IMPORT_GUARD_BLOCKED",
+            "import refusé : " + json.dumps(blocked, ensure_ascii=False),
+        )
+
+
 def scan_text_warnings(text: str) -> list[str]:
-    """Avertissements déterministes avant CONFIRMER (relecture humaine)."""
     warnings: list[str] = []
     blob = (text or "").strip()
     if not blob:
         return warnings
-    if _AFFAIR_PATH.search(blob):
+    if _scan_affair_paths(blob):
         warnings.append("PROFILE_WARN_AFFAIR_PATH: chemin ou artefact d'affaire")
     if _MEASURE_WITH_UNIT.search(blob):
         warnings.append("PROFILE_WARN_MEASURE: valeur avec unité détectée")
@@ -182,9 +284,20 @@ def scan_text_warnings(text: str) -> list[str]:
     return warnings
 
 
+def global_profile_warnings() -> list[str]:
+    diag = affair_names_diagnostic()
+    if diag.warning:
+        return [diag.warning]
+    return []
+
+
 def warnings_for_operations(operations: list[dict]) -> list[str]:
     rows: list[str] = []
     seen: set[str] = set()
+    for w in global_profile_warnings():
+        if w not in seen:
+            seen.add(w)
+            rows.append(w)
     for op in operations or []:
         if op.get("op") == "add":
             entry = op.get("entry") or {}
@@ -198,6 +311,4 @@ def warnings_for_operations(operations: list[dict]) -> list[str]:
                 if w not in seen:
                     seen.add(w)
                     rows.append(w)
-        elif op.get("op") == "delete" and op.get("statement"):
-            continue
     return rows
