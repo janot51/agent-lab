@@ -99,6 +99,39 @@ def test_F01_no_persist_without_human_apply():
     assert not any(e["id"] == "pref-f01" for e in doc.get("entries", []))
 
 
+def test_F01_rejects_business_fact_in_propose(monkeypatch):
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion,Vega")
+    from scripts.personal_memory.affair_registry import known_affair_name_tokens
+
+    known_affair_name_tokens.cache_clear()
+    _on()
+    out = memory_mcp.memory_propose(
+        "observation",
+        "Dans le projet Orion, la marge est de 3 W",
+        "",
+        "",
+        "",
+    )
+    known_affair_name_tokens.cache_clear()
+    assert "ECHEC" in out and "PROFILE_GUARD" in out
+
+
+def test_forget_prepare_rejects_review_id():
+    pid = _on()
+    from tests.test_personal_memory import _entry
+    from scripts.personal_memory.review import ReviewStore
+
+    root = resolve_memory_home() / pid
+    prof = PersonalMemoryProfile(root)
+    prof.activate(pid)
+    rid = prof.create_review([{"op": "add", "entry": _entry("pref-forget-mcp", "listes courtes")}])
+    store = ReviewStore(root)
+    store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
+    prof.apply_review(rid)
+    out = memory_mcp.memory_forget_prepare("review-demo-faux0001")
+    assert "ECHEC" in out and "FORGET_ID_IS_REVIEW" in out
+
+
 def test_F01_rejects_affair_paths_in_propose():
     _on()
     for payload in (
