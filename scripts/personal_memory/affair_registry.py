@@ -11,8 +11,33 @@ from scripts.personal_memory.workspace import memory_workspace_root, project_roo
 _NAME_SPLIT = re.compile(r"[,;\n]+")
 
 _CACHE: frozenset[str] | None = None
-_CACHE_FILE_MTIME: float | None = None
-_CACHE_FILE_PATH: str | None = None
+_CACHE_KEY: tuple | None = None
+
+
+def _scan_signature() -> tuple:
+    """Change si une affaire est créée ou renommée sous le projet."""
+    project = project_root_for_affairs()
+    if project is None or not project.is_dir():
+        return ()
+    try:
+        names = tuple(sorted(p.name for p in project.iterdir() if p.is_dir()))
+        return (project.stat().st_mtime_ns, names)
+    except OSError:
+        return ()
+
+
+def _cache_key() -> tuple:
+    fpath, mtime = _file_mtime_for_cache()
+    return (
+        os.environ.get("AGENT_LAB_MEMORY_AFFAIR_NAMES", ""),
+        os.environ.get("AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE", ""),
+        os.environ.get("AGENT_LAB_HOME", ""),
+        os.environ.get("AGENT_LAB_MEMORY_PROJECT_ROOT", ""),
+        os.environ.get("AGENT_LAB_PROJECT_ROOT", ""),
+        fpath,
+        mtime,
+        _scan_signature(),
+    )
 
 
 def _names_from_env() -> set[str]:
@@ -90,10 +115,10 @@ class AffairNamesDiagnostic:
     warning: str | None
 
     def as_dict(self) -> dict:
+        # Pas de chemins absolus : le statut MCP ne doit pas les exposer.
         return {
             "affair_names_count": len(self.names),
-            "affair_names_project_root": self.project_root,
-            "affair_names_workspace": self.workspace_root,
+            "affair_names_project_found": self.project_root is not None,
             "affair_names_sources": {
                 "env": self.from_env,
                 "file": self.from_file,
@@ -129,26 +154,20 @@ def affair_names_diagnostic() -> AffairNamesDiagnostic:
 
 
 def known_affair_name_tokens() -> frozenset[str]:
-    global _CACHE, _CACHE_FILE_MTIME, _CACHE_FILE_PATH
-    fpath, mtime = _file_mtime_for_cache()
-    if (
-        _CACHE is not None
-        and fpath == _CACHE_FILE_PATH
-        and mtime == _CACHE_FILE_MTIME
-    ):
+    global _CACHE, _CACHE_KEY
+    key = _cache_key()
+    if _CACHE is not None and key == _CACHE_KEY:
         return _CACHE
     diag = affair_names_diagnostic()
     _CACHE = diag.names
-    _CACHE_FILE_PATH = fpath
-    _CACHE_FILE_MTIME = mtime
+    _CACHE_KEY = key
     return _CACHE
 
 
 def clear_affair_names_cache() -> None:
-    global _CACHE, _CACHE_FILE_MTIME, _CACHE_FILE_PATH
+    global _CACHE, _CACHE_KEY
     _CACHE = None
-    _CACHE_FILE_MTIME = None
-    _CACHE_FILE_PATH = None
+    _CACHE_KEY = None
     from scripts.personal_memory.workspace import reset_workspace_cache_for_tests
 
     reset_workspace_cache_for_tests()

@@ -25,6 +25,7 @@ from scripts.personal_memory.store import (
 from scripts.personal_memory.forget import prepare_forget_operation
 from scripts.personal_memory.guard import (
     check_profile_statement,
+    guard_entry,
     validate_import_document,
     warnings_for_operations,
 )
@@ -116,21 +117,12 @@ class PersonalMemoryProfile:
         stmt = cand.get("statement", "")
         if len(stmt) > MAX_STATEMENT_LEN:
             raise MemoryError("statement trop long")
-        extra = " ".join(
-            x
-            for x in (
-                cand.get("domain") or "",
-                cand.get("context_summary") or "",
-            )
-            if x
-        )
-        check_profile_statement(
-            stmt,
-            kind=str(cand.get("kind")),
-            extra_text=extra,
+        guard_entry(
+            cand,
             source_sentence=source_sentence,
-            origin=cand.get("origin"),
             via_mcp=via_mcp,
+            trusted_human=False,
+            enforce_lesson=True,
         )
         self._candidates.append(cand)
         return cand
@@ -141,21 +133,9 @@ class PersonalMemoryProfile:
             kind = op.get("op")
             if kind == "add":
                 entry = op.get("entry") or {}
-                stmt = entry.get("statement") or ""
-                if not stmt:
+                if not entry.get("statement"):
                     continue
-                extra = " ".join(
-                    x
-                    for x in (entry.get("domain") or "", entry.get("context_summary") or "")
-                    if x
-                )
-                check_profile_statement(
-                    stmt,
-                    kind=str(entry.get("kind") or "preference"),
-                    extra_text=extra,
-                    source_sentence=None,
-                    origin=entry.get("origin"),
-                )
+                guard_entry(entry, enforce_lesson=True, trusted_human=False)
             elif kind == "update":
                 stmt = op.get("statement")
                 if not stmt:
@@ -217,6 +197,7 @@ class PersonalMemoryProfile:
 
     def contest_entry(self, entry_id: str, reason: str) -> None:
         self._require_on()
+        check_profile_statement(reason, kind="observation", strict_measure=True)
         doc = self.load()
         base_rev = doc["revision"]
         for e in doc["entries"]:

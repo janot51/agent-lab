@@ -279,20 +279,10 @@ def apply_operations(
         if kind == "import_metadata":
             continue
         if kind == "add":
-            from scripts.personal_memory.guard import check_profile_statement
+            from scripts.personal_memory.guard import guard_entry
 
             entry = op["entry"]
-            extra = " ".join(
-                x
-                for x in (entry.get("domain") or "", entry.get("context_summary") or "")
-                if x
-            )
-            check_profile_statement(
-                entry.get("statement") or "",
-                kind=str(entry.get("kind") or "preference"),
-                extra_text=extra,
-                source_sentence=None,
-            )
+            guard_entry(entry, enforce_lesson=False)
             entry["retention"] = {
                 "authorization": "authorized",
                 "authorized_at": now,
