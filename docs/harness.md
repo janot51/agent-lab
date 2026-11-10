@@ -49,6 +49,8 @@ flowchart TB
 Une consigne a un seul texte. On ne la recopie pas d'un fichier à l'autre.
 Cette page gagne si un futur correctif recolle un mode d'emploi dans la carte.
 Le poids mesuré de ce tableau, MCP coupés ou non, est dans [tokens.md](tokens.md).
+Le 10 novembre y recadre la leçon : Zotero éteint par défaut, `lab` reste
+visible, un préfixe qui bouge coûte plus qu'un préfixe un peu plus long.
 
 | Texte | Quand Kilo l'envoie | Ce qu'il a le droit de contenir |
 |---|---|---|
@@ -303,6 +305,8 @@ Avec `LAB_WEB=1`, deux processus locaux s'ajoutent, allowlistés : `scix`
 Les lanceurs `scripts/launch_scix.py`, `scripts/launch_papers.py` et
 `scripts/launch_zotero.py` ajoutent les racines du magasin Windows, sans
 couper la vérification TLS.
+Le serveur `zotero` est déclaré `enabled: false` : on l'allume dans Kilo
+pour une séance biblio, puis nouvelle session. `--apply` le remet à false.
 `scripts/papers_query.py` envoie en plus l'API arXiv avec un agent de
 navigateur et un `all:` par mot. Il borne aussi OpenAlex à six ans et
 Crossref au titre des publications.

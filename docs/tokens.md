@@ -9,8 +9,10 @@ page diverge.
 Cette page remplace, pour les chiffres, la note hypothétique
 [2026-11-09-surcharge-tokens.md](2026-11-09-surcharge-tokens.md). Le tableau
 « Prompt toujours présent » de [harness.md](harness.md) dit *quand* un texte
-part. Ici, *combien* il pèse. La leçon, en fin de page, dit ce qu'on en a
-conclu le même soir, et ce qui a été retiré du prompt.
+part. Ici, *combien* il pèse. La leçon, plus bas, dit ce qu'on en a
+conclu le 9 novembre, et ce qui a été retiré du prompt. Le 10 novembre
+recadre cette leçon face à la synthèse bibliographique, et fige le défaut
+Zotero éteint.
 
 ## Statut de chaque chiffre
 
@@ -554,11 +556,13 @@ d'environ 72 000 tokens à environ 8 700. Claude Code a fait la même chose
 pour les connecteurs. Entre les versions 2.1.83 et 2.1.140, plus de
 400 outils partaient à chaque requête. À partir de 2.1.145, ils ne se
 chargent qu'au besoin. Le mécanisme s'appelle `defer_loading`. Il vit dans
-le serveur Anthropic. Le client envoie encore toutes les définitions, pour
-que le serveur puisse chercher. Albert, passerelle compatible OpenAI devant
-DeepSeek, n'a pas ce serveur. Copier le paramètre n'allégerait pas ce fil.
-Le seul équivalent, ici, est de ne pas enregistrer l'outil. Le deny scalaire
-est cet équivalent, pour les outils que le registre insiste à préparer.
+l'API Anthropic, pas dans le modèle. Le client envoie encore toutes les
+définitions, pour que le serveur puisse chercher. Albert est une passerelle
+compatible OpenAI : ce protocole exige des outils complets, il n'a pas
+d'équivalent différé. Ce n'est pas DeepSeek qui bloque. Copier le paramètre
+n'allégerait pas ce fil. Le seul équivalent, ici, est de ne pas enregistrer
+l'outil. Le deny scalaire est cet équivalent, pour les outils que le registre
+insiste à préparer.
 
 L'index plutôt que le corps. Anthropic, OpenCode et Cursor ne mettent au
 démarrage qu'un nom et une description. Kilo le fait déjà pour les skills.
@@ -639,3 +643,132 @@ Le premier tour après réouverture ne reprend pas le cache. Le tour d'après,
 si le préfixe ne bouge plus, se recache. Les entiers API de cette seconde
 série ne sont pas dans `kilo.db` au moment de l'écriture. La barre suffit
 pour le sens. Elle ne suffit pas pour un écart de quelques centaines.
+
+## Le 10 novembre : la note face au harnais
+
+Reprise du 10 novembre 2026, après la synthèse bibliographique et le défaut
+Zotero éteint. Les entiers du 9 novembre ne bougent pas. Cette section dit
+ce qu'on a le droit d'en conclure pour la pratique, et ce qu'on a changé
+le lendemain.
+
+Le deny scalaire a fait son travail. Le levier qui reste n'est pas la
+rédaction des skills : c'est quels serveurs MCP sont encore connectés, et
+le fait que `lab` doit rester visible.
+
+| | |
+|---|---|
+| Plancher Eliza après deny, MCP coupés | 12,2 k — barre |
+| Affaire ordinaire, lab seul | 19,6 k — barre |
+| Zotero encore connecté | 12,7 k — barre, ordre d'extinction |
+| Lab, métier, pas un candidat | 7,3 à 7,4 k — barre |
+
+Deux corrections utiles, le reste était déjà dans le harnais. Le chargement
+différé est bloqué par le protocole OpenAI-compatible d'Albert, pas par
+DeepSeek — corrigé dans la leçon du 9. Un catalogue qui varierait d'un tour
+à l'autre casserait le cache de préfixe Sidonie : ITR, Toollery et CMTF se
+lisent, ils ne se copient pas.
+
+### Occupation de la fenêtre 120 000
+
+Eliza, `deepseek-v4-flash`, Kilo 7.8.27. Après deny : lecture de barre, pas
+l'entier `tokens_input`. Avant deny : entier API.
+
+| Régime | Tokens | Fenêtre |
+|---|---:|---|
+| MCP coupés, avant deny | 19 958 | 17 % |
+| MCP coupés, après deny | 12,2 k | 10 % |
+| Lab seul, après deny | 19,6 k | 16 % |
+| Quatre serveurs, après deny | 35 k | 29 %, ~85 k restants |
+
+### Où pèsent les serveurs MCP
+
+Écart uniforme de 7,8 k après deny, quelle que soit la ligne de serveurs.
+Le filtre a atteint le fil natif. Il n'a pas aminci les schémas MCP. Coût
+lu dans l'ordre d'extinction, pas isolé serveur par serveur.
+
+| Serveur | Tokens ajoutés |
+|---|---:|
+| Zotero | 12,7 k |
+| Lab | 7,3 à 7,4 k |
+| SciX | 1,6 à 1,7 k |
+| Papers | 1,1 k |
+
+### Leviers de la note, état dans ce dépôt
+
+| Levier | Verdict | Effet |
+|---|---|---|
+| Deny scalaire catalogue VS Code | Livré le 9 nov. Eliza et Chef | 20 k → 12,2 k. Grok, ingest, deliver, qa, vision gardent le catalogue |
+| Index skills, pas le corps | Déjà [harness.md](harness.md) | ~2 000 tok d'index. Raccourcir un `SKILL.md` ne change pas le « bonjour » |
+| Allumage MCP, pas les descriptions | Livré le 10 nov. | `zotero` déclaré `enabled: false`. SciX et papers restent allumés. Lab reste `enabled`. Si les outils manquent, Eliza le dit |
+| Préfixe byte-identique | Déjà la leçon du 9 | 247 tok neufs par tour : phrase + `environment_details` horodaté |
+| `defer_loading` / tool search | Inatteignable ici | API Anthropic. Albert parle OpenAI. Ticket Kilo #10241 clos sans fonction |
+| ITR, Toollery, CMTF | Même geste, mauvais rythme | Moins d'outils visibles, oui. Les varier à chaque tour casse le cache Sidonie |
+| Bloc `environment_details` (#6628) | Non mesuré ici | ~1 200 tok/tour côté projet Kilo, 247 tok chez nous pour l'heure. Orthogonal |
+
+### Comparaison publiée, à confirmer
+
+Seuls 19 958 et 42 777 sont des entiers API. Le reste de la colonne Eliza
+après deny est une barre. Les chiffres web ne sont pas `method:native`.
+
+| Harnais | Préfixe à vide | Lecture |
+|---|---:|---|
+| Eliza MCP coupés, avant deny | 19 958 | Mesuré API. Plancher d'un agent documentaire, déjà celui de Claude Code propre |
+| Eliza après deny, MCP coupés | 12,2 k | Barre. hibench Kilo 9 426, mais fiche métier + index de dix skills |
+| Eliza lab seul, après deny | 19,6 k | Point de fonctionnement d'une affaire ordinaire |
+| Eliza 4 MCP, après deny | 35 k | Au pic Claude Code mai 2026 (36 309), que Claude Code a ensuite ramené vers 19 k |
+| Codex CLI, oct. 2026 | ~15 000 | Web. Agent de code, pas de lab |
+| Claude Code propre, oct. 2026 | ~19 000 | Web |
+| Kilo v7.4.1 hibench | 9 426 | Web. 13 outils, 1 skill. Pas le même catalogue |
+
+### Tension propre à ce harnais
+
+La note bibliographique cherche moins de tokens avant la question, moins
+d'outils visibles, un préfixe stable pour le cache vLLM / llama.cpp sur
+Sidonie.
+
+[harness.md](harness.md) impose l'inverse pour `lab` : un agent choisit
+l'outil le moins coûteux qu'il voit. Sans `doc_extract` dans le schéma, la
+trajectoire bon marché est d'écrire un parseur. Lab à 7,3 k n'est pas un
+gras : c'est le verrou n°1.
+
+Codex à 15 k n'a pas trente portes d'I/O binaire. Couper `lab`, ou n'en
+laisser qu'un index, recréerait le trou que le harnais a été construit pour
+fermer.
+
+### Ne pas basculer Zotero en cours de fil
+
+Les schémas MCP sont dans le champ `tools`, en tête d'appel. Le cache de
+préfixe ne reprend que du byte-identique. Couper ou allumer Zotero au
+milieu d'une session change ce champ : tout ce qui suit est invalidé. Le
+tour d'après paie le préfixe entier, plus l'historique déjà accumulé.
+
+Le 10 novembre, le serveur est déclaré `enabled: false`. On l'allume dans
+Kilo pour une séance `/biblio`, puis **nouvelle session**. `--apply` le
+remet à `false`. Si Vivian demande Zotero et que les outils
+`zotero_zotero_*` manquent, Eliza le dit et n'invente aucun appel.
+
+| Régime | Préfixe | Cache | Quand |
+|---|---:|---|---|
+| Session ouverte sans Zotero, jamais allumé | 19,6 k | Hit après le 1er tour. Queue ~247 tok | Affaire ordinaire. Lab seul. C'est le défaut |
+| Session ouverte avec Zotero, jamais coupé | 35 k | Hit aussi. On paie 12,7 k de place, pas un re-préremplissage | Séance `/biblio` dès le premier message, serveur allumé **avant** |
+| Allumer ou couper en cours de fil | 19,6 k puis 35 k, ou l'inverse | Miss. Albert : entrée pleine. Sidonie : re-préfill GPU | Le pire des deux : économie de place ratée, et cache cassé |
+
+Besoin de Zotero au milieu d'une affaire : nouvelle session, même dossier.
+L'ancienne garde son préfixe court et son cache. La nouvelle part à 35 k
+et le reste jusqu'à la fin.
+
+`ask` n'ôte rien du fil. `kilo.base.jsonc` met `scix_*` et `papers_*` en
+`deny`, puis les noms utiles en `ask`. Zotero : 16 lectures en `allow`,
+16 écritures en `ask`, 3 `deny`. `ask` est une carte d'exécution. Seul un
+deny scalaire dont la dernière règle reste `*` retire l'outil du champ
+`tools`. Les 32 outils Zotero encore autorisés ou demandés partent donc à
+chaque tour tant que le serveur est connecté.
+
+### Ce qu'il reste, et ce qu'il ne faut pas faire
+
+| Geste | Priorité | Pourquoi |
+|---|---|---|
+| Choisir le catalogue au premier message, puis ne plus y toucher | Levier réel | Sans Zotero : 19,6 k et cache. Avec : 35 k et cache. Besoin en cours de route : nouvelle session, pas le bouton MCP |
+| Capturer le corps HTTP d'un « bonjour » | Mesure, pas gain | `kilo.db` n'a pas le prompt. Les 22 819 tok MCP ne sont pas attribués par serveur isolé. Après deny lu à la barre |
+| Copier `defer_loading` ou un RAG d'outils par tour | Non | Absent d'Albert. Un catalogue qui bouge invalide le préfixe |
+| Raccourcir un `SKILL.md` ou les contrats MCP `lab` | Non | Les corps ne partent pas. Les descriptions `lab` portent les discriminateurs d'arguments des modèles open-weight |

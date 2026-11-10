@@ -510,6 +510,11 @@ reviennent **en clair** dans le chat, pas en lien markdown.
 
 #### Depuis ta bibliothèque Zotero
 
+Le serveur MCP `zotero` est éteint par défaut (~12,7 k tokens de préfixe).
+Pour une séance bibliothèque : l'allumer dans Kilo, puis ouvrir une
+**nouvelle session**. Si les outils `zotero_zotero_*` manquent, Eliza le dit
+et s'arrête.
+
 Ordre : **Zotero d'abord**, puis le web. Lecture (`search_items`,
 `search_by_tag`, `get_item_metadata`, puis notes, annotations, pages PDF si
 utile), un appel approuvé à la fois. Écriture, sur demande : une fois

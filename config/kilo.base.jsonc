@@ -119,9 +119,10 @@
       "timeout": 600000
     }
     // Le serveur zotero (local, 127.0.0.1:23119) est ajoute par detect_kilo.py
-    // si LAB_WEB=1. Lecture en allow. Ecriture en ask : creer, editer,
-    // supprimer. Deny : write_capabilities, export, synthese.
-    // Voir docs/reference.md.
+    // si LAB_WEB=1, enabled: false. On l'allume dans Kilo pour une seance
+    // biblio, puis nouvelle session. --apply le remet a false. Lecture en
+    // allow. Ecriture en ask : creer, editer, supprimer. Deny :
+    // write_capabilities, export, synthese. Voir docs/reference.md.
   },
 
   // --- Commandes / : les rituels qu'on ne retape pas ---------------------
@@ -210,7 +211,7 @@
     "biblio": {
       "description": "Recherche Zotero locale et web, sources externes etiquetees Wn",
       "agent": "eliza",
-      "template": "Utilise la skill biblio. Commence par carte_fts ou rappelle ce que les extraits disent déjà. Si Vivian veut compléter hors affaire et LAB_WEB=1 : bibliothèque Zotero d'abord, puis web ; annonce chaque outil avant l'appel (invite ask). Restitue titres et URLs https:// en clair dans le chat, sans lien markdown. Pour ancrer dans un livrable : [Wn] dans le corps et une ligne Wn. dans ## References externes (URL + consulté le AAAA-MM-JJ). Ordre de grandeur sans page : [MODÈLE] ou [MODELE]. Ne lance pas le contrôle des citations sauf demande explicite (/qa). Si LAB_WEB=0, dis-le et reste dans l'affaire.\n\n$ARGUMENTS"
+      "template": "Utilise la skill biblio. Commence par carte_fts ou rappelle ce que les extraits disent déjà. Si Vivian veut Zotero et que les outils zotero_zotero_* manquent : dis-lui d'activer le serveur MCP zotero dans Kilo, puis d'ouvrir une nouvelle session ; n'invente aucun appel. Si Vivian veut compléter hors affaire et LAB_WEB=1 : bibliothèque Zotero d'abord si les outils sont là, puis web ; annonce chaque outil avant l'appel (invite ask). Restitue titres et URLs https:// en clair dans le chat, sans lien markdown. Pour ancrer dans un livrable : [Wn] dans le corps et une ligne Wn. dans ## References externes (URL + consulté le AAAA-MM-JJ). Ordre de grandeur sans page : [MODÈLE] ou [MODELE]. Ne lance pas le contrôle des citations sauf demande explicite (/qa). Si LAB_WEB=0, dis-le et reste dans l'affaire.\n\n$ARGUMENTS"
     },
     "vision": {
       "description": "Decrire une image deja jointe ou un PNG, via le modele multimodal",

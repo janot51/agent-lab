@@ -97,7 +97,11 @@ fermés, même si le paquet les contient.
 ## Serveur MCP `zotero` (local)
 
 Déclaré par `detect_kilo.py` quand `LAB_WEB=1`, installé dans `.venv-zotero`
-via `install.ps1 -InstallWeb` (`requirements-zotero.lock.txt`). Lancement :
+via `install.ps1 -InstallWeb` (`requirements-zotero.lock.txt`). Le serveur est
+déclaré `enabled: false` : les outils ne partent pas dans le préfixe tant
+qu'on ne l'allume pas dans Kilo. Après l'avoir allumé, ouvrir une **nouvelle
+session** (changer le catalogue en cours de fil casse le cache de préfixe).
+`--apply` remet `enabled` à `false`. Lancement :
 `scripts/launch_zotero.py` avec le Python de `.venv-zotero`. Le script ajoute
 les racines Windows au bundle `certifi` avant d'importer le serveur. Avec
 `LAB_WEB=0`, le serveur est absent et tous les outils `zotero_*` sont en `deny`.

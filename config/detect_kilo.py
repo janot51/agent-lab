@@ -495,7 +495,10 @@ def apply_lab_zotero_mcp(config: dict[str, Any], subs: dict[str, str]) -> None:
         # find_file attend que Zotero ait fini de chercher le PDF.
         "timeout": 180000,
         "environment": dict(ZOTERO_ENVIRONMENT),
-        "enabled": True,
+        # Eteint par defaut : ~12,7 k tokens de schemas hors du prefixe.
+        # On l'allume dans Kilo pour une seance biblio, puis nouvelle session.
+        # --apply remet enabled a false.
+        "enabled": False,
     }
 
 
@@ -852,7 +855,7 @@ KILO_JSONC_HEADER = (
     "(kilo-code.new.browserAutomation.enabled) :\n"
     "// FALSE obligatoire. Playwright MCP timeout 60 s bloque chaque prompt.\n"
     "// web_search / webfetch / MCP scix et papers : pilotés par LAB_WEB.\n"
-    "// Zotero : serveur et permissions zotero_* ecrits par detect_kilo (LAB_WEB).\n"
+    "// Zotero : serveur declare enabled false, permissions zotero_* par LAB_WEB.\n"
 )
 
 
