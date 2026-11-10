@@ -46,6 +46,10 @@ HOME = Path(os.environ.get("AGENT_LAB_HOME") or Path(__file__).resolve().parent.
 if str(HOME) not in sys.path:
     sys.path.insert(0, str(HOME))
 
+# Kilo lance le serveur dans la racine du workspace (voir config/kilo.base.jsonc).
+if not os.environ.get("AGENT_LAB_MEMORY_PROJECT_ROOT", "").strip():
+    os.environ["AGENT_LAB_MEMORY_PROJECT_ROOT"] = str(Path.cwd().resolve())
+
 from scripts.personal_memory.constants import MAX_CONTEXT_ENTRIES, MEMORY_MCP_TOOL_NAMES
 
 # Comptage harness test_memory_mcp_tool_count
@@ -93,11 +97,10 @@ def _require_profile():
     return _active, None
 
 
-def _normalize_origin_mode(mode: str) -> str:
-    m = (mode or "observed").strip().casefold()
-    if m in {"declared", "declare", "utilisateur", "user"}:
-        return "declared"
-    return "observed"
+def _affair_names_fields() -> dict[str, Any]:
+    from scripts.personal_memory.affair_registry import affair_names_diagnostic
+
+    return affair_names_diagnostic().as_dict()
 
 
 def _normalize_origin_actor(actor: str) -> str:
@@ -127,9 +130,13 @@ def _entry_from_scalars(
     stmt = statement.strip()
     eid = entry_id_for_candidate(kind, stmt, entry_id)
     actor = _normalize_origin_actor(origin_actor)
-    mode = _normalize_origin_mode(origin_mode)
-    if mode == "declared":
-        actor = "user"
+    if actor not in {"eliza", "chef"}:
+        fallback = os.environ.get("AGENT_LAB_MEMORY_AGENT", "eliza").strip().casefold()
+        actor = fallback if fallback in {"eliza", "chef"} else "eliza"
+    # origin_mode MCP non honoré (y compris « declared ») : seul un flux hors MCP
+    # peut poser actor=user et mode=declared.
+    mode = "observed"
+    del origin_mode
     evidence: list[dict[str, Any]] = [
         {
             "summary": "proposition agent MCP",
@@ -307,6 +314,7 @@ def memory_status() -> str:
                 "candidates": 0,
                 "candidate_previews": [],
                 "pending_reviews": [],
+                **_affair_names_fields(),
             },
             ensure_ascii=False,
         )
@@ -323,6 +331,7 @@ def memory_status() -> str:
             ],
             "pending_reviews": pending,
             **view,
+            **_affair_names_fields(),
         },
         ensure_ascii=False,
     )
@@ -357,7 +366,12 @@ def memory_set_profile(profile_id: str = "", power: str = "on") -> str:
     _active.activate(profile_id)
     doc = _active.load()
     return json.dumps(
-        {"enabled": True, "profile_id": doc["profile_id"], "root": str(root)},
+        {
+            "enabled": True,
+            "profile_id": doc["profile_id"],
+            "root": str(root),
+            **_affair_names_fields(),
+        },
         ensure_ascii=False,
     )
 
@@ -455,6 +469,7 @@ def memory_propose(
         cand = prof.propose_candidate(
             entry,
             source_sentence=(source_sentence or "").strip() or None,
+            via_mcp=True,
         )
     except Exception as exc:
         return _fail_exception(exc)
@@ -502,21 +517,20 @@ def memory_forget_prepare(entry_id: str) -> str:
     prof, err = _require_profile()
     if err:
         return err
+    if not prof.access_granted:
+        return _fail("accès non autorisé explicitement : memory_grant_read_access d'abord")
     try:
         rid = prof.forget_entry_prepare(entry_id.strip())
-        snap = prof.reviews.load(rid)
-        op = snap.operations[0] if snap.operations else {}
     except Exception as exc:
         return _fail_exception(exc)
     payload: dict[str, Any] = {
         "review_id": rid,
         "op": "delete",
-        "entry_id": op.get("id", entry_id.strip()),
+        "entry_id": entry_id.strip(),
+        "apply_hint": (
+            "Le texte oublié n'est affiché que dans personal_memory_control.py après accord."
+        ),
     }
-    if op.get("statement"):
-        payload["statement"] = op["statement"]
-    if op.get("kind"):
-        payload["kind"] = op["kind"]
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -524,5 +538,15 @@ def tool_count() -> int:
     return len(MEMORY_TOOL_NAMES)
 
 
+def _warn_affair_names_at_startup() -> None:
+    """Avertit sur stderr si aucun nom d'affaire n'est résolu (pas d'échec silencieux)."""
+    from scripts.personal_memory.affair_registry import affair_names_diagnostic
+
+    diag = affair_names_diagnostic()
+    if diag.warning:
+        print(diag.warning, file=sys.stderr)
+
+
 if __name__ == "__main__":
+    _warn_affair_names_at_startup()
     server.run("stdio")

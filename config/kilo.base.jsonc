@@ -124,6 +124,9 @@
       "environment": {
         "AGENT_LAB_HOME": "{{AGENT_LAB_HOME}}",
         "AGENT_LAB_MEMORY_HOME": "{{AGENT_LAB_MEMORY_HOME}}"
+        // Le serveur démarre dans la racine workspace (pas dans la toolbox) :
+        // noms d'affaires = scan .agent-lab depuis ce cwd, sauf si
+        // AGENT_LAB_MEMORY_AFFAIR_NAMES ou AGENT_LAB_MEMORY_PROJECT_ROOT est défini.
       },
       "enabled": true,
       "timeout": 120000

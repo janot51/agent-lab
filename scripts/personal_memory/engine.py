@@ -23,7 +23,11 @@ from scripts.personal_memory.store import (
     view_path,
 )
 from scripts.personal_memory.forget import prepare_forget_operation
-from scripts.personal_memory.guard import check_profile_statement, warnings_for_operations
+from scripts.personal_memory.guard import (
+    check_profile_statement,
+    validate_import_document,
+    warnings_for_operations,
+)
 from scripts.personal_memory.validate import validate_document
 
 _FAKE_KILO_INITIAL: dict[str, str] = {"lab_wiki_stage": "ask", "edit": "deny"}
@@ -102,6 +106,7 @@ class PersonalMemoryProfile:
         entry: dict[str, Any],
         *,
         source_sentence: str | None = None,
+        via_mcp: bool = False,
     ) -> dict[str, Any]:
         self._require_on()
         cand = deepcopy(entry)
@@ -124,29 +129,45 @@ class PersonalMemoryProfile:
             kind=str(cand.get("kind")),
             extra_text=extra,
             source_sentence=source_sentence,
+            origin=cand.get("origin"),
+            via_mcp=via_mcp,
         )
         self._candidates.append(cand)
         return cand
 
     def _guard_operations(self, operations: list[dict[str, Any]]) -> None:
+        doc = self.load()
         for op in operations:
-            if op.get("op") != "add":
-                continue
-            entry = op.get("entry") or {}
-            stmt = entry.get("statement") or ""
-            if not stmt:
-                continue
-            extra = " ".join(
-                x
-                for x in (entry.get("domain") or "", entry.get("context_summary") or "")
-                if x
-            )
-            check_profile_statement(
-                stmt,
-                kind=str(entry.get("kind") or "preference"),
-                extra_text=extra,
-                source_sentence=None,
-            )
+            kind = op.get("op")
+            if kind == "add":
+                entry = op.get("entry") or {}
+                stmt = entry.get("statement") or ""
+                if not stmt:
+                    continue
+                extra = " ".join(
+                    x
+                    for x in (entry.get("domain") or "", entry.get("context_summary") or "")
+                    if x
+                )
+                check_profile_statement(
+                    stmt,
+                    kind=str(entry.get("kind") or "preference"),
+                    extra_text=extra,
+                    source_sentence=None,
+                    origin=entry.get("origin"),
+                )
+            elif kind == "update":
+                stmt = op.get("statement")
+                if not stmt:
+                    continue
+                ent = next(
+                    (e for e in doc.get("entries", []) if e.get("id") == op.get("id")),
+                    None,
+                )
+                ent_kind = str(ent.get("kind") if ent else "preference")
+                check_profile_statement(stmt, kind=ent_kind, extra_text="")
+            elif kind == "replace_document":
+                validate_import_document(op.get("document") or {})
 
     def create_review_from_candidates(self) -> str:
         self._require_on()

@@ -303,10 +303,17 @@ def apply_operations(
                 entry["revisions"] = []
             doc["entries"].append(entry)
         elif kind == "update":
+            from scripts.personal_memory.guard import check_profile_statement
+
             entry_id = op["id"]
             for e in doc["entries"]:
                 if e["id"] == entry_id:
                     if op.get("statement") is not None:
+                        check_profile_statement(
+                            op["statement"],
+                            kind=str(e.get("kind") or "preference"),
+                            extra_text="",
+                        )
                         e["statement"] = op["statement"]
                     if op.get("epistemic") is not None:
                         e["epistemic"] = op["epistemic"]
@@ -328,7 +335,10 @@ def apply_operations(
             doc["entries"] = [e for e in doc["entries"] if e["id"] != entry_id]
             doc["deleted_ids"].append({"id": entry_id, "deleted_at": now})
         elif kind == "replace_document":
+            from scripts.personal_memory.guard import validate_import_document
+
             incoming = json.loads(json.dumps(op["document"]))
+            validate_import_document(incoming)
             incoming["updated_at"] = now
             for e in incoming.get("entries", []):
                 e["retention"] = {
