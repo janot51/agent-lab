@@ -77,7 +77,7 @@ Le prompt seul **n'est pas** une garantie : le moteur refuse aussi certaines pro
 
 Noms d'affaires : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE`, ou dossiers d'affaire du workspace ouvert (cwd, pas `AGENT_LAB_HOME`). Si la liste est vide, `memory_status` contient `affair_names_warning` : le dire à Vivian, ne pas prétendre que les noms sont filtrés.
 
-`origin_mode=declared` et `origin_actor=user` envoyés au MCP sont ignorés. Seul un enregistrement hors MCP peut porter `declared` / `user`. Dans un dossier d'affaire, une observation `observed` sans `source_sentence` est refusée (`PROFILE_GUARD_LESSON_REQUIRED`).
+`origin_mode=declared` et `origin_actor=user` envoyés au MCP sont ignorés. Sous un projet `.agent-lab`, une préférence ou une observation d'agent sans `source_sentence` est refusée (`PROFILE_GUARD_LESSON_REQUIRED`), y compris si `origin` est absent. Un identifiant d'entrée qui porte un fait (`pref-orion-marge-3W`) est refusé. Sans accord de lecture, les identifiants d'entrée ne sont pas montrés. Le classeur du contrôleur humain est invisible pour toi : tu ne le lis pas et tu ne t'en sers pas comme d'un accord.
 
 `memory_forget_prepare` exige `memory_grant_read_access`. Le texte de l'entrée n'est pas renvoyé par le MCP : il apparaît dans `personal_memory_control.py`.
 

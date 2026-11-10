@@ -89,9 +89,12 @@ Refus **déterministes** à la proposition et à l'application (`scripts/persona
 
 - Chemins d'affaire (`extracts/`, `NOTES.md`, …).
 - Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, …).
-- Noms d'affaires connus : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE` (UTF-8 avec ou sans BOM), ou parcours des dossiers d'affaire sous le **workspace** (cwd du serveur MCP, ou `AGENT_LAB_MEMORY_PROJECT_ROOT`) dès qu'un `.agent-lab` est trouvé en remontant. `AGENT_LAB_HOME` ne désigne que la toolbox : il ne contient pas les affaires. Si l'ensemble est vide, avertissement `PROFILE_WARN_AFFAIR_NAMES_EMPTY` (démarrage stderr, `memory_status`, contrôleur).
+- Noms d'affaires connus : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE` (UTF-8 avec ou sans BOM), ou dossiers d'affaire trouvés en remontant depuis `AGENT_LAB_MEMORY_PROJECT_ROOT` (à défaut le répertoire courant du processus) jusqu'à `.agent-lab`. `AGENT_LAB_HOME` ne désigne que la toolbox. Le schéma Kilo `McpLocalConfig` autorise `cwd` : la config pose `cwd: "."` (chemin relatif au workspace, d'après le schéma). Ce dépôt n'a pas vérifié que le processus Kilo sous Windows honore ce champ.
+- Liste vide : un seul avertissement `PROFILE_WARN_AFFAIR_NAMES_EMPTY` (démarrage stderr, champ `affair_names_warning` de `memory_status`, contrôleur). `memory_status` ne contient pas de chemin absolu. Le cache des noms suit l'environnement, le mtime du fichier et l'apparition d'un dossier d'affaire.
 - Motifs « secret » simples.
-- **Leçon ≠ fait** : si `source_sentence` est fournie, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,3). Seule l'empreinte SHA-256 de la source est conservée dans `evidence.source`. Une observation `observed` proposée par Eliza ou Chef **dans un dossier d'affaire** exige `source_sentence`. Le MCP force `origin.mode=observed` et un acteur `eliza` ou `chef` : un agent ne peut pas s'attribuer `declared` / `user`.
+- **Leçon ≠ fait** : si `source_sentence` est fournie, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,3). Seule l'empreinte SHA-256 de la source est conservée. Sous un projet `.agent-lab`, toute proposition d'agent (préférence ou observation), y compris sans `origin` ou avec `declared`/`user` non issu d'un canal humain marqué, exige `source_sentence`. Le MCP force `observed` et `eliza` ou `chef`.
+- Une mesure sans nom d'affaire et sans chemin (`80 %`, `50 €`, `60 °C`) produit `PROFILE_WARN_MEASURE` et n'est pas refusée. Le refus reste si un nom connu ou un chemin (`sources/note.md`, pas le mot `sources/références`) est présent. Un import n'est pas bloqué pour ce seul avertissement.
+- `epistemic.reason`, `evidence.summary`, `domain`, `context_summary` et `id` sont contrôlés. `contest_entry` aussi.
 - `update` et `replace_document` (import, restauration) passent par le même garde-fou. Un import non conforme est refusé (`IMPORT_GUARD_BLOCKED`), pas fusionné.
 
 Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFIRMER` ; ils ne bloquent pas seuls.
@@ -100,7 +103,22 @@ Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFI
 
 **Identifiants** : si `entry_id` est vide, id stable `pref-` / `obs-` + préfixe SHA-256 du contenu canonique (plus de `hash()` Python).
 
-**Limites connues** : paraphrase sans chiffre ni nom enregistré, nom d'affaire non listé, inférences implicites — non détectés automatiquement.
+**Limites connues** : paraphrase sans chiffre, sans unité reconnue et sans nom enregistré ; nom absent du registre ; inférence non écrite dans le `statement` ; unité hors liste (`min`, `h`, `m` et `g` seuls). Le classeur LLM ci-dessous est consultatif et ne comble pas ces trous tout seul.
+
+## Classeur consultatif (contrôleur humain)
+
+`scripts/personal_memory/advisor.py` est appelé uniquement par `personal_memory_control.py`, après les avertissements et avant `CONFIRMER`. L'agent MCP ne voit pas l'avis. L'avis n'est pas bloquant et n'entre pas dans l'empreinte de la revue.
+
+Modèle par défaut : `deepseek-v4-flash` (catalogue Kilo : `albert/deepseek-v4-flash`). La chaîne exacte acceptée par l'API Albert est à vérifier côté Albert ; la remplacer avec `AGENT_LAB_MEMORY_ADVISOR_MODEL` si besoin. URL : `AGENT_LAB_MEMORY_ADVISOR_BASE_URL` ou, à défaut, `LAB_ALBERT_URL` (base OpenAI-compatible, suffixe `/chat/completions`). Clé : `ALBERT_API_KEY`, sinon `AGENT_LAB_MEMORY_ADVISOR_API_KEY`. Aucune clé dans le dépôt. Délai : `AGENT_LAB_MEMORY_ADVISOR_TIMEOUT` (défaut 10 s). Extrait de `NOTES.md` : `AGENT_LAB_MEMORY_ADVISOR_NOTES_MAX` (défaut 1500). Désactivation : `AGENT_LAB_MEMORY_ADVISOR=0`. Sans clé, sans URL, ou si la réponse n'est pas un JSON valide : « classeur indisponible » ou « avis indisponible », puis la confirmation continue.
+
+Banc (40 phrases fictives), sans réseau par défaut :
+
+```text
+python scripts/eval_memory_advisor.py
+python scripts/eval_memory_advisor.py --live
+```
+
+`--live` est réservé à janot51, avec sa clé.
 
 ### Essais manuels Windows (C2bis, canari)
 
