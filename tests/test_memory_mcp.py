@@ -339,7 +339,8 @@ def test_status_candidate_previews_without_review():
     assert stmt not in raw
     data = json.loads(raw)
     assert data["candidates"] == 1
-    assert data["candidate_previews"][0]["id"] == "pref-cepes"
+    assert "id" not in data["candidate_previews"][0]
+    assert "pref-cepes" not in raw
     assert "statement" not in data["candidate_previews"][0]
     assert data["pending_reviews"] == []
 
@@ -358,7 +359,8 @@ def test_status_pending_reviews_and_stale():
     assert before["pending_reviews"][0]["actionable"] is True
     op0 = before["pending_reviews"][0]["operations"][0]
     assert "statement" not in op0
-    assert op0.get("entry_id") == "pref-champ"
+    assert "entry_id" not in op0
+    assert "pref-champ" not in before_raw
     assert before["entry_previews"] == []
     _seed_pref(pid)
     after = json.loads(memory_mcp.memory_status())

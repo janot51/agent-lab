@@ -70,10 +70,16 @@ def test_C2bis_verbatim_fact_refused(profile):
 
 
 @pytest.mark.usefixtures("affair_names")
-def test_C2bis_paraphrase_with_figures_refused(profile):
+def test_C2bis_paraphrase_with_figures_warned_not_refused(profile):
+    """Chiffre sans nom d'affaire : avertissement, pas un refus."""
+    from scripts.personal_memory.guard import warnings_for_operations
+
     stmt = "la marge thermique vaut 3 W en nominal"
-    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_"):
-        profile.propose_candidate(_entry("pref-c2b", stmt))
+    profile.propose_candidate(_entry("pref-c2b", stmt))
+    warns = warnings_for_operations(
+        [{"op": "add", "entry": {"statement": stmt}}]
+    )
+    assert any("PROFILE_WARN_MEASURE" in w for w in warns)
 
 
 @pytest.mark.usefixtures("affair_names")
@@ -116,16 +122,38 @@ def test_C2bis_pure_preference_accepted(profile):
 
 
 def test_measure_patterns_positive_and_negative():
-    assert _MEASURE_WITH_UNIT.search("marge de 10 %")
-    assert _MEASURE_WITH_UNIT.search("budget 12 €")
-    assert _MEASURE_WITH_UNIT.search("puissance 3 watts")
-    assert _MEASURE_WITH_UNIT.search("trois watts nominal")
-    assert _MEASURE_WITH_UNIT.search("énergie 2 kWh")
-    assert _MEASURE_WITH_UNIT.search("niveau 60 dB")
-    assert not _MEASURE_WITH_UNIT.search("attendre 5 min")
-    assert not _MEASURE_WITH_UNIT.search("délai 2 h")
-    assert not _MEASURE_WITH_UNIT.search("3 exemples utiles")
-    assert not _MEASURE_WITH_UNIT.search("2 m de documentation")
+    for blob in (
+        "marge de 10 %",
+        "budget 12 €",
+        "puissance 3 watts",
+        "trois watts nominal",
+        "douze watts",
+        "12 000 euros",
+        "énergie 2 kWh",
+        "niveau 60 dB",
+        "3W",
+        "3V",
+        "12V",
+        "5mm",
+        "5K",
+        "0.5W",
+        "2A",
+        "30s",
+        "4 ms",
+        "10 mA",
+        "2 kV",
+        "3 GHz",
+        "1 dBm",
+        "2 bar",
+        "50 Ω",
+        "8 Mo",
+        "deux volts",
+        "cinq ampères",
+        "dix secondes",
+    ):
+        assert _MEASURE_WITH_UNIT.search(blob), blob
+    for blob in ("attendre 5 min", "délai 2 h", "3 exemples utiles", "2 m de documentation"):
+        assert not _MEASURE_WITH_UNIT.search(blob), blob
 
 
 def test_affair_path_windows_forms():
@@ -136,10 +164,10 @@ def test_affair_path_windows_forms():
 
 
 @pytest.mark.usefixtures("affair_names")
-def test_update_guard_blocks_business_fact(profile):
+def test_update_guard_blocks_named_fact(profile):
     _add(profile, _entry("pref-upd", "texte neutre"))
     with pytest.raises(CodedMemoryError, match="PROFILE_GUARD"):
-        profile.correct_entry_via_review("pref-upd", "marge 12 € sur le lot")
+        profile.correct_entry_via_review("pref-upd", "marge Orion de 12 €")
 
 
 @pytest.mark.usefixtures("affair_names")
@@ -323,6 +351,11 @@ def test_secrets_and_path_statements_refused():
         "github_pat_" + "b" * 22,
         "AKIAIOSFODNN7EXAMPLE",
         "-----BEGIN RSA PRIVATE KEY-----",
+        "mot de passe : demo",
+        "token=abcd",
+        "xoxb-1234567890-demo",
+        "glpat-abcdef123456",
+        "AIzaSyDemoKey0000",
         r"voir extracts\a.md",
         "C:/temp/affaire/notes.txt",
     ):
@@ -356,6 +389,7 @@ def test_control_prints_empty_names_warning(profile, profile_root, monkeypatch):
 
     env = {k: v for k, v in os.environ.items() if k != "AGENT_LAB_MEMORY_AFFAIR_NAMES"}
     env["AGENT_LAB_MEMORY_PROJECT_ROOT"] = str(profile_root)
+    env["AGENT_LAB_MEMORY_ADVISOR"] = "0"
     env["PYTHONPATH"] = str(HOME)
     proc = subprocess.run(
         [
@@ -371,7 +405,7 @@ def test_control_prints_empty_names_warning(profile, profile_root, monkeypatch):
         capture_output=True,
         check=False,
     )
-    assert "AFFAIR_NAMES_EMPTY" in proc.stdout
+    assert proc.stdout.count("AFFAIR_NAMES_EMPTY") == 1
     assert "préférence neutre demo" in proc.stdout
 
 
@@ -390,3 +424,123 @@ def test_affair_names_scan_from_workspace(tmp_path, monkeypatch):
     diag = affair_names_diagnostic()
     assert "AffaireFictive" in diag.names
     assert diag.from_scan >= 1
+    assert "affair_names_project_root" not in diag.as_dict()
+    blob = json.dumps(diag.as_dict())
+    assert str(project) not in blob
+
+
+@pytest.mark.usefixtures("affair_names")
+def test_personal_measure_is_warning_only(profile):
+    for stmt in (
+        "je veux 80 % de couverture de tests",
+        "budget perso 50 €",
+        "café à 60 °C",
+        "je cite les sources/références",
+    ):
+        profile.propose_candidate(_entry("pref-soft", stmt))
+        profile._candidates.clear()
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_AFFAIR_PATH"):
+        profile.propose_candidate(_entry("pref-path", "voir sources/note.md"))
+
+
+@pytest.mark.usefixtures("affair_names")
+def test_entry_id_fact_refused(tmp_path, monkeypatch):
+    home = tmp_path / "mh-id"
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile("person-demo-id", "on")
+    out = memory_mcp.memory_propose(
+        "preference",
+        "je préfère des listes",
+        "pref-orion-marge-3W",
+        "demo",
+        "",
+    )
+    assert "ECHEC" in out and "PROFILE_GUARD" in out
+    status = memory_mcp.memory_status()
+    assert "pref-orion-marge-3W" not in status
+    assert "3W" not in status
+
+
+@pytest.mark.usefixtures("affair_names")
+def test_name_plural_dotless_and_zero(profile):
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_AFFAIR_NAME"):
+        profile.propose_candidate(_entry("pref-pl", "les Orions avancent"))
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_AFFAIR_NAME"):
+        profile.propose_candidate(_entry("pref-dot", "dossier Orıon ouvert"))
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_AFFAIR_NAME"):
+        profile.propose_candidate(_entry("pref-zero", "projet 0rion en pause"))
+
+
+def test_lesson_required_for_preference_under_project(profile, tmp_path, monkeypatch):
+    project = tmp_path / "proj-lecon"
+    project.mkdir()
+    (project / ".agent-lab").mkdir()
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(project))
+    clear_affair_names_cache()
+    ent = _entry("pref-lecon", "je préfère des listes courtes")
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_REQUIRED"):
+        profile.propose_candidate(ent)
+    bare = _entry("pref-bare", "je préfère des listes courtes")
+    bare.pop("origin")
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_REQUIRED"):
+        profile.propose_candidate(bare)
+    declared = _entry(
+        "pref-dec",
+        "je préfère des listes courtes",
+        origin={"mode": "declared", "actor": "user"},
+    )
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_REQUIRED"):
+        profile.propose_candidate(declared)
+
+
+@pytest.mark.usefixtures("affair_names")
+def test_contest_and_evidence_guard(profile):
+    _add(profile, _entry("pref-ct", "texte neutre"))
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD"):
+        profile.contest_entry("pref-ct", "mot de passe : secret-demo")
+    bad = _entry("pref-ev", "texte neutre")
+    bad["evidence"] = [{"summary": "token=abcd-demo", "independent_of_memory_reuse": True}]
+    with pytest.raises(CodedMemoryError, match="IMPORT_GUARD_BLOCKED"):
+        profile.create_review([{"op": "replace_document", "document": {
+            "schema_version": 1,
+            "profile_id": "x",
+            "revision": 0,
+            "updated_at": "2026-11-08T12:00:00+00:00",
+            "entries": [bad],
+            "deleted_ids": [],
+        }}])
+    soft = _entry("pref-ok80", "je veux 80 % de couverture de tests")
+    profile.create_review([{"op": "replace_document", "document": {
+        "schema_version": 1,
+        "profile_id": "x",
+        "revision": 0,
+        "updated_at": "2026-11-08T12:00:00+00:00",
+        "entries": [soft],
+        "deleted_ids": [],
+    }}])
+
+
+def test_names_cache_follows_env_and_new_case(tmp_path, monkeypatch):
+    from scripts.personal_memory.affair_registry import (
+        affair_names_diagnostic,
+        known_affair_name_tokens,
+    )
+
+    project = tmp_path / "proj-cache"
+    project.mkdir()
+    (project / ".agent-lab").mkdir()
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Vega")
+    clear_affair_names_cache()
+    assert "Vega" in known_affair_name_tokens()
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion")
+    assert known_affair_name_tokens() == affair_names_diagnostic().names
+    assert "Orion" in known_affair_name_tokens()
+    case = project / "Lyra"
+    for sub in ("sources", "extracts", "output", "analysis"):
+        (case / sub).mkdir(parents=True)
+    assert "Lyra" in known_affair_name_tokens()
+    assert "Lyra" in affair_names_diagnostic().names
