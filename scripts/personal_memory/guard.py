@@ -24,11 +24,20 @@ _AFFAIR_REL = re.compile(
     re.I,
 )
 _AFFAIR_MARKERS = re.compile(
-    r"(?:^|[\s\"'(\[])(?:NOTES\.md|AGENTS\.md|\.\./|#page:)",
+    r"(?:^|[\s\"'(\[])(?:[\w.-]+[/\\])?(?:NOTES\.md|AGENTS\.md)"
+    r"|(?:^|[\s\"'(\[])\.\.[/\\]"
+    r"|(?:^|[\s\"'(\[])\.[/\\](?:extracts|sources|output)"
+    r"|#page:"
+    r"|\S+[/\\]\.\.[/\\]\S+"
+    r"|(?:^|[\s\"'(])~/[^\s]+",
     re.I,
 )
 _WIN_ABS = re.compile(r"\b[A-Za-z]:[/\\]\S+")
-_UNIX_ABS = re.compile(r"/(?:home|Users|mnt|tmp|var|opt|private)/\S+", re.I)
+_UNIX_ABS = re.compile(
+    r"/(?:home|Users|mnt|srv|data|var|opt|private|tmp)/\S+",
+    re.I,
+)
+_URL = re.compile(r"https?://\S+", re.I)
 
 _LETTERS = (
     "un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|"
@@ -49,8 +58,8 @@ _UNIT = (
     r"|gigahertz|mégahertz|megahertz|kilohertz"
     r"|euros?"
     r"|kWh|mW|kW|kV|mV|mA|mK|GHz|MHz|kHz|dBm|dB"
-    r"|°C|degC|EUR|k€|€|%|kg|mm|cm|ms|bar|ohms?|Ω|Mo"
-    r"|Hz|W|V|A|K|s"
+    r"|°C|degC|EUR|k€|€|%|kg|mm|cm|ms|µs|μs|bar|ohms?|Ω|Mo|tr/min"
+    r"|Hz|W|V|A|K|N|s"
 )
 # (?<![\w.,]) devant le nombre : 3W, 0.5W collés. (?!\w) après l'unité.
 _MEASURE_WITH_UNIT = re.compile(
@@ -140,9 +149,10 @@ def _raise(code: str, message: str) -> None:
 
 
 def _scan_affair_paths(text: str) -> bool:
-    blob = (text or "").strip()
-    if not blob:
+    raw = (text or "").strip()
+    if not raw:
         return False
+    blob = _URL.sub(" ", raw)
     if _AFFAIR_REL.search(blob):
         return True
     if _AFFAIR_MARKERS.search(blob):
@@ -165,15 +175,22 @@ def check_affair_path_fields(*parts: str) -> None:
             )
 
 
+def _mcp_registry_blind(via_mcp: bool) -> bool:
+    """MCP sans projet .agent-lab ou sans aucun nom connu : on ne peut pas trier."""
+    if not via_mcp:
+        return False
+    if not under_lab_project():
+        return True
+    return not known_affair_name_tokens()
+
+
 def lesson_required(
     origin: dict[str, Any] | None,
     *,
     via_mcp: bool = False,
     trusted_human: bool = False,
 ) -> bool:
-    """Leçon exigée sous un projet .agent-lab, sauf déclaration humaine explicite."""
-    if not under_lab_project():
-        return False
+    """Leçon exigée pour un agent. Le canal humain declared/user reste libre."""
     origin = origin or {}
     if (
         trusted_human
@@ -181,6 +198,10 @@ def lesson_required(
         and origin.get("mode") == "declared"
         and origin.get("actor") == "user"
     ):
+        return False
+    if _mcp_registry_blind(via_mcp):
+        return True
+    if not under_lab_project():
         return False
     return True
 
@@ -220,7 +241,7 @@ def check_profile_statement(
             "nom d'affaire connu détecté ; consigner dans NOTES.md via agent_lab_doc",
         )
     if _MEASURE_WITH_UNIT.search(blob) and (
-        strict_measure or _scan_affair_paths(blob)
+        strict_measure or _mcp_registry_blind(via_mcp) or _scan_affair_paths(blob)
     ):
         _raise(
             "PROFILE_GUARD_BUSINESS_FACT",
@@ -232,11 +253,32 @@ def check_profile_statement(
         if not (source_sentence or "").strip():
             _raise(
                 "PROFILE_GUARD_LESSON_REQUIRED",
-                "source_sentence requise pour une proposition d'agent sous un projet .agent-lab",
+                "source_sentence requise pour une proposition d'agent (projet .agent-lab, ou appel MCP sans projet ou sans registre de noms)",
             )
-        validate_lesson_not_fact(statement, source_sentence.strip(), affair_names=names)
+        validate_lesson_not_fact(
+            statement,
+            source_sentence.strip(),
+            affair_names=names,
+            allow_overlap=_clean_preference_source(kind, source_sentence),
+        )
     elif (source_sentence or "").strip() and kind in {"observation", "preference"}:
-        validate_lesson_not_fact(statement, source_sentence.strip(), affair_names=names)
+        validate_lesson_not_fact(
+            statement,
+            source_sentence.strip(),
+            affair_names=names,
+            allow_overlap=_clean_preference_source(kind, source_sentence),
+        )
+
+
+def _clean_preference_source(kind: str, source: str) -> bool:
+    """Préférence utilisateur sans fait d'affaire : le recouvrement avec la source est permis."""
+    if kind != "preference":
+        return False
+    if _scan_affair_paths(source) or _MEASURE_WITH_UNIT.search(source):
+        return False
+    if _affair_names_in_text(source, known_affair_name_tokens()):
+        return False
+    return True
 
 
 def validate_lesson_not_fact(
@@ -244,21 +286,23 @@ def validate_lesson_not_fact(
     source_sentence: str,
     *,
     affair_names: frozenset[str] | None = None,
+    allow_overlap: bool = False,
 ) -> None:
     names = affair_names if affair_names is not None else known_affair_name_tokens()
-    lesson_tokens = _tokenize(lesson)
-    source_tokens = _tokenize(source_sentence)
-    shared_tri = _trigrams(lesson_tokens) & _trigrams(source_tokens)
-    if shared_tri:
-        _raise(
-            "PROFILE_GUARD_LESSON_OVERLAP",
-            "la leçon recopie la source (trigramme commun) ; généraliser sans fait",
-        )
-    if _jaccard(_word_set(lesson), _word_set(source_sentence)) > _lesson_overlap_threshold():
-        _raise(
-            "PROFILE_GUARD_LESSON_OVERLAP",
-            "chevauchement lexical trop fort avec la source ; formuler une leçon générale",
-        )
+    if not allow_overlap:
+        lesson_tokens = _tokenize(lesson)
+        source_tokens = _tokenize(source_sentence)
+        shared_tri = _trigrams(lesson_tokens) & _trigrams(source_tokens)
+        if shared_tri:
+            _raise(
+                "PROFILE_GUARD_LESSON_OVERLAP",
+                "la leçon recopie la source (trigramme commun) ; généraliser sans fait",
+            )
+        if _jaccard(_word_set(lesson), _word_set(source_sentence)) > _lesson_overlap_threshold():
+            _raise(
+                "PROFILE_GUARD_LESSON_OVERLAP",
+                "chevauchement lexical trop fort avec la source ; formuler une leçon générale",
+            )
     if _affair_names_in_text(lesson, names):
         _raise(
             "PROFILE_GUARD_LESSON_ENTITY",
@@ -300,11 +344,11 @@ def guard_entry(
         str(entry.get("statement") or ""),
         kind=kind,
         extra_text="",
-        source_sentence=source_sentence,
+        source_sentence=None,
         origin=origin,
         via_mcp=via_mcp,
         trusted_human=trusted_human,
-        enforce_lesson=enforce_lesson,
+        enforce_lesson=False,
         strict_measure=False,
     )
     for text in _meta_strings(entry):
@@ -313,6 +357,18 @@ def guard_entry(
             kind=kind,
             strict_measure=True,
             enforce_lesson=False,
+            via_mcp=via_mcp,
+        )
+    if enforce_lesson or (source_sentence or "").strip():
+        check_profile_statement(
+            str(entry.get("statement") or ""),
+            kind=kind,
+            source_sentence=source_sentence,
+            origin=origin,
+            via_mcp=via_mcp,
+            trusted_human=trusted_human,
+            enforce_lesson=enforce_lesson,
+            strict_measure=False,
         )
 
 

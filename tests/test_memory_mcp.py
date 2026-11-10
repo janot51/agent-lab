@@ -92,7 +92,10 @@ def test_F01_no_persist_without_human_apply():
     pid = _on()
     memory_mcp.memory_grant_read_access()
     stmt = "Je préfère le café noir fictif issu affaire"
-    memory_mcp.memory_propose("preference", stmt, "pref-f01", "demo", "extrait simulé")
+    memory_mcp.memory_propose(
+        "preference", stmt, "pref-f01", "demo", "extrait simulé",
+        source_sentence=stmt,
+    )
     memory_mcp.memory_create_review()
     root = resolve_memory_home() / pid
     doc = json.loads((root / "memory.json").read_text(encoding="utf-8"))
@@ -167,7 +170,14 @@ def test_F01_verbatim_case_content_not_in_profile(tmp_path, monkeypatch):
     (case / "extracts" / "pv_demo.md").write_text(extract, encoding="utf-8")
     pid = _on()
     memory_mcp.memory_grant_read_access()
-    memory_mcp.memory_propose("observation", extract, "obs-f01b", "calibration", "reformulation")
+    memory_mcp.memory_propose(
+        "observation",
+        extract,
+        "obs-f01b",
+        "calibration",
+        "reformulation",
+        source_sentence="méthode de travail générale",
+    )
     memory_mcp.memory_create_review()
     root = resolve_memory_home() / pid
     doc = json.loads((root / "memory.json").read_text(encoding="utf-8"))
@@ -178,7 +188,10 @@ def test_F01_verbatim_case_content_not_in_profile(tmp_path, monkeypatch):
 
 def test_create_review_no_apply_tool():
     pid = _on()
-    memory_mcp.memory_propose("observation", "obs test", "obs-f01", "", "")
+    memory_mcp.memory_propose(
+        "observation", "obs test", "obs-f01", "", "",
+        source_sentence="méthode de travail générale",
+    )
     out = memory_mcp.memory_create_review()
     data = json.loads(out)
     assert data.get("review_id")
@@ -219,7 +232,10 @@ def test_human_apply_via_control_only(tmp_path, monkeypatch):
     memory_mcp.reset_state_for_tests()
     pid = "person-demo-ctrl"
     memory_mcp.memory_set_profile(pid, "on")
-    memory_mcp.memory_propose("preference", "via contrôle", "pref-ctrl", "", "")
+    memory_mcp.memory_propose(
+        "preference", "via contrôle", "pref-ctrl", "", "",
+        source_sentence="via contrôle",
+    )
     raw = memory_mcp.memory_create_review()
     payload = json.loads(raw)
     rid = payload["review_id"]
@@ -247,7 +263,10 @@ def test_deactivate_invalidates_grant():
 
 def test_off_purges_inflight_reviews():
     pid = _on()
-    memory_mcp.memory_propose("preference", "volatil", "pref-vol", "", "")
+    memory_mcp.memory_propose(
+        "preference", "volatil", "pref-vol", "", "",
+        source_sentence="volatil",
+    )
     payload = json.loads(memory_mcp.memory_create_review())
     rid = payload["review_id"]
     memory_mcp.memory_set_profile("", "off")
@@ -334,7 +353,10 @@ def test_context_empty_profile_hint():
 def test_status_candidate_previews_without_review():
     _on()
     stmt = "Vivian aime les cèpes en démo"
-    memory_mcp.memory_propose("preference", stmt, "pref-cepes", "demo", "")
+    memory_mcp.memory_propose(
+        "preference", stmt, "pref-cepes", "demo", "",
+        source_sentence=stmt,
+    )
     raw = memory_mcp.memory_status()
     assert stmt not in raw
     data = json.loads(raw)
@@ -347,7 +369,10 @@ def test_status_candidate_previews_without_review():
 
 def test_status_pending_reviews_and_stale():
     pid = _on()
-    memory_mcp.memory_propose("preference", "champignons démo", "pref-champ", "demo", "")
+    memory_mcp.memory_propose(
+        "preference", "champignons démo", "pref-champ", "demo", "",
+        source_sentence="champignons démo",
+    )
     created = json.loads(memory_mcp.memory_create_review())
     rid = created["review_id"]
     before_raw = memory_mcp.memory_status()
@@ -381,7 +406,10 @@ def test_status_pending_reviews_and_stale():
 def test_status_hides_review_statement_until_grant():
     secret = "statement-fictif-secret-demo-7f3a"
     _on()
-    memory_mcp.memory_propose("preference", secret, "pref-hide", "demo", "")
+    memory_mcp.memory_propose(
+        "preference", secret, "pref-hide", "demo", "",
+        source_sentence=secret,
+    )
     memory_mcp.memory_create_review()
     locked = memory_mcp.memory_status()
     assert secret not in locked
@@ -396,7 +424,10 @@ def test_status_hides_review_statement_until_grant():
 def test_status_hides_candidate_statement_until_grant():
     secret = "candidat-ram-secret-b2c9"
     _on()
-    memory_mcp.memory_propose("observation", secret, "obs-hide", "demo", "")
+    memory_mcp.memory_propose(
+        "observation", secret, "obs-hide", "demo", "",
+        source_sentence="méthode de travail générale",
+    )
     raw = memory_mcp.memory_status()
     assert secret not in raw
     assert secret not in raw

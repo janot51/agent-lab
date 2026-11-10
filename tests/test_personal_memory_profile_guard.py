@@ -339,6 +339,7 @@ def test_mcp_propose_rejects_declared_mode(tmp_path, monkeypatch):
         "",
         origin_mode="declared",
         origin_actor="user",
+        source_sentence="préf démo",
     )
     data = json.loads(out)
     assert data.get("origin", {}).get("mode") == "observed"
@@ -407,6 +408,36 @@ def test_control_prints_empty_names_warning(profile, profile_root, monkeypatch):
     )
     assert proc.stdout.count("AFFAIR_NAMES_EMPTY") == 1
     assert "préférence neutre demo" in proc.stdout
+
+
+def test_mcp_blind_refuses_measure_human_keeps_warning(profile, tmp_path, monkeypatch):
+    """Hors projet ou registre vide : le MCP refuse la mesure ; l'humain est averti."""
+    from scripts.personal_memory.guard import warnings_for_operations
+
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE", raising=False)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    clear_affair_names_cache()
+    home = tmp_path / "mh-blind"
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile("person-demo-blind", "on")
+    fact = "Dans le projet Orion, la marge est de 3 W"
+    out = memory_mcp.memory_propose("observation", fact, "", "demo", "")
+    assert "ECHEC" in out and "PROFILE_GUARD" in out
+    bare = memory_mcp.memory_propose(
+        "preference", "je préfère des listes courtes", "", "demo", ""
+    )
+    assert "PROFILE_GUARD_LESSON_REQUIRED" in bare
+    ent = _entry(
+        "pref-humain",
+        fact,
+        origin={"mode": "declared", "actor": "user", "event_ref": "evt-humain"},
+    )
+    profile.propose_candidate(ent)
+    warns = warnings_for_operations([{"op": "add", "entry": {"statement": fact}}])
+    assert any("PROFILE_WARN_MEASURE" in w for w in warns)
 
 
 def test_affair_names_scan_from_workspace(tmp_path, monkeypatch):
@@ -544,3 +575,53 @@ def test_names_cache_follows_env_and_new_case(tmp_path, monkeypatch):
         (case / sub).mkdir(parents=True)
     assert "Lyra" in known_affair_name_tokens()
     assert "Lyra" in affair_names_diagnostic().names
+
+
+def test_paths_separators_units_and_https(profile):
+    """Chemins relatifs, absolus et unités ; une URL https banale passe."""
+    refused = (
+        r"voir ..\extracts\a.md",
+        r"affaire\NOTES.md",
+        "affaire/NOTES.md",
+        "./extracts/x.md",
+        "rapport.md#page:4",
+        "a/../b",
+        "~/affaires/x/sources/y.pdf",
+        "/srv/lab/notes.md",
+        "/data/lab/notes.md",
+    )
+    for stmt in refused:
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD"):
+            profile.propose_candidate(_entry("pref-path", stmt))
+    profile.propose_candidate(
+        _entry("pref-url", "voir https://docs.python.org/3/tmp/x")
+    )
+    for stmt in ("latence 12 µs", "effort 4 N", "régime 3000 tr/min"):
+        assert _MEASURE_WITH_UNIT.search(stmt)
+    for stmt in ("5 min de lecture", "2 h de travail", "3 exemples", "3 Notes"):
+        assert _MEASURE_WITH_UNIT.search(stmt) is None
+        assert _scan_affair_paths(stmt) is False
+
+
+def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
+    """Préférence utilisateur sans fait : le recouvrement avec la source est permis."""
+    project = tmp_path / "proj-pref"
+    project.mkdir()
+    (project / ".agent-lab").mkdir()
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion")
+    clear_affair_names_cache()
+    source = "je préfère des listes courtes"
+    ent = _entry("pref-echo", source)
+    profile.propose_candidate(ent, source_sentence=source)
+    obs = _entry("obs-echo", source)
+    obs["kind"] = "observation"
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_OVERLAP"):
+        profile.propose_candidate(obs, source_sentence=source)
+    dirty = "je préfère la marge Orion de 3 W"
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD"):
+        profile.propose_candidate(
+            _entry("pref-dirty", dirty),
+            source_sentence=dirty,
+        )
