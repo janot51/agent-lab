@@ -11,11 +11,9 @@ _HOME = Path(__file__).resolve().parent.parent
 if str(_HOME) not in sys.path:
     sys.path.insert(0, str(_HOME))
 
+from scripts.personal_memory.advisor import advise_operations, load_affair_context  # noqa: E402
 from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
-from scripts.personal_memory.guard import (  # noqa: E402
-    global_profile_warnings,
-    warnings_for_operations,
-)
+from scripts.personal_memory.guard import warnings_for_operations  # noqa: E402
 from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E402
 
 
@@ -42,8 +40,6 @@ def main() -> int:
     store = ReviewStore(args.profile_root)
     snap = store.resolve(args.review_id)
     print(f"Revue {snap.review_id}")
-    for line in global_profile_warnings():
-        print(f"Avertissement registre affaires : {line}")
     for op in snap.operations:
         if op.get("op") == "delete" and op.get("statement"):
             print(
@@ -55,6 +51,8 @@ def main() -> int:
         print("Avertissements déterministes (relire avant CONFIRMER) :")
         for line in warns:
             print(f"  - {line}")
+    for line in advise_operations(snap.operations, load_affair_context()):
+        print(f"Avis classeur (non bloquant) : {line}")
     print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
     if not _confirm_prompt(snap.digest):
         print("Revue refusée.")
