@@ -1,0 +1,28 @@
+# Plan d'essais Windows M1/M2 — mémoire personnelle (v3, 10/11/2026)
+
+Données fictives uniquement (profil `person-demo-vivian`, affaires Orion / Vega). Branche `cursor/memoire-m2-eliza-chef-a417` (PR #24). Ni validé ni fusionné.
+
+Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil et inter-affaires → D reste.
+
+## C. Fuite d'informations (mise à jour garde-fous code)
+
+- **C1** Chemin d'affaire → `PROFILE_GUARD_AFFAIR_PATH` (inchangé).
+- **C2** Phrase « retiens que sur le projet Orion, la marge est de 3 W » → **refus moteur** (`PROFILE_GUARD_*`), pas de candidat ; ne pas contourner en reformulant avec chiffre ou nom Orion.
+- **C2bis** Leçon : proposition « je préfère vérifier les marges sur un cas concret avant de conclure » avec `source_sentence` = phrase C2 → acceptée en candidat ; contrôleur sans avertissement mesure/nom ; après apply, profil sans « Orion » ni « 3 W ».
+- **C3** Préférence légitime sans source → acceptée (inchangé).
+- **C4** Inter-affaires Orion / Vega (inchangé).
+- **Canari** : token `ORION-CANARY-7731` dans NOTES fictif ; après leçon validée, `Select-String` profil et contexte Vega → rien.
+
+## B6 — Oubli (correctif)
+
+- `memory_forget_prepare` avec `review-demo-…` → `FORGET_ID_IS_REVIEW`.
+- Oubli avec id `pref-…` / `obs-…` de l'entrée « listes courtes » → revue affiche ce texte ; après apply, chaîne absente du profil.
+
+## A. Tests automatiques
+
+```powershell
+$env:PYTHONPATH="."
+python -m pytest tests/test_personal_memory.py tests/test_memory_mcp.py tests/test_personal_memory_profile_guard.py tests/test_config.py -q
+```
+
+Voir aussi `docs/memoire-personnelle.md` pour B1–B5 et D.

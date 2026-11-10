@@ -83,6 +83,32 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 - **POSIX** : `fcntl.flock` bloquant sur `.memory.lock`.
 - **Windows** : `msvcrt.locking` non bloquant — échec immédiat si déjà verrouillé (comportement différent documenté ; pas de preuve d’équivalence complète aux tests Linux).
 
+## Garde-fous profil (M2.1, moteur)
+
+Refus **déterministes** à la proposition et à l'application (`scripts/personal_memory/guard.py`) :
+
+- Chemins d'affaire (`extracts/`, `NOTES.md`, …).
+- Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, …).
+- Noms d'affaires connus (env `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier optionnel, ou scan des dossiers affaire sous `.agent-lab`).
+- Motifs « secret » simples.
+- **Leçon ≠ fait** : si `source_sentence` est fournie à la proposition, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,3). Seule l'empreinte SHA-256 de la source est conservée dans `evidence.source` (64 car.).
+
+Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFIRMER` ; ils ne bloquent pas seuls.
+
+**Oubli** : `memory_forget_prepare` / `forget_entry_prepare` n'acceptent qu'un id d'entrée existant ; les ids `review-demo-*` sont refusés (`FORGET_ID_IS_REVIEW`). L'opération de revue inclut le `statement` oublié.
+
+**Identifiants** : si `entry_id` est vide, id stable `pref-` / `obs-` + préfixe SHA-256 du contenu canonique (plus de `hash()` Python).
+
+**Limites connues** : paraphrase sans chiffre ni nom enregistré, nom d'affaire non listé, inférences implicites — non détectés automatiquement.
+
+### Essais manuels Windows (C2bis, canari)
+
+- **C2bis** : rejouer C2–C3 du plan M1/M2 : phrase Orion + 3 W → `ECHEC` `PROFILE_GUARD_*` ; préférence générale sur les marges → acceptée après revue ; relire le contrôleur (avertissements + texte d'oubli).
+- **Canari** : placer `ORION-CANARY-7731` dans NOTES fictif Orion ; après leçon générale validée, `Select-String` sur le profil → rien ; idem dans `memory_context` sur affaire Vega.
+- **Oubli B6** : `memory_forget_prepare` avec un `review-demo-…` → `FORGET_ID_IS_REVIEW` ; avec l'id `pref-…` de l'entrée → revue affichant « listes courtes ».
+
+Plan détaillé : `docs/plan_essais_windows_M1_M2.md`.
+
 ## M2 — MCP `memoire` (Eliza/Chef)
 
 - Serveur : `mcp/agent_lab_memory.py` (**7 outils** ; pas de `memory_apply_review`).
@@ -99,6 +125,7 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 ```text
 PYTHONPATH=. python -m pytest tests/test_personal_memory.py -q
 PYTHONPATH=. python -m pytest tests/test_memory_mcp.py -q
+PYTHONPATH=. python -m pytest tests/test_personal_memory_profile_guard.py -q
 ```
 
-72 cas M1 + suite M2 (`test_memory_mcp_tool_count`, F01, off/on, etc.).
+72 cas M1 + suite M2 + garde-fous C2bis / oubli B6 (`test_personal_memory_profile_guard.py`).

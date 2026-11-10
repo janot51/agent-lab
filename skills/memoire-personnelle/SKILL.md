@@ -44,11 +44,39 @@ Répondre d'abord avec ces statements. `pending_ignored` compte les revues expir
 
 ## Écriture (jamais directe)
 
-1. `memory_propose` (candidat volatil).
+1. `memory_propose` (candidat volatil). Paramètres utiles :
+   - `origin_mode` : `declared` (Vivian a dit « retiens que… ») ou `observed` (inféré par l'agent, défaut).
+   - `origin_actor` : `eliza`, `chef` ou `user` (défaut : variable `AGENT_LAB_MEMORY_AGENT` ou `eliza`).
+   - `source_sentence` : **uniquement** si tu tires une **leçon** d'un fait d'affaire ; ne jamais stocker cette phrase dans le profil — le moteur garde seulement une empreinte dans `evidence.source`.
 2. `memory_create_review` → noter `review_id` et digest.
-3. **Humain local** : `python scripts/personal_memory_control.py <racine_profil> <review_id> --apply` avec saisie `CONFIRMER <8 car. digest>`.
+3. **Humain local** : `python scripts/personal_memory_control.py <racine_profil> <review_id> --apply` avec saisie `CONFIRMER <8 car. digest>`. Le contrôleur affiche des **avertissements déterministes** ; les relire ne remplace pas le jugement humain.
 
 Il n'existe **aucun** outil MCP `memory_apply_review`. L'invite Kilo `ask` ne remplace pas cette étape.
+
+## Leçon sans le fait
+
+Quand Vivian ou l'affaire donne un **fait** (nom de dossier, chiffre avec unité, extrait), ne pas le mettre dans le profil. Formuler une **préférence ou observation générale** (ex. vérifier les marges sur un cas concret) et passer `source_sentence` à `memory_propose` pour que le moteur vérifie que la leçon ne recopie pas la source. Les faits restent dans `NOTES.md` via `agent_lab_doc`, pas de pont automatique vers `memoire`.
+
+## Codes d'erreur (moteur)
+
+Le prompt seul **n'est pas** une garantie : le moteur refuse aussi certaines propositions.
+
+| Code | Signification |
+|---|---|
+| `PROFILE_GUARD_AFFAIR_PATH` | Chemin ou artefact d'affaire |
+| `PROFILE_GUARD_BUSINESS_FACT` | Mesure / valeur typique affaire |
+| `PROFILE_GUARD_AFFAIR_NAME` | Nom d'affaire connu (configurable) |
+| `PROFILE_GUARD_SECRET` | Motif sensible |
+| `PROFILE_GUARD_LESSON_OVERLAP` | Leçon trop proche de la source |
+| `PROFILE_GUARD_LESSON_ENTITY` | Leçon avec entité ou mesure |
+| `FORGET_ID_IS_REVIEW` | Oubli : id de revue au lieu d'une entrée |
+| `FORGET_ENTRY_NOT_FOUND` | Entrée profil absente |
+
+Noms d'affaires : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE`, ou dossiers sous le projet `.agent-lab` si `AGENT_LAB_HOME` est défini.
+
+## Oubli
+
+`memory_forget_prepare` exige l'**id d'entrée** persistée (`pref-…` / `obs-…`), jamais un `review-demo-…`. La réponse inclut le `statement` cible pour relecture.
 
 ## Interdits
 
