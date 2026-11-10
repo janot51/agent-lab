@@ -101,9 +101,9 @@ def test_F01_no_persist_without_human_apply():
 
 def test_F01_rejects_business_fact_in_propose(monkeypatch):
     monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion,Vega")
-    from scripts.personal_memory.affair_registry import known_affair_name_tokens
+    from scripts.personal_memory.affair_registry import clear_affair_names_cache
 
-    known_affair_name_tokens.cache_clear()
+    clear_affair_names_cache()
     _on()
     out = memory_mcp.memory_propose(
         "observation",
@@ -112,12 +112,13 @@ def test_F01_rejects_business_fact_in_propose(monkeypatch):
         "",
         "",
     )
-    known_affair_name_tokens.cache_clear()
+    clear_affair_names_cache()
     assert "ECHEC" in out and "PROFILE_GUARD" in out
 
 
 def test_forget_prepare_rejects_review_id():
     pid = _on()
+    memory_mcp.memory_grant_read_access()
     from tests.test_personal_memory import _entry
     from scripts.personal_memory.review import ReviewStore
 
