@@ -429,7 +429,7 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert not kilo_glob("output/Note_Expertises_EP_XIFU.md", "output/**/*.md")
     # Affaire hors depot git : worktree Kilo = `/`, chemin relatif au lecteur.
     nested = (
-        "Users/bernardv/Documents/affaire/output/Note_Expertises_EP_XIFU.md"
+        "Users/exampleuser/Documents/affaire/output/Note_Expertises_EP_XIFU.md"
     )
     assert not kilo_glob(nested, "output/*.md")
     assert kilo_glob(nested, "**/output/*.md")
@@ -437,9 +437,9 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert last_edit(nested, edit) == "allow"
     assert last_edit("output/Note_Expertises_EP_XIFU.md", edit) == "allow"
     assert last_edit("NOTES.md", edit) == "allow"
-    assert last_edit("Users/bernardv/Documents/affaire/NOTES.md", edit) == "allow"
-    assert last_edit("Users/bernardv/Documents/affaire/AGENTS.md", edit) == "allow"
-    assert last_edit("Users/bernardv/Documents/affaire/parse_pdf.py", edit) == "deny"
+    assert last_edit("Users/exampleuser/Documents/affaire/NOTES.md", edit) == "allow"
+    assert last_edit("Users/exampleuser/Documents/affaire/AGENTS.md", edit) == "allow"
+    assert last_edit("Users/exampleuser/Documents/affaire/parse_pdf.py", edit) == "deny"
     assert last_edit("output/sous/note.md", edit) == "allow"
     assert task_keys.index("*") < task_keys.index("ingest")
     assert task_keys[-1] != "*"
@@ -465,7 +465,7 @@ def test_demande_harnais_ecriture_bornee(primary: str, built: dict):
     assert last_edit(f"{home}/tests/fixtures/cite_render/output/tableau.md", edit) == "deny"
     assert last_edit(f"{home}/demandes/2026-10-26-essai.md", edit) == "allow"
     assert last_edit("demandes/2026-10-26-essai.md", edit) == "allow"
-    assert last_edit("Users/bernardv/Documents/affaire/output/note.md", edit) == "allow"
+    assert last_edit("Users/exampleuser/Documents/affaire/output/note.md", edit) == "allow"
     assert last_edit(f"{home}/agents/eliza.md", edit) == "deny"
     assert last_edit(f"{home}/.env", read) == "deny"
     assert last_edit(f"{home}/.venv/Scripts/python.exe", read) == "deny"

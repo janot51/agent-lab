@@ -301,10 +301,12 @@ def test_status_candidate_previews_without_review():
     _on()
     stmt = "Vivian aime les cèpes en démo"
     memory_mcp.memory_propose("preference", stmt, "pref-cepes", "demo", "")
-    data = json.loads(memory_mcp.memory_status())
+    raw = memory_mcp.memory_status()
+    assert stmt not in raw
+    data = json.loads(raw)
     assert data["candidates"] == 1
     assert data["candidate_previews"][0]["id"] == "pref-cepes"
-    assert data["candidate_previews"][0]["statement"] == stmt
+    assert "statement" not in data["candidate_previews"][0]
     assert data["pending_reviews"] == []
 
 
@@ -313,12 +315,16 @@ def test_status_pending_reviews_and_stale():
     memory_mcp.memory_propose("preference", "champignons démo", "pref-champ", "demo", "")
     created = json.loads(memory_mcp.memory_create_review())
     rid = created["review_id"]
-    before = json.loads(memory_mcp.memory_status())
+    before_raw = memory_mcp.memory_status()
+    assert "champignons démo" not in before_raw
+    before = json.loads(before_raw)
     assert before["pending_reviews"]
     assert before["pending_reviews"][0]["review_id"] == rid
     assert before["pending_reviews"][0]["stale"] is False
     assert before["pending_reviews"][0]["actionable"] is True
-    assert before["pending_reviews"][0]["operations"][0]["statement"] == "champignons démo"
+    op0 = before["pending_reviews"][0]["operations"][0]
+    assert "statement" not in op0
+    assert op0.get("entry_id") == "pref-champ"
     assert before["entry_previews"] == []
     _seed_pref(pid)
     after = json.loads(memory_mcp.memory_status())
@@ -334,6 +340,55 @@ def test_status_pending_reviews_and_stale():
         row for row in after["pending_reviews"] if row["review_id"] != rid
     ]
     assert not consumed
+
+
+def test_status_hides_review_statement_until_grant():
+    secret = "statement-fictif-secret-demo-7f3a"
+    _on()
+    memory_mcp.memory_propose("preference", secret, "pref-hide", "demo", "")
+    memory_mcp.memory_create_review()
+    locked = memory_mcp.memory_status()
+    assert secret not in locked
+    memory_mcp.memory_grant_read_access()
+    granted_raw = memory_mcp.memory_status()
+    assert secret in granted_raw
+    granted = json.loads(granted_raw)
+    ops = granted["pending_reviews"][0]["operations"][0]
+    assert ops.get("statement") == secret or ops.get("entry", {}).get("statement") == secret
+
+
+def test_status_hides_candidate_statement_until_grant():
+    secret = "candidat-ram-secret-b2c9"
+    _on()
+    memory_mcp.memory_propose("observation", secret, "obs-hide", "demo", "")
+    raw = memory_mcp.memory_status()
+    assert secret not in raw
+    assert secret not in raw
+    assert '"statement"' not in raw
+    memory_mcp.memory_grant_read_access()
+    data = json.loads(memory_mcp.memory_status())
+    assert data["candidate_previews"][0]["statement"] == secret
+
+
+def test_context_profile_entries_total_excludes_contested_obsolete():
+    pid = _on()
+    root = resolve_memory_home() / pid
+    prof = PersonalMemoryProfile(root)
+    prof.activate(pid)
+    from tests.test_personal_memory import _entry
+
+    for eid, state in (("pref-vis", "documented"), ("pref-cont", "contested"), ("pref-obs", "obsolete")):
+        ent = _entry(eid, f"texte {eid}", epistemic={"state": state, "reason": "test"})
+        rid = prof.create_review([{"op": "add", "entry": ent}])
+        store = ReviewStore(root)
+        store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
+        prof.apply_review(rid)
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile(pid, "on")
+    memory_mcp.memory_grant_read_access()
+    payload = _ctx("", "read", "4000")
+    assert payload["profile_entries_total"] == 1
+    assert len(prof.load()["entries"]) == 3
 
 
 def test_grant_returns_persisted_previews():

@@ -137,15 +137,41 @@ def _entry_from_scalars(
     }
 
 
-def _candidate_preview(entry: dict[str, Any]) -> dict[str, Any]:
+def _candidate_preview(entry: dict[str, Any], *, access_granted: bool) -> dict[str, Any]:
+    keys = ("id", "kind", "statement", "domain") if access_granted else ("id", "kind", "domain")
     out: dict[str, Any] = {}
-    for key in ("id", "kind", "statement", "domain"):
+    for key in keys:
         if key in entry:
             out[key] = entry[key]
     return out
 
 
-def _pending_for_status(prof: Any, revision: int | None) -> list[dict[str, Any]]:
+def _operation_public(op: dict[str, Any], *, access_granted: bool) -> dict[str, Any]:
+    if access_granted:
+        return op
+    out: dict[str, Any] = {}
+    if "op" in op:
+        out["op"] = op["op"]
+    if "id" in op:
+        out["id"] = op["id"]
+    if "entry_id" in op:
+        out["entry_id"] = op["entry_id"]
+    elif "id" in op and op.get("op") in {"update", "delete"}:
+        out["entry_id"] = op["id"]
+    if "kind" in op:
+        out["kind"] = op["kind"]
+    entry = op.get("entry")
+    if isinstance(entry, dict):
+        if "entry_id" not in out and "id" in entry:
+            out["entry_id"] = entry["id"]
+        if "kind" not in out and "kind" in entry:
+            out["kind"] = entry["kind"]
+    return out
+
+
+def _pending_for_status(
+    prof: Any, revision: int | None, *, access_granted: bool
+) -> list[dict[str, Any]]:
     from scripts.personal_memory.review import ReviewStore
 
     rows: list[dict[str, Any]] = []
@@ -160,7 +186,10 @@ def _pending_for_status(prof: Any, revision: int | None) -> list[dict[str, Any]]
                 "stale": item["stale"],
                 "actionable": not item["expired"] and not item["stale"],
                 "confirmed": item["confirmed"],
-                "operations": item["operations"],
+                "operations": [
+                    _operation_public(o, access_granted=access_granted)
+                    for o in item["operations"]
+                ],
             }
         )
     return rows
@@ -205,10 +234,10 @@ def _profile_view(prof: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         visible = _visible_entries(doc)
     except Exception:
         pass
-    pending = _pending_for_status(prof, revision)
     granted = bool(prof.access_granted)
+    pending = _pending_for_status(prof, revision, access_granted=granted)
     previews = (
-        [_candidate_preview(entry) for entry in visible[:MAX_CONTEXT_ENTRIES]]
+        [_candidate_preview(entry, access_granted=True) for entry in visible[:MAX_CONTEXT_ENTRIES]]
         if granted
         else []
     )
@@ -260,7 +289,10 @@ def memory_status() -> str:
             "access_granted": bool(_active.access_granted),
             "session_new_chars": _active._session_new_chars,
             "candidates": len(_active._candidates),
-            "candidate_previews": [_candidate_preview(c) for c in _active._candidates],
+            "candidate_previews": [
+                _candidate_preview(c, access_granted=bool(_active.access_granted))
+                for c in _active._candidates
+            ],
             "pending_reviews": pending,
             **view,
         },
@@ -346,7 +378,7 @@ def memory_context(
         rows = prof.read_context(topic_code, purpose_code, max_chars=limit)
     except Exception as exc:
         return _fail(str(exc))
-    total = len(doc.get("entries") or [])
+    total = len(_visible_entries(doc))
     payload: dict[str, Any] = {
         "entries": rows,
         "topic_code": topic_code,
