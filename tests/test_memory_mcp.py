@@ -36,6 +36,15 @@ def _on(profile_id: str = "person-demo-mcp"):
     return profile_id
 
 
+def _ctx(topic: str = "demo", purpose: str = "read", max_chars: str = "4000") -> dict:
+    raw = memory_mcp.memory_context(topic, purpose, max_chars)
+    assert "ECHEC" not in raw, raw
+    data = json.loads(raw)
+    assert isinstance(data, dict)
+    assert "entries" in data
+    return data
+
+
 def test_memory_mcp_tool_count():
     assert len(MEMORY_TOOL_NAMES) == 7
     assert "memory_apply_review" not in MEMORY_TOOL_NAMES
@@ -58,8 +67,8 @@ def test_context_requires_grant():
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile(pid, "on")
     memory_mcp.memory_grant_read_access()
-    rows = json.loads(memory_mcp.memory_context("demo", "read", "500"))
-    assert isinstance(rows, list)
+    payload = _ctx("demo", "read", "500")
+    assert isinstance(payload["entries"], list)
 
 
 def _seed_pref(profile_id: str) -> None:
@@ -109,6 +118,8 @@ def test_F01_context_never_exposes_affair_paths():
     memory_mcp.memory_grant_read_access()
     raw = memory_mcp.memory_context("demo", "read", "4000")
     assert "ECHEC" not in raw
+    payload = json.loads(raw)
+    assert payload["matched"] >= 1
     blob = raw.lower()
     for needle in ("extracts/", "sources/", "notes.md", "review_digest", "event_ref"):
         assert needle not in blob
@@ -138,8 +149,10 @@ def test_create_review_no_apply_tool():
     data = json.loads(out)
     assert data.get("review_id")
     assert "apply_hint" in data
-    assert "personal_memory_control" in data["apply_hint"]
     root = resolve_memory_home() / pid
+    assert "python scripts/personal_memory_control.py" in data["apply_hint"]
+    assert "--apply" in data["apply_hint"]
+    assert str(root) in data["apply_hint"]
     assert (root / ".memory_state" / "reviews").is_dir()
 
 
@@ -149,9 +162,15 @@ def test_multi_context_requests_not_empty():
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile(pid, "on")
     memory_mcp.memory_grant_read_access()
-    for topic in ("demo", "thé", "matin", "préf", "vivian", "café"):
-        rows = json.loads(memory_mcp.memory_context(topic, "read", "800"))
-        assert isinstance(rows, list)
+    for topic in ("demo", "thé", "matin", "préf"):
+        payload = _ctx(topic, "read", "800")
+        assert payload["entries"], topic
+        assert payload["profile_entries_total"] == 1
+    miss = _ctx("café", "read", "800")
+    assert miss["entries"] == []
+    assert miss["matched"] == 0
+    assert miss["profile_entries_total"] == 1
+    assert "aiguille" in miss["hint"]
 
 
 def test_memory_home_default_documented():
@@ -213,9 +232,9 @@ def test_mcp_exposed_fields_closed_list():
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile(pid, "on")
     memory_mcp.memory_grant_read_access()
-    rows = json.loads(memory_mcp.memory_context("demo", "read", "4000"))
-    assert rows
-    for item in rows:
+    payload = _ctx("demo", "read", "4000")
+    assert payload["entries"]
+    for item in payload["entries"]:
         for key in FORBIDDEN_EXPOSED_KEYS:
             assert key not in item
             assert key not in json.dumps(item)
@@ -242,10 +261,91 @@ def test_mcp_successive_context_budget_new_chars():
     new_chars = 0
     seen: set[str] = set()
     for topic in topics:
-        chunk = json.loads(memory_mcp.memory_context(topic, "read", "800"))
-        assert chunk
-        for item in chunk:
+        chunk = _ctx(topic, "read", "800")
+        assert chunk["entries"]
+        for item in chunk["entries"]:
             if item["id"] not in seen:
                 new_chars += len(json.dumps(item, ensure_ascii=False))
             seen.add(item["id"])
     assert new_chars <= SESSION_SELECTION_CHAR_BUDGET
+
+
+def test_context_envelope_unknown_topic_vs_empty_needle():
+    pid = _on()
+    _seed_pref(pid)
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile(pid, "on")
+    memory_mcp.memory_grant_read_access()
+    miss = _ctx("preferences", "read", "4000")
+    assert miss["entries"] == []
+    assert miss["matched"] == 0
+    assert miss["profile_entries_total"] == 1
+    assert miss["topic_code"] == "preferences"
+    assert "aiguille" in miss["hint"]
+    hit = _ctx("", "read", "4000")
+    assert hit["matched"] == 1
+    assert hit["entries"][0]["id"] == "pref-mcp-seed"
+    assert "hint" not in hit
+
+
+def test_context_empty_profile_hint():
+    _on()
+    memory_mcp.memory_grant_read_access()
+    payload = _ctx("", "read", "400")
+    assert payload["entries"] == []
+    assert payload["profile_entries_total"] == 0
+    assert "persistée" in payload["hint"]
+
+
+def test_status_candidate_previews_without_review():
+    _on()
+    stmt = "Vivian aime les cèpes en démo"
+    memory_mcp.memory_propose("preference", stmt, "pref-cepes", "demo", "")
+    data = json.loads(memory_mcp.memory_status())
+    assert data["candidates"] == 1
+    assert data["candidate_previews"][0]["id"] == "pref-cepes"
+    assert data["candidate_previews"][0]["statement"] == stmt
+    assert data["pending_reviews"] == []
+
+
+def test_status_pending_reviews_and_stale():
+    pid = _on()
+    memory_mcp.memory_propose("preference", "champignons démo", "pref-champ", "demo", "")
+    created = json.loads(memory_mcp.memory_create_review())
+    rid = created["review_id"]
+    before = json.loads(memory_mcp.memory_status())
+    assert before["pending_reviews"]
+    assert before["pending_reviews"][0]["review_id"] == rid
+    assert before["pending_reviews"][0]["stale"] is False
+    assert before["pending_reviews"][0]["actionable"] is True
+    assert before["pending_reviews"][0]["operations"][0]["statement"] == "champignons démo"
+    assert before["entry_previews"] == []
+    _seed_pref(pid)
+    after = json.loads(memory_mcp.memory_status())
+    pending = {row["review_id"]: row for row in after["pending_reviews"]}
+    assert rid in pending
+    assert pending[rid]["stale"] is True
+    assert pending[rid]["actionable"] is False
+    assert after["profile_entries_total"] == 1
+    assert after["entry_previews"] == []
+    assert after["pending_ignored"] == 1
+    assert "grant" in after["hint"]
+    consumed = [
+        row for row in after["pending_reviews"] if row["review_id"] != rid
+    ]
+    assert not consumed
+
+
+def test_grant_returns_persisted_previews():
+    pid = _on()
+    _seed_pref(pid)
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile(pid, "on")
+    granted = json.loads(memory_mcp.memory_grant_read_access())
+    assert granted["access_granted"] is True
+    assert granted["profile_entries_total"] == 1
+    assert granted["entry_previews"][0]["id"] == "pref-mcp-seed"
+    assert granted["entry_previews"][0]["statement"] == "préfère le thé le matin demo"
+    assert "entry_previews est le profil" in granted["hint"]
+    status = json.loads(memory_mcp.memory_status())
+    assert status["entry_previews"] == granted["entry_previews"]

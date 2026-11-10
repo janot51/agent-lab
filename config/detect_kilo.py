@@ -1018,8 +1018,14 @@ def substitutions() -> dict[str, str]:
         "Scripts/python.exe" if os.name == "nt" else "bin/python"
     )
     python_zotero = venv_zotero.as_posix()
+    if str(HOME) not in sys.path:
+        sys.path.insert(0, str(HOME))
+    from scripts.personal_memory.memory_home import resolve_memory_home
+
     return {
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
+        # as_posix : {env:CHEMIN} avec des \ Windows casse le parseur JSONC de Kilo.
+        "{{AGENT_LAB_MEMORY_HOME}}": resolve_memory_home().as_posix(),
         "{{PYTHON}}": python.as_posix(),
         "{{PYTHON_WEB}}": python_web.as_posix(),
         "{{PYTHON_ZOTERO}}": python_zotero,

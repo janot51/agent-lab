@@ -760,6 +760,21 @@ def test_L10_bad_link_rejected(profile):
         profile.read_context("demo", "read")
 
 
+def test_L11_unknown_topic_returns_empty(profile):
+    _add(profile, _entry("pref-l11", "sujet demo unique"))
+    profile.grant_access()
+    assert profile.read_context("preferences", "read") == []
+    assert profile.read_context("demo", "read")
+
+
+def test_L12_empty_topic_returns_authorized(profile):
+    _add(profile, _entry("pref-l12", "sujet zebra unique", domain="zebra"))
+    profile.grant_access()
+    rows = profile.read_context("", "read")
+    assert len(rows) == 1
+    assert rows[0]["id"] == "pref-l12"
+
+
 def test_E08_import_snapshot_lists_conflicts(profile, tmp_path):
     _add(profile, _entry("pref-e08", "A"))
     bundle = tmp_path / "b8"
@@ -817,6 +832,88 @@ def test_T05_incomplete_purge_blocks_profile(profile, profile_root):
         profile.load()
     flag.unlink(missing_ok=True)
     assert profile.load()["revision"] >= 1
+
+
+def test_control_cli_runs_without_pythonpath(profile, profile_root, tmp_path):
+    """Vivian lance le contrôleur sans PYTHONPATH (commande documentée)."""
+    _add(profile, _entry("pref-cli-path", "sans PYTHONPATH"))
+    rid = profile.forget_entry_prepare("pref-cli-path")
+    snap = ReviewStore(profile_root).load(rid)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(HOME / "scripts" / "personal_memory_control.py"),
+            str(profile_root),
+            rid,
+            "--apply",
+        ],
+        input=f"CONFIRMER {snap.digest[:8]}\n",
+        text=True,
+        cwd=str(elsewhere),
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
+        "entries", []
+    )
+    assert not any(e.get("id") == "pref-cli-path" for e in leftover)
+
+
+def test_review_store_resolve_digest_prefix(profile, profile_root):
+    """Vivian copie souvent le début du digest, pas le review_id."""
+    _add(profile, _entry("pref-res-a", "alpha"))
+    rid = profile.forget_entry_prepare("pref-res-a")
+    store = ReviewStore(profile_root)
+    snap = store.load(rid)
+    by_digest = store.resolve(snap.digest[:10])
+    assert by_digest.review_id == rid
+    by_suffix = store.resolve(rid.rsplit("-", 1)[-1])
+    assert by_suffix.review_id == rid
+    with pytest.raises(ReviewError, match="trop court"):
+        store.resolve(snap.digest[:7])
+    with pytest.raises(ReviewError, match="introuvable"):
+        store.resolve("deadbeefdeadbeef")
+
+
+def test_review_store_resolve_lists_pending_on_miss(profile, profile_root):
+    profile.propose_candidate(_entry("pref-res-b", "bravo"))
+    rid = profile.create_review_from_candidates()
+    store = ReviewStore(profile_root)
+    with pytest.raises(ReviewError, match=rid) as caught:
+        store.resolve("ffffffffffffffff")
+    assert "en attente" in str(caught.value)
+    assert store.load(rid).digest[:8] in str(caught.value)
+
+
+def test_control_cli_digest_prefix(profile, profile_root, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    _add(profile, _entry("pref-cli-digest", "via digest"))
+    rid = profile.forget_entry_prepare("pref-cli-digest")
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(
+        "sys.stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "personal_memory_control.py",
+            str(profile_root),
+            snap.digest[:10],
+            "--apply",
+        ],
+    )
+    assert ctrl.main() == 0
+    leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
+        "entries", []
+    )
+    assert not any(e.get("id") == "pref-cli-digest" for e in leftover)
 
 
 def test_control_cli_wrong_code(profile, profile_root, monkeypatch):

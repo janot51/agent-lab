@@ -52,7 +52,7 @@ HOME = Path(os.environ.get("AGENT_LAB_HOME") or Path(__file__).resolve().parent.
 if str(HOME) not in sys.path:
     sys.path.insert(0, str(HOME))
 
-from scripts.personal_memory.constants import MEMORY_MCP_TOOL_NAMES
+from scripts.personal_memory.constants import MAX_CONTEXT_ENTRIES, MEMORY_MCP_TOOL_NAMES
 
 # Comptage harness test_memory_mcp_tool_count
 MEMORY_TOOL_NAMES = MEMORY_MCP_TOOL_NAMES
@@ -137,27 +137,132 @@ def _entry_from_scalars(
     }
 
 
+def _candidate_preview(entry: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key in ("id", "kind", "statement", "domain"):
+        if key in entry:
+            out[key] = entry[key]
+    return out
+
+
+def _pending_for_status(prof: Any, revision: int | None) -> list[dict[str, Any]]:
+    from scripts.personal_memory.review import ReviewStore
+
+    rows: list[dict[str, Any]] = []
+    for item in ReviewStore(prof.root).list_pending(current_revision=revision):
+        rows.append(
+            {
+                "review_id": item["review_id"],
+                "digest_prefix": item["digest"][:8],
+                "expires_at": item["expires_at"],
+                "expected_revision": item["expected_revision"],
+                "expired": item["expired"],
+                "stale": item["stale"],
+                "actionable": not item["expired"] and not item["stale"],
+                "confirmed": item["confirmed"],
+                "operations": item["operations"],
+            }
+        )
+    return rows
+
+
+TOPIC_EMPTY_HINT = (
+    "topic_code est une aiguille dans statement/domain/context_summary ; "
+    "chaîne vide = tout le profil autorisé"
+)
+
+STATUS_HINT_GRANTED = (
+    "entry_previews est le profil persisté : répondre avec ces statements. "
+    "pending_ignored compte les revues expirées ou stale : une ligne au plus, "
+    "ce n'est pas la mémoire. memory_status seulement si pending_actionable > 0. "
+    "memory_context seulement pour filtrer."
+)
+STATUS_HINT_LOCKED = "memory_grant_read_access pour remplir entry_previews"
+
+
+def _visible_entries(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for entry in doc.get("entries") or []:
+        state = (entry.get("epistemic") or {}).get("state")
+        if state in {"contested", "obsolete"}:
+            continue
+        if (entry.get("retention") or {}).get("authorization") != "authorized":
+            continue
+        rows.append(entry)
+    rows.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+    return rows
+
+
+def _profile_view(prof: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Compteurs et previews. Les statements persistés n'apparaissent qu'après grant."""
+    revision = None
+    profile_id = None
+    visible: list[dict[str, Any]] = []
+    try:
+        doc = prof.load()
+        profile_id = doc.get("profile_id")
+        revision = doc.get("revision")
+        visible = _visible_entries(doc)
+    except Exception:
+        pass
+    pending = _pending_for_status(prof, revision)
+    granted = bool(prof.access_granted)
+    previews = (
+        [_candidate_preview(entry) for entry in visible[:MAX_CONTEXT_ENTRIES]]
+        if granted
+        else []
+    )
+    view: dict[str, Any] = {
+        "profile_id": profile_id,
+        "profile_entries_total": len(visible),
+        "entry_previews": previews,
+        "pending_actionable": sum(1 for row in pending if row["actionable"]),
+        "pending_ignored": sum(1 for row in pending if not row["actionable"]),
+    }
+    if granted and len(visible) > MAX_CONTEXT_ENTRIES:
+        view["entry_previews_truncated"] = True
+    if granted:
+        view["hint"] = STATUS_HINT_GRANTED
+    elif visible:
+        view["hint"] = STATUS_HINT_LOCKED
+    return view, pending
+
+
 @server.tool(
-    description="État mémoire : on/off, profil, accès lecture, budget session.",
+    description=(
+        "État mémoire. Après memory_grant_read_access, entry_previews est le "
+        "profil persisté. pending_reviews : revues non consommées ; "
+        "actionable false = expirée ou stale, ce n'est pas la mémoire. "
+        "candidate_previews : candidats volatils en RAM."
+    ),
 )
 def memory_status() -> str:
     if _active is None:
         return json.dumps(
-            {"enabled": False, "profile_id": None, "access_granted": False},
+            {
+                "enabled": False,
+                "profile_id": None,
+                "access_granted": False,
+                "profile_entries_total": 0,
+                "entry_previews": [],
+                "pending_actionable": 0,
+                "pending_ignored": 0,
+                "candidates": 0,
+                "candidate_previews": [],
+                "pending_reviews": [],
+            },
             ensure_ascii=False,
         )
-    try:
-        doc = _active.load()
-        pid = doc.get("profile_id")
-    except Exception:
-        pid = None
+    view, pending = _profile_view(_active)
     return json.dumps(
         {
             "enabled": bool(_active.enabled),
-            "profile_id": pid,
             "access_granted": bool(_active.access_granted),
             "session_new_chars": _active._session_new_chars,
             "candidates": len(_active._candidates),
+            "candidate_previews": [_candidate_preview(c) for c in _active._candidates],
+            "pending_reviews": pending,
+            **view,
         },
         ensure_ascii=False,
     )
@@ -198,24 +303,34 @@ def memory_set_profile(profile_id: str = "", power: str = "on") -> str:
 
 
 @server.tool(
-    description="Accorde explicitement la lecture contexte pour cette session.",
+    description=(
+        "Accorde la lecture et renvoie le profil : entry_previews (statements "
+        "persistés), profile_entries_total, pending_actionable, pending_ignored. "
+        "Répondre avec entry_previews. Une revue ignored n'est pas la mémoire."
+    ),
 )
 def memory_grant_read_access() -> str:
     prof, err = _require_profile()
     if err:
         return err
     prof.grant_access()
-    return json.dumps({"access_granted": True}, ensure_ascii=False)
+    view, _pending = _profile_view(prof)
+    view["access_granted"] = True
+    return json.dumps(view, ensure_ascii=False)
 
 
 @server.tool(
     description=(
-        "Fragments mémoire selon topic_code et purpose_code (liste fermée). "
+        "Fragments mémoire. topic_code = aiguille de texte dans "
+        "statement/domain/context_summary (pas une liste fermée) ; "
+        "chaîne vide = tout le profil autorisé. purpose_code liste fermée : "
+        "read, preference, observation, recall. Réponse objet "
+        "(entries, profile_entries_total, matched), jamais une liste nue. "
         "Requiert grant_read_access."
     ),
 )
 def memory_context(
-    topic_code: str,
+    topic_code: str = "",
     purpose_code: str = "read",
     max_chars: str = "4000",
 ) -> str:
@@ -227,10 +342,26 @@ def memory_context(
     except ValueError:
         return _fail("max_chars entier requis")
     try:
+        doc = prof.load()
         rows = prof.read_context(topic_code, purpose_code, max_chars=limit)
     except Exception as exc:
         return _fail(str(exc))
-    return json.dumps(rows, ensure_ascii=False)
+    total = len(doc.get("entries") or [])
+    payload: dict[str, Any] = {
+        "entries": rows,
+        "topic_code": topic_code,
+        "purpose_code": purpose_code,
+        "profile_entries_total": total,
+        "matched": len(rows),
+    }
+    if not rows and total > 0:
+        payload["hint"] = TOPIC_EMPTY_HINT
+    elif not rows and total == 0:
+        payload["hint"] = (
+            "profil sans entrée persistée ; voir memory_status.candidate_previews "
+            "et pending_reviews"
+        )
+    return json.dumps(payload, ensure_ascii=False)
 
 
 @server.tool(
@@ -277,8 +408,9 @@ def memory_create_review() -> str:
             "digest": snap.digest,
             "expires_at": snap.expires_at,
             "apply_hint": (
-                "Appliquer : personal_memory_control.py <profil> "
-                f"{rid} --apply (hors MCP)"
+                "Appliquer depuis la racine du dépôt, hors MCP : "
+                f'python scripts/personal_memory_control.py "{prof.root}" '
+                f"{rid} --apply"
             ),
         },
         ensure_ascii=False,

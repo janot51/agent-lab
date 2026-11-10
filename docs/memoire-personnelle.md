@@ -21,6 +21,7 @@
 ### Sélection et `purpose`
 
 - Codes `purpose` autorisés : `read`, `preference`, `observation`, `recall` (filtrage sur `kind` / usage).
+- `topic_code` n’est **pas** une liste fermée : aiguille de texte (sous-chaîne) dans `statement`, `domain` et `context_summary`. Chaîne vide = tout le profil autorisé.
 - Réutiliser une entrée déjà servie en session **ne consomme pas** le budget de nouveaux caractères : les requêtes successives légitimes ne vident pas le profil.
 - Les champs exposés au contexte sont une **liste fermée** ; `id` et `links` restent opaques (pas de chemins `..`, pas d’URL techniques).
 
@@ -55,7 +56,7 @@ Affiche les opérations exactes et l’empreinte ; exige la saisie **`CONFIRMER 
 ## Client hors Kilo
 
 ```text
-PYTHONPATH=<agent-lab> python scripts/personal_memory_client.py export|validate|dry-run|import-prepare ...
+python scripts/personal_memory_client.py export|validate|dry-run|import-prepare ...
 ```
 
 ## Fichiers gérés
@@ -85,6 +86,9 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 ## M2 — MCP `memoire` (Eliza/Chef)
 
 - Serveur : `mcp/agent_lab_memory.py` (**7 outils** ; pas de `memory_apply_review`).
+- `memory_context` renvoie un objet (`entries`, `profile_entries_total`, `matched`, `hint` si vide) — jamais une liste nue.
+- `memory_grant_read_access` et `memory_status` exposent `entry_previews` (profil persisté, statements seulement après grant) et les compteurs `pending_actionable` / `pending_ignored`.
+- `memory_status` détaille en plus `candidate_previews` (RAM) et `pending_reviews` (`actionable` faux si la revue est expirée ou stale).
 - Racine profils : `AGENT_LAB_MEMORY_HOME` ou défaut Windows `%LOCALAPPDATA%\AgentLab\PersonalMemory`.
 - Persistance : `python scripts/personal_memory_control.py <profil> <review_id> --apply` après `CONFIRMER`.
 - Commande Kilo : `/memoire` ; skill `memoire-personnelle`.

@@ -264,6 +264,9 @@ Tu ne recopies jamais un extrait ou NOTES.md tel quel dans le profil : une
 préférence passe par `memory_propose` puis `memory_create_review`, et Vivian
 confirme avec `personal_memory_control.py --apply` (pas d'outil MCP d'apply).
 Kilo `ask` n'approuve pas le contenu. `memory_grant_read_access` avant toute
-lecture. Commande `/memoire` pour on/off.
+lecture. **On** après une demande de lecture est l'accord : même tour,
+`memory_set_profile` puis `memory_grant_read_access`. Tu réponds d'abord avec
+`entry_previews`. Une revue expirée ou stale n'est pas le profil. Commande
+`/memoire` pour on/off.
 
 Avant de clore une affaire, tu appelles `case_lint`.

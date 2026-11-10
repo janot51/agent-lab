@@ -594,6 +594,8 @@ def test_slash_commands_exist_and_are_routed(built: dict):
     assert commands["cherche"]["agent"] == "eliza"
     assert "carte_search" in commands["carte"]["template"]
     assert "carte_stage" in commands["carte"]["template"]
+    assert "memoire-personnelle" in commands["memoire"]["template"]
+    assert "personal_memory_control.py" in commands["memoire"]["template"]
     assert "MAIL" in commands["qa"]["template"]
     for name, command in commands.items():
         assert command["template"].strip(), f"/{name} sans template"
@@ -768,6 +770,10 @@ def test_memoire_mcp_server_registered(built: dict):
     cmd = built["mcp"]["memoire"]["command"]
     assert isinstance(cmd, list)
     assert cmd[-1].endswith("mcp/agent_lab_memory.py")
+    home = built["mcp"]["memoire"]["environment"]["AGENT_LAB_MEMORY_HOME"]
+    assert home
+    assert "{env:" not in home
+    assert "\\" not in home
 
 
 def test_memoire_denied_for_non_primary_agents(built: dict):
@@ -791,6 +797,47 @@ def test_eliza_chef_memoire_permissions_ask(built: dict):
         perms = built["agent"][name]["permission"]
         for key in MEMORY_MCP_KILO_KEYS:
             assert perms.get(key) == "ask", name
+
+
+def test_every_skill_has_kilo_frontmatter():
+    """Sans name+description, Kilo n'indexe pas le skill (cas memoire-personnelle)."""
+    paths = sorted((HOME / "skills").glob("*/SKILL.md"))
+    assert paths
+    found: set[str] = set()
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        parts = text.split("---", 2)
+        assert len(parts) >= 3 and parts[0].strip() == "", (
+            f"{path.parent.name}: SKILL.md doit commencer par un frontmatter YAML"
+        )
+        meta = yaml.safe_load(parts[1]) or {}
+        name = meta.get("name")
+        desc = meta.get("description")
+        assert name == path.parent.name, f"{path.parent.name}: name={name!r}"
+        assert isinstance(desc, str) and desc.strip(), f"{path.parent.name}: description vide"
+        assert len(desc) <= 1024, (
+            f"{path.parent.name}: description {len(desc)} car. > plafond Kilo 1024"
+        )
+        found.add(name)
+    assert "memoire-personnelle" in found
+
+
+def test_memoire_personnelle_skill_surface():
+    text = (HOME / "skills" / "memoire-personnelle" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "name: memoire-personnelle" in text
+    front = text.split("---", 2)[1]
+    for phrase in (
+        "/memoire",
+        "memory_set_profile",
+        "memory_grant_read_access",
+        "personal_memory_control.py",
+        "memory_apply_review",
+    ):
+        assert phrase in text, phrase
+    assert "/memoire" in front
+    assert "memory_apply_review" in front
 
 
 def test_eliza_and_chef_share_permissions_and_model(built: dict):

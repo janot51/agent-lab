@@ -7,10 +7,14 @@ import json
 import sys
 from pathlib import Path
 
-from scripts.personal_memory.engine import PersonalMemoryProfile
-from scripts.personal_memory.export_import import export_minimal, import_preview
-from scripts.personal_memory.paths import MemoryError
-from scripts.personal_memory.validate import validate_document
+_HOME = Path(__file__).resolve().parent.parent
+if str(_HOME) not in sys.path:
+    sys.path.insert(0, str(_HOME))
+
+from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
+from scripts.personal_memory.export_import import export_minimal, import_preview  # noqa: E402
+from scripts.personal_memory.paths import MemoryError  # noqa: E402
+from scripts.personal_memory.validate import validate_document  # noqa: E402
 
 
 def cmd_export(root: Path, dest: Path) -> int:

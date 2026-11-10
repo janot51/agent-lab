@@ -7,8 +7,12 @@ import json
 import sys
 from pathlib import Path
 
-from scripts.personal_memory.engine import PersonalMemoryProfile
-from scripts.personal_memory.review import ReviewError, ReviewStore
+_HOME = Path(__file__).resolve().parent.parent
+if str(_HOME) not in sys.path:
+    sys.path.insert(0, str(_HOME))
+
+from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
+from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E402
 
 
 def _confirm_prompt(digest: str) -> bool:
@@ -32,16 +36,17 @@ def main() -> int:
     profile = PersonalMemoryProfile(args.profile_root)
     profile.activate()
     store = ReviewStore(args.profile_root)
-    snap = store.load(args.review_id)
+    snap = store.resolve(args.review_id)
+    print(f"Revue {snap.review_id}")
     print(json.dumps(snap.operations, ensure_ascii=False, indent=2))
     print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
     if not _confirm_prompt(snap.digest):
         print("Revue refusée.")
         return 2
-    store.mark_human_confirmed(args.review_id, f"CONFIRMER {snap.digest[:8]}")
+    store.mark_human_confirmed(snap.review_id, f"CONFIRMER {snap.digest[:8]}")
     print("Revue confirmée.")
     if args.apply:
-        profile.apply_review_replace(args.review_id)
+        profile.apply_review_replace(snap.review_id)
         print("Profil mis à jour.")
     return 0
 

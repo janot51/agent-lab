@@ -111,6 +111,94 @@ class ReviewStore:
         snap.verify_digest()
         return snap
 
+    def list_pending(self, *, current_revision: int | None = None) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for path in sorted(self.dir.glob("*.snapshot.json")):
+            rid = path.name[: -len(".snapshot.json")]
+            if self._consumed_path(rid).is_file():
+                continue
+            try:
+                snap = self.load(rid)
+            except ReviewError:
+                continue
+            ops: list[dict[str, Any]] = []
+            for op in snap.operations:
+                item: dict[str, Any] = {"op": op.get("op")}
+                if isinstance(op.get("id"), str):
+                    item["id"] = op["id"]
+                entry = op.get("entry") if isinstance(op.get("entry"), dict) else {}
+                if entry.get("id"):
+                    item["entry_id"] = entry["id"]
+                if entry.get("kind"):
+                    item["kind"] = entry["kind"]
+                if entry.get("statement"):
+                    item["statement"] = entry["statement"]
+                ops.append(item)
+            try:
+                confirmed = self.is_confirmed(rid)
+            except ReviewError:
+                confirmed = False
+            rows.append(
+                {
+                    "review_id": rid,
+                    "digest": snap.digest,
+                    "expires_at": snap.expires_at,
+                    "expected_revision": snap.expected_revision,
+                    "expired": self._expired(snap),
+                    "stale": (
+                        current_revision is not None
+                        and snap.expected_revision != current_revision
+                    ),
+                    "confirmed": confirmed,
+                    "operations": ops,
+                }
+            )
+        return rows
+
+    def pending_summaries(self) -> list[str]:
+        rows: list[str] = []
+        for item in self.list_pending():
+            status = "expirée" if item["expired"] else "en attente"
+            rows.append(f"{item['review_id']} ({status}, digest {item['digest'][:8]})")
+        return rows
+
+    def _missing_message(self) -> str:
+        rows = self.pending_summaries()
+        if not rows:
+            return "review introuvable ; aucune revue en attente"
+        return "review introuvable ; en attente : " + " ; ".join(rows)
+
+    def resolve(self, token: str) -> ReviewSnapshot:
+        """Accepte le review_id exact, un préfixe unique du digest (≥ 8), ou le suffixe uuid."""
+        needle = (token or "").strip()
+        if not needle:
+            raise ReviewError(self._missing_message())
+        if self._snapshot_path(needle).is_file():
+            return self.load(needle)
+        if len(needle) < 8:
+            raise ReviewError(
+                "identifiant trop court (review_id ou ≥ 8 caractères du digest). "
+                + self._missing_message()
+            )
+        needle_cf = needle.casefold()
+        hits: list[str] = []
+        for path in sorted(self.dir.glob("*.snapshot.json")):
+            rid = path.name[: -len(".snapshot.json")]
+            try:
+                snap = self.load(rid)
+            except ReviewError:
+                continue
+            suffix = rid.rsplit("-", 1)[-1]
+            if snap.digest.casefold().startswith(needle_cf) or suffix.casefold().startswith(
+                needle_cf
+            ):
+                hits.append(rid)
+        if len(hits) == 1:
+            return self.load(hits[0])
+        if len(hits) > 1:
+            raise ReviewError("review ambiguë : " + ", ".join(hits) + ". " + self._missing_message())
+        raise ReviewError(self._missing_message())
+
     def _expired(self, snap: ReviewSnapshot) -> bool:
         exp = datetime.fromisoformat(snap.expires_at)
         return datetime.now(timezone.utc) > exp
