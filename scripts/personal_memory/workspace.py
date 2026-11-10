@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import os
 import sys
-from functools import lru_cache
 from pathlib import Path
 
 
-@lru_cache(maxsize=1)
 def memory_workspace_root() -> Path:
     """Racine projet / workspace MCP (comme le cwd Kilo), pas la toolbox AGENT_LAB_HOME."""
     for key in ("AGENT_LAB_MEMORY_PROJECT_ROOT", "AGENT_LAB_PROJECT_ROOT"):
@@ -16,21 +14,35 @@ def memory_workspace_root() -> Path:
     return Path.cwd().resolve()
 
 
-@lru_cache(maxsize=1)
+_CLI = None
+_CLI_HOME: str | None = None
+
+
 def _agentlab_cli():
+    global _CLI, _CLI_HOME
     home = os.environ.get("AGENT_LAB_HOME", "").strip()
+    if _CLI_HOME == home:
+        return _CLI
     if not home:
+        _CLI = None
+        _CLI_HOME = home
         return None
     tools = Path(home).expanduser().resolve() / "tools"
     if not tools.is_dir():
+        _CLI = None
+        _CLI_HOME = home
         return None
     if str(tools) not in sys.path:
         sys.path.insert(0, str(tools))
     try:
         import agentlab_cli as cli  # noqa: WPS433
 
+        _CLI = cli
+        _CLI_HOME = home
         return cli
     except Exception:
+        _CLI = None
+        _CLI_HOME = home
         return None
 
 
@@ -42,7 +54,6 @@ def project_root_for_affairs() -> Path | None:
     return cli.find_project(memory_workspace_root())
 
 
-@lru_cache(maxsize=1)
 def in_affair_context() -> bool:
     """Vrai si le workspace est une affaire ou sous un projet agent-lab."""
     cli = _agentlab_cli()
@@ -56,7 +67,12 @@ def in_affair_context() -> bool:
     return cli.find_case(root) is not None
 
 
+def under_lab_project() -> bool:
+    """Vrai si le workspace est sous un dossier qui contient `.agent-lab`."""
+    return project_root_for_affairs() is not None
+
+
 def reset_workspace_cache_for_tests() -> None:
-    memory_workspace_root.cache_clear()
-    _agentlab_cli.cache_clear()
-    in_affair_context.cache_clear()
+    global _CLI, _CLI_HOME
+    _CLI = None
+    _CLI_HOME = None

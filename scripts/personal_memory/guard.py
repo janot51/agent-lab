@@ -12,9 +12,17 @@ from scripts.personal_memory.affair_registry import (
 )
 from scripts.personal_memory.canon import nfc
 from scripts.personal_memory.errors import CodedMemoryError
-from scripts.personal_memory.workspace import in_affair_context
+from scripts.personal_memory.workspace import under_lab_project
 
-_AFFAIR_REL = re.compile(r"(?:^|[\s\"'(\[])(?:extracts|sources|output)[/\\]\S*", re.I)
+# extracts/ et output/ sont des dossiers d'affaire. sources/ seulement
+# s'il est suivi d'un fichier (extension) ou d'un sous-dossier, pas le mot
+# « sources/références ».
+_AFFAIR_REL = re.compile(
+    r"(?:^|[\s\"'(\[])(?:extracts|output)[/\\]\S+"
+    # sources/chemin (ascii) ; pas « sources/références ».
+    r"|(?:^|[\s\"'(\[])sources[/\\][A-Za-z0-9._\-]+(?![\wÀ-ÖØ-öø-ÿ])",
+    re.I,
+)
 _AFFAIR_MARKERS = re.compile(
     r"(?:^|[\s\"'(\[])(?:NOTES\.md|AGENTS\.md|\.\./|#page:)",
     re.I,
@@ -22,25 +30,31 @@ _AFFAIR_MARKERS = re.compile(
 _WIN_ABS = re.compile(r"\b[A-Za-z]:[/\\]\S+")
 _UNIX_ABS = re.compile(r"/(?:home|Users|mnt|tmp|var|opt|private)/\S+", re.I)
 
-_FR_NUM = r"(?:\d+[\s\u00a0.,]?\d*|\b(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\b)"
-_UNIT = (
-    r"watts?"
-    r"|mW|kW|\bW\b"
-    r"|mV|\bV\b"
-    r"|mK|\bK\b"
-    r"|°C|degC"
-    r"|kHz|MHz|\bHz\b"
-    r"|kWh"
-    r"|dB"
-    r"|(?<=\s)\bA\b"
-    r"|(?<=\s)\bs\b"
-    r"|k€|€|EUR"
-    r"|%"
-    r"|kg"
-    r"|\bmm\b|\bcm\b"
+_LETTERS = (
+    "un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|"
+    "quatorze|quinze|seize|vingt|trente|quarante|cinquante|cent"
 )
+_FR_NUM = (
+    r"(?:"
+    r"\d{1,3}(?:[\s\u00a0]\d{3})+(?:[.,]\d+)?"
+    r"|\d+(?:[.,]\d+)?"
+    rf"|(?:{_LETTERS})"
+    r")"
+)
+_UNIT = (
+    r"milliwatts?|kilowatts?|megawatts?|watts?"
+    r"|millivolts?|kilovolts?|volts?"
+    r"|ampères?|amperes?"
+    r"|millisecondes?|secondes?"
+    r"|gigahertz|mégahertz|megahertz|kilohertz"
+    r"|euros?"
+    r"|kWh|mW|kW|kV|mV|mA|mK|GHz|MHz|kHz|dBm|dB"
+    r"|°C|degC|EUR|k€|€|%|kg|mm|cm|ms|bar|ohms?|Ω|Mo"
+    r"|Hz|W|V|A|K|s"
+)
+# (?<![\w.,]) devant le nombre : 3W, 0.5W collés. (?!\w) après l'unité.
 _MEASURE_WITH_UNIT = re.compile(
-    rf"(?<!\w){_FR_NUM}\s*(?:{_UNIT})(?!\w)",
+    rf"(?<![\w.,]){_FR_NUM}\s*(?:{_UNIT})(?!\w)",
     re.I,
 )
 
@@ -52,6 +66,11 @@ _SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{10,}\b", re.I),
     re.compile(r"(?i)(api[_-]?key|password|secret)\s*[=:]\s*\S+"),
+    re.compile(r"(?i)\bmot de passe\s*:"),
+    re.compile(r"(?i)\btoken\s*="),
+    re.compile(r"\bxoxb-[A-Za-z0-9-]{8,}"),
+    re.compile(r"\bglpat-[A-Za-z0-9\-_]{8,}"),
+    re.compile(r"\bAIza[0-9A-Za-z\-_]{8,}"),
 )
 
 _TOKEN = re.compile(r"[\wÀ-ÖØ-öø-ÿ]+", re.UNICODE)
@@ -64,8 +83,11 @@ def is_review_id(token: str) -> bool:
 
 
 def _fold_accents(text: str) -> str:
-    nfd = unicodedata.normalize("NFKD", nfc(text))
-    return "".join(c for c in nfd if not unicodedata.combining(c)).casefold()
+    raw = nfc(text).replace("ı", "i").replace("İ", "I")
+    nfd = unicodedata.normalize("NFKD", raw)
+    folded = "".join(c for c in nfd if not unicodedata.combining(c)).casefold()
+    # 0rion facultatif : le zéro se lit comme o pour les noms seulement.
+    return folded.replace("0", "o")
 
 
 def _lesson_overlap_threshold() -> float:
@@ -107,7 +129,7 @@ def _affair_names_in_text(text: str, names: Iterable[str]) -> list[str]:
         needle = _fold_accents(name)
         if len(needle) < 2:
             continue
-        pattern = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        pattern = re.compile(rf"(?<!\w){re.escape(needle)}s?(?!\w)")
         if pattern.search(folded):
             hits.append(name)
     return hits
@@ -143,24 +165,24 @@ def check_affair_path_fields(*parts: str) -> None:
             )
 
 
-def require_lesson_for_agent_observation(
-    kind: str,
+def lesson_required(
     origin: dict[str, Any] | None,
-    source_sentence: str | None,
-) -> None:
-    if kind != "observation":
-        return
-    if not in_affair_context():
-        return
+    *,
+    via_mcp: bool = False,
+    trusted_human: bool = False,
+) -> bool:
+    """Leçon exigée sous un projet .agent-lab, sauf déclaration humaine explicite."""
+    if not under_lab_project():
+        return False
     origin = origin or {}
-    if origin.get("mode") == "declared" and origin.get("actor") == "user":
-        return
-    if origin.get("actor") in {"eliza", "chef"} and origin.get("mode") == "observed":
-        if not (source_sentence or "").strip():
-            _raise(
-                "PROFILE_GUARD_LESSON_REQUIRED",
-                "source_sentence requise pour une observation agent en contexte affaire",
-            )
+    if (
+        trusted_human
+        and not via_mcp
+        and origin.get("mode") == "declared"
+        and origin.get("actor") == "user"
+    ):
+        return False
+    return True
 
 
 def check_profile_statement(
@@ -171,8 +193,11 @@ def check_profile_statement(
     source_sentence: str | None = None,
     origin: dict[str, Any] | None = None,
     via_mcp: bool = False,
+    trusted_human: bool = False,
+    enforce_lesson: bool = False,
+    strict_measure: bool = False,
 ) -> None:
-    """Refuse les faits d'affaire dans le profil. Valide leçon ≠ fait si source fournie."""
+    """Refuse les faits d'affaire. Une mesure seule, sans nom ni chemin, n'est qu'un avertissement."""
     if via_mcp and origin:
         if origin.get("mode") == "declared" and origin.get("actor") == "user":
             _raise(
@@ -188,18 +213,29 @@ def check_profile_statement(
                 "contenu sensible détecté ; ne pas mettre au profil global",
             )
     names = known_affair_name_tokens()
-    if _affair_names_in_text(blob, names):
+    named = bool(_affair_names_in_text(blob, names))
+    if named:
         _raise(
             "PROFILE_GUARD_AFFAIR_NAME",
             "nom d'affaire connu détecté ; consigner dans NOTES.md via agent_lab_doc",
         )
-    if _MEASURE_WITH_UNIT.search(blob):
+    if _MEASURE_WITH_UNIT.search(blob) and (
+        strict_measure or _scan_affair_paths(blob)
+    ):
         _raise(
             "PROFILE_GUARD_BUSINESS_FACT",
             "mesure ou valeur d'affaire détectée ; consigner dans NOTES.md via agent_lab_doc",
         )
-    require_lesson_for_agent_observation(kind, origin, source_sentence)
-    if kind == "observation" and (source_sentence or "").strip():
+    if enforce_lesson and lesson_required(
+        origin, via_mcp=via_mcp, trusted_human=trusted_human
+    ):
+        if not (source_sentence or "").strip():
+            _raise(
+                "PROFILE_GUARD_LESSON_REQUIRED",
+                "source_sentence requise pour une proposition d'agent sous un projet .agent-lab",
+            )
+        validate_lesson_not_fact(statement, source_sentence.strip(), affair_names=names)
+    elif (source_sentence or "").strip() and kind in {"observation", "preference"}:
         validate_lesson_not_fact(statement, source_sentence.strip(), affair_names=names)
 
 
@@ -235,25 +271,59 @@ def validate_lesson_not_fact(
         )
 
 
+def _meta_strings(entry: dict[str, Any]) -> list[str]:
+    rows: list[str] = []
+    for key in ("id", "domain", "context_summary"):
+        if entry.get(key):
+            rows.append(str(entry[key]))
+    epi = entry.get("epistemic") or {}
+    if isinstance(epi, dict) and epi.get("reason"):
+        rows.append(str(epi["reason"]))
+    for ev in entry.get("evidence") or []:
+        if isinstance(ev, dict) and ev.get("summary"):
+            rows.append(str(ev["summary"]))
+    return rows
+
+
+def guard_entry(
+    entry: dict[str, Any],
+    *,
+    source_sentence: str | None = None,
+    via_mcp: bool = False,
+    trusted_human: bool = False,
+    enforce_lesson: bool = False,
+) -> None:
+    """Contrôle le statement (mesure seule = avertissement) et les champs texte annexes."""
+    kind = str(entry.get("kind") or "preference")
+    origin = entry.get("origin") if isinstance(entry.get("origin"), dict) else None
+    check_profile_statement(
+        str(entry.get("statement") or ""),
+        kind=kind,
+        extra_text="",
+        source_sentence=source_sentence,
+        origin=origin,
+        via_mcp=via_mcp,
+        trusted_human=trusted_human,
+        enforce_lesson=enforce_lesson,
+        strict_measure=False,
+    )
+    for text in _meta_strings(entry):
+        check_profile_statement(
+            text,
+            kind=kind,
+            strict_measure=True,
+            enforce_lesson=False,
+        )
+
+
 def validate_import_document(document: dict[str, Any]) -> None:
-    """Refuse un import dont une entrée viole le garde-fou profil."""
+    """Refuse un import dont une entrée viole le garde-fou. Une mesure seule ne bloque pas."""
     blocked: list[dict[str, str]] = []
     for entry in document.get("entries") or []:
-        stmt = entry.get("statement") or ""
-        if not stmt:
+        if not isinstance(entry, dict):
             continue
-        extra = " ".join(
-            x for x in (entry.get("domain") or "", entry.get("context_summary") or "")
-            if x
-        )
         try:
-            check_profile_statement(
-                stmt,
-                kind=str(entry.get("kind") or "preference"),
-                extra_text=extra,
-                source_sentence=None,
-                origin=entry.get("origin"),
-            )
+            guard_entry(entry, enforce_lesson=False)
         except CodedMemoryError as exc:
             blocked.append({"id": str(entry.get("id", "")), "code": exc.code})
     if blocked:
