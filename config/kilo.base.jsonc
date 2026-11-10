@@ -121,12 +121,13 @@
     "memoire": {
       "type": "local",
       "command": ["{{PYTHON}}", "{{AGENT_LAB_HOME}}/mcp/agent_lab_memory.py"],
+      // Schéma McpLocalConfig : cwd relatif, résolu depuis le workspace.
+      // « . » demande explicitement ce workspace. Le comportement réel du
+      // processus Kilo sous Windows n'est pas vérifié dans ce dépôt.
+      "cwd": ".",
       "environment": {
         "AGENT_LAB_HOME": "{{AGENT_LAB_HOME}}",
         "AGENT_LAB_MEMORY_HOME": "{{AGENT_LAB_MEMORY_HOME}}"
-        // Le serveur démarre dans la racine workspace (pas dans la toolbox) :
-        // noms d'affaires = scan .agent-lab depuis ce cwd, sauf si
-        // AGENT_LAB_MEMORY_AFFAIR_NAMES ou AGENT_LAB_MEMORY_PROJECT_ROOT est défini.
       },
       "enabled": true,
       "timeout": 120000

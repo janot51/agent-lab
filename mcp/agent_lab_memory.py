@@ -128,6 +128,10 @@ def _entry_from_scalars(
 
     now = utc_now()
     stmt = statement.strip()
+    if (entry_id or "").strip():
+        from scripts.personal_memory.guard import check_profile_statement
+
+        check_profile_statement(entry_id.strip(), kind=kind, strict_measure=True)
     eid = entry_id_for_candidate(kind, stmt, entry_id)
     actor = _normalize_origin_actor(origin_actor)
     if actor not in {"eliza", "chef"}:
@@ -173,7 +177,7 @@ def _entry_from_scalars(
 
 
 def _candidate_preview(entry: dict[str, Any], *, access_granted: bool) -> dict[str, Any]:
-    keys = ("id", "kind", "statement", "domain") if access_granted else ("id", "kind", "domain")
+    keys = ("id", "kind", "statement", "domain") if access_granted else ("kind", "domain")
     out: dict[str, Any] = {}
     for key in keys:
         if key in entry:
@@ -187,20 +191,11 @@ def _operation_public(op: dict[str, Any], *, access_granted: bool) -> dict[str, 
     out: dict[str, Any] = {}
     if "op" in op:
         out["op"] = op["op"]
-    if "id" in op:
-        out["id"] = op["id"]
-    if "entry_id" in op:
-        out["entry_id"] = op["entry_id"]
-    elif "id" in op and op.get("op") in {"update", "delete"}:
-        out["entry_id"] = op["id"]
     if "kind" in op:
         out["kind"] = op["kind"]
     entry = op.get("entry")
-    if isinstance(entry, dict):
-        if "entry_id" not in out and "id" in entry:
-            out["entry_id"] = entry["id"]
-        if "kind" not in out and "kind" in entry:
-            out["kind"] = entry["kind"]
+    if isinstance(entry, dict) and "kind" not in out and "kind" in entry:
+        out["kind"] = entry["kind"]
     return out
 
 
