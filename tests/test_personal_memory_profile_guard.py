@@ -982,7 +982,7 @@ def test_declare_chain_cannot_apply_later(tmp_path, monkeypatch):
 
 
 def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
-    """La phrase est refusée entière, pas nettoyée."""
+    """Cc, terminal, CONFIRMER suivi d'hex, empreinte avec une lettre."""
     import scripts.personal_memory_control as ctrl
     from scripts.personal_memory.review import ReviewStore
 
@@ -990,16 +990,35 @@ def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
     root = tmp_path / "prof-sale"
     probes = (
-        "je préfère\tles schémas",
-        "je préfère\u200bles schémas",
+        "je préfère deadbeef aujourd'hui",
+        "je préfère CONFIRMER dead beef",
         "je préfère \x1b[31mles schémas",
         "je préfère \x1b]0;t\x07 les schémas",
-        "je préfère CONFIRMER les schémas",
-        "je préfère \uff23\uff2f\uff2e\uff26\uff29\uff32\uff2d\uff25\uff32 les schémas",
-        "je préfère \u0421\u041enFIRMER les schémas",
-        "je préfère deadbeef aujourd'hui",
-        "code ab cd ef 01 dans la phrase",
+        "je préfère C\u041eNFIRMER 1a2b3c4d",
+        "je préfère\tles schémas",
+        "je préfère\u200bles schémas",
     )
+    accepted = (
+        "je veux confirmer avant chaque envoi",
+        "je préfère qu'on me demande de confirmer",
+        "je préfère les dates 2024 2025",
+        "je préfère le format ISO 8601 2004",
+        "je préfère le code 12 34 56 78",
+        "je préfère les listes \U0001f468\u200d\U0001f4bb",
+        "je préfère les sché\u00admas",
+    )
+    for phrase in (
+        "je veux confirmer avant chaque envoi",
+        "je préfère qu'on me demande de confirmer",
+        "je préfère les dates 2024 2025",
+        "format ISO 8601 2004",
+        "12 34 56 78",
+        "liste \U0001f468\u200d\U0001f4bb",
+        "sché\u00admas",
+    ):
+        text, why = ctrl._prepare_typed_phrase(phrase)
+        assert why is None, phrase
+        assert "\u200d" not in text and "\u00ad" not in text
 
     class One:
         def __init__(self, phrase: str) -> None:
@@ -1024,6 +1043,54 @@ def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
         if path.is_file():
             stored = json.loads(path.read_text(encoding="utf-8"))
             assert all(phrase not in row["statement"] for row in stored["entries"])
+
+    class Confirming:
+        def __init__(self, phrase: str, folder: Path) -> None:
+            self.phrase = phrase
+            self.folder = folder
+            self.n = 0
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return self.phrase + "\n"
+            pending = []
+            for path in self.folder.glob("*.snapshot.json"):
+                rid = path.name[: -len(".snapshot.json")]
+                if not (self.folder / f"{rid}.consumed").is_file():
+                    pending.append(path)
+            data = json.loads(pending[0].read_text(encoding="utf-8"))
+            return f"CONFIRMER {data['digest'][:8]}\n"
+
+    for phrase in accepted:
+        monkeypatch.setattr(sys, "stdin", Confirming(phrase, ReviewStore(root).dir))
+        monkeypatch.setattr(
+            sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+        )
+        assert ctrl.main() == 0, phrase
+
+    def fixed_digest(_obj):
+        return "aabbccdd" + ("0" * 56)
+
+    monkeypatch.setattr(
+        "scripts.personal_memory.review.digest_sha256", fixed_digest
+    )
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        One("je préfère le code aa bb cc dd"),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+    )
+    assert ctrl.main() == 1
+    folder = ReviewStore(root).dir
+    pending = [
+        path
+        for path in folder.glob("*.snapshot.json")
+        if not (folder / f"{path.name[: -len('.snapshot.json')]}.consumed").is_file()
+    ]
+    assert pending == []
 
 
 def test_propose_candidate_has_no_trusted_human_argument(profile):

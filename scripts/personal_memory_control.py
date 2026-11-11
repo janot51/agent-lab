@@ -50,37 +50,46 @@ def _require_tty() -> bool:
     return False
 
 
-def _blocked_typed_phrase(phrase: str) -> str | None:
-    """Refuse la phrase telle quelle. Ne retire pas le motif."""
+def _prepare_typed_phrase(raw: str) -> tuple[str, str | None]:
+    """Phrase prête à enregistrer, ou un motif de refus.
+
+    U+200D et U+00AD sont retirés. Les autres Cf, les Cc et les séquences
+    de terminal sont refusés. CONFIRMER n'est refusé que suivi d'un groupe
+    hexadécimal. Une empreinte continue de 8 caractères ne compte que si
+    elle contient une lettre a-f.
+    """
     import re
     import unicodedata
 
-    from scripts.personal_memory.advisor import (
-        _ANSI,
-        _DIGEST,
-        _OSC,
-        _SPLIT_HEX,
-        _fold_for_compare,
-    )
+    from scripts.personal_memory.advisor import _ANSI, _OSC, _fold_for_compare
 
-    for ch in phrase:
-        if ch == " ":
-            continue
-        if unicodedata.category(ch) in {"Cc", "Cf"}:
-            return "caractère de contrôle"
-    if _ANSI.search(phrase) or _OSC.search(phrase):
-        return "séquence de terminal"
-    folded = _fold_for_compare(phrase)
-    if re.search(r"CONFIRMER", folded, re.IGNORECASE):
-        return "mot de confirmation"
-    if _DIGEST.search(phrase) or _DIGEST.search(folded):
-        return "empreinte"
-    for blob in (phrase, folded):
-        for match in _SPLIT_HEX.finditer(blob):
-            digits = re.sub(r"\s+", "", match.group(0))
-            if len(digits) >= 8:
-                return "empreinte"
-    return None
+    kept = raw.replace("\u200d", "").replace("\u00ad", "")
+    for ch in kept:
+        category = unicodedata.category(ch)
+        if category == "Cc":
+            return "", "caractère de contrôle"
+        if category == "Cf":
+            return "", "caractère de format"
+    if _ANSI.search(kept) or _OSC.search(kept):
+        return "", "séquence de terminal"
+    folded = _fold_for_compare(kept)
+    if re.search(
+        r"CONFIRMER\s*[0-9a-fA-F](?:\s*[0-9a-fA-F]){3,}",
+        folded,
+        re.IGNORECASE,
+    ):
+        return "", "confirmation et empreinte"
+    hex_run = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8,}(?![0-9A-Fa-f])")
+    for blob in (kept, folded):
+        for match in hex_run.finditer(blob):
+            if re.search(r"[a-fA-F]", match.group(0)):
+                return "", "empreinte"
+    return " ".join(kept.split()), None
+
+
+def _phrase_embeds_digest(phrase: str, digest: str) -> bool:
+    compact = "".join(phrase.split()).casefold()
+    return digest[:8].casefold() in compact
 
 
 def _confirm_prompt(digest: str) -> bool:
@@ -114,11 +123,10 @@ def _declare_main(argv: list[str]) -> int:
         raw = raw[:-1]
     if raw.endswith("\r"):
         raw = raw[:-1]
-    blocked = _blocked_typed_phrase(raw)
+    phrase, blocked = _prepare_typed_phrase(raw)
     if blocked:
         print(f"Déclaration refusée : {blocked}.", file=sys.stderr)
         return 1
-    phrase = " ".join(raw.split())
     if not phrase:
         print("Déclaration refusée : phrase vide.", file=sys.stderr)
         return 1
@@ -145,6 +153,12 @@ def _declare_main(argv: list[str]) -> int:
     applied = False
     try:
         snap = ReviewStore(args.profile_root).resolve(rid)
+        if _phrase_embeds_digest(phrase, snap.digest):
+            print(
+                "Déclaration refusée : la phrase contient l'empreinte.",
+                file=sys.stderr,
+            )
+            return 1
         print(f"Déclaration : {phrase}")
         warns = warnings_for_operations(snap.operations)
         if warns:

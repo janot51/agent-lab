@@ -341,6 +341,8 @@ def _que_after_marker_or_verb(text: str) -> bool:
     rest = _rest_after_marker(_pref_folded(text))
     if rest is None:
         return False
+    if rest.startswith("qu'on"):
+        return False
     if rest == "que" or rest.startswith("que ") or rest.startswith("que,") or rest.startswith("qu'"):
         return True
     return re.search(r"(?<!\w)(?:noter|dire)\s+qu(?:e\b|')", rest) is not None
