@@ -459,3 +459,96 @@ def test_controller_import_and_notes_reasons(tmp_path, monkeypatch, capsys):
     )
     sent = notes_send_clause({"notes_excerpt": "extrait demo"})
     assert sent == "extrait NOTES envoyé à albert.example : oui"
+
+
+def test_unknown_model_falls_back_once(monkeypatch):
+    """404 ou 400 citant le modèle : un repli. Les autres erreurs restent en place."""
+    import http.client
+    import io
+
+    import urllib.error
+
+    from scripts.personal_memory import advisor as adv
+
+    def http_error(code: int, body: bytes) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError(
+            "https://albert.example/v1/chat/completions",
+            code,
+            "err",
+            http.client.HTTPMessage(),
+            io.BytesIO(body),
+        )
+
+    monkeypatch.setenv("ALBERT_API_KEY", "cle-demo")
+    monkeypatch.setenv(
+        "AGENT_LAB_MEMORY_ADVISOR_BASE_URL", "https://albert.example/v1"
+    )
+    monkeypatch.delenv("AGENT_LAB_MEMORY_ADVISOR_MODEL", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_ADVISOR_MODEL_2", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_ADVISOR_FALLBACK_MODEL", raising=False)
+    calls: list[str] = []
+
+    def ok_payload() -> str:
+        return json.dumps(
+            {
+                "avis": [
+                    {
+                        "id": "0",
+                        "etiquette": "profil",
+                        "justification": "formulation générale",
+                    }
+                ]
+            }
+        )
+
+    def fake(url, key, payload, timeout):
+        calls.append(payload["model"])
+        if payload["model"] == "deepseek-v4-flash":
+            raise http_error(404, b"missing")
+        return ok_payload()
+
+    monkeypatch.setattr(adv, "_post_chat", fake)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    assert calls == ["deepseek-v4-flash", "openweight-small"]
+    assert lines[0].startswith("Avis du modèle openweight-small")
+    assert "deepseek-v4-flash" not in lines[0]
+    assert "PROFILE_ADVICE_PROFIL" in lines[0]
+
+    calls.clear()
+
+    def fake_400(url, key, payload, timeout):
+        calls.append(payload["model"])
+        if payload["model"] == "deepseek-v4-flash":
+            raise http_error(
+                400, b'{"error":"unknown model deepseek-v4-flash"}'
+            )
+        return ok_payload()
+
+    monkeypatch.setattr(adv, "_post_chat", fake_400)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    assert calls == ["deepseek-v4-flash", "openweight-small"]
+    assert "openweight-small" in lines[0]
+
+    calls.clear()
+
+    def fake_400_other(url, key, payload, timeout):
+        calls.append(payload["model"])
+        raise http_error(400, b'{"error":"bad request"}')
+
+    monkeypatch.setattr(adv, "_post_chat", fake_400_other)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    assert calls == ["deepseek-v4-flash"]
+    assert "INDISPONIBLE" in lines[0]
+    assert "openweight-small" not in lines[0]
+
+    calls.clear()
+
+    def fake_500(url, key, payload, timeout):
+        calls.append(payload["model"])
+        raise http_error(500, b"down")
+
+    monkeypatch.setattr(adv, "_post_chat", fake_500)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    assert calls == ["deepseek-v4-flash"]
+    assert lines[0].startswith("Avis du modèle deepseek-v4-flash")
+    assert "INDISPONIBLE" in lines[0]

@@ -320,9 +320,57 @@ def request_payload(prompt: str, model: str) -> dict[str, Any]:
     }
 
 
+def _fallback_model() -> str:
+    return os.environ.get(
+        "AGENT_LAB_MEMORY_ADVISOR_FALLBACK_MODEL", "openweight-small"
+    ).strip() or "openweight-small"
+
+
+def _unknown_model(exc: BaseException, model: str) -> bool:
+    """404, ou 400 dont le corps cite le modèle demandé. Pas les autres erreurs."""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return False
+    if exc.code == 404:
+        return True
+    if exc.code != 400:
+        return False
+    try:
+        raw = exc.read()
+    except Exception:
+        raw = b""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
+    return model.casefold() in text.casefold()
+
+
+def _post_chat(url: str, key: str, payload: dict[str, Any], timeout: float) -> str:
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError:
+        raise
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError("classeur indisponible") from exc
+    try:
+        return data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("réponse illisible") from exc
+
+
 class _UrllibAlbert:
-    def __init__(self, model: str):
+    def __init__(self, model: str, *, allow_fallback: bool = False):
         self.model = model
+        self.model_used = model
+        self.allow_fallback = allow_fallback
 
     def complete(self, prompt: str, *, timeout: float) -> str:
         base = _base_url()
@@ -330,25 +378,23 @@ class _UrllibAlbert:
         if not base or not key or not base_url_allowed(base):
             raise RuntimeError("classeur non configuré")
         url = base + "/chat/completions"
-        body = json.dumps(request_payload(prompt, self.model)).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={
-                "Authorization": "Bearer " + key,
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise RuntimeError("classeur indisponible") from exc
-        try:
-            return payload["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
-            raise RuntimeError("réponse illisible") from exc
+            raw = _post_chat(url, key, request_payload(prompt, self.model), timeout)
+        except Exception as exc:
+            fallback = _fallback_model()
+            if (
+                self.allow_fallback
+                and fallback
+                and fallback != self.model
+                and _unknown_model(exc, self.model)
+            ):
+                self.model_used = fallback
+                return _post_chat(
+                    url, key, request_payload(prompt, fallback), timeout
+                )
+            raise
+        self.model_used = self.model
+        return raw
 
 
 def _run(
@@ -356,17 +402,21 @@ def _run(
     ctx: dict[str, Any],
     model: str,
     client: AdvisorClient | None,
+    *,
+    allow_fallback: bool = False,
 ) -> list[str]:
     active = client
     if active is None:
         if not _api_key() or not base_url_allowed(_base_url()):
             return _parse("", rows, model)
-        active = _UrllibAlbert(model)
+        active = _UrllibAlbert(model, allow_fallback=allow_fallback)
     try:
         raw = active.complete(_prompt(rows, ctx), timeout=_timeout())
     except Exception:
-        return _parse("", rows, model)
-    return _parse(raw or "", rows, model)
+        used = getattr(active, "model_used", None) or model
+        return _parse("", rows, used)
+    used = getattr(active, "model_used", None) or model
+    return _parse(raw or "", rows, used)
 
 
 def advise_operations(
@@ -383,11 +433,13 @@ def advise_operations(
     if not rows:
         return []
     ctx = affair_context if affair_context is not None else {}
-    lines = _run(rows, ctx, _model(), client)
+    lines = _run(rows, ctx, _model(), client, allow_fallback=client is None)
     second = _model_2()
     if second:
         try:
-            lines.extend(_run(rows, ctx, second, client_2))
+            lines.extend(
+                _run(rows, ctx, second, client_2, allow_fallback=False)
+            )
         except Exception:
             lines.append(
                 _prefix(second, f"{UNAVAILABLE}: classeur indisponible")

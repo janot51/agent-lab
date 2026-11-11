@@ -13,6 +13,7 @@ Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil 
 - **Recouvrement** : hors projet, recopier via le MCP « le fournisseur du lot a décalé la livraison du cryostat », « dans le projet Orion la marge est juste » ou « Je préfère que le bus Lyra reste en redondance froide » (Lyra non enregistré) doit échouer (`PROFILE_GUARD_LESSON_OVERLAP`). Sous projet avec un nom enregistré, « je préfère des listes courtes » recopiée comme préférence reste acceptée.
 - **Mesure 80 %** : « je veux 80 % de couverture » via le MCP sans projet doit être refusée. La même phrase proposée hors MCP, origine `declared` / `user`, doit passer et le contrôleur affiche `PROFILE_WARN_MEASURE`. « un A », « deux V », « un s », « un N », « un W » ne sont pas des mesures. « trois watts », « 3 W », « 12 Go », « 4 To », « 3 bars » le sont.
 - **Banc** : `python scripts/eval_memory_advisor.py --live --model deepseek-v4-flash --model-2 openweight-small` seulement avec la clé. Chaque modèle a sa matrice. Un avis indisponible fait échouer le banc. `n=40` reste imprécis.
+- **Repli modèle** : si l'API répond 404, ou 400 en citant `deepseek-v4-flash`, le contrôleur réessaie une fois avec `openweight-small` (ou `AGENT_LAB_MEMORY_ADVISOR_FALLBACK_MODEL`) et l'avis porte le nom du modèle qui a répondu. Une erreur 500 ne change pas de modèle. Le défaut reste `deepseek-v4-flash`.
 - **NOTES en ligne** : un `NOTES.md` illisible (fichier OneDrive non hydraté, `PermissionError`) ne doit pas empêcher `CONFIRMER`. Le contrôleur nomme le modèle et l'hôte de l'URL. La ligne dit « oui » seulement si la clé, l'URL autorisée et un extrait non vide sont là. Sinon elle dit « pas de clé », « URL refusée : HTTPS requis » ou « NOTES vide ou illisible ». Un import du classeur qui échoue affiche « Avis indisponible » et la confirmation reste possible.
 - **Chemins** : refuser `..\extracts\a.md`, `affaire\NOTES.md`, `./extracts/x.md`, `~/affaires/...`, un chemin `/srv/` ou `/data/`, `projets/lyra/NOTES.md`, `docs/affaire/AGENTS.md`, `dossier\sous\extracts\a.md`, `\\serveur\partage\lyra\a.md`, `voir:NOTES.md`, `Projets\Lyra\NOTES.md`, `Users/janot/a.md`, et une URL qui contient `/../`, `#page:` ou `NOTES.md`. Une URL `https://docs.python.org/3/tmp/x` ne doit pas être refusée. « je préfère les notes courtes », « 2/3 des cas » et « entrée/sortie » ne sont pas des chemins.
 - **C3** Préférence légitime sans source → acceptée (inchangé).
@@ -28,7 +29,7 @@ Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil 
 
 ```powershell
 $env:PYTHONPATH="."
-python -m pytest tests/test_personal_memory.py tests/test_memory_mcp.py tests/test_personal_memory_profile_guard.py tests/test_config.py -q
+python -m pytest tests/test_personal_memory.py tests/test_memory_mcp.py tests/test_personal_memory_profile_guard.py tests/test_memory_advisor.py tests/test_config.py -q
 ```
 
 Voir aussi `docs/memoire-personnelle.md` pour B1–B5 et D.
