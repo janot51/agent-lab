@@ -287,6 +287,10 @@ def test_controller_prints_model_and_notes_flag(tmp_path, monkeypatch, capsys):
     profile.propose_candidate(_entry("pref-line", "je préfère des listes"))
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).resolve(rid)
+    monkeypatch.setenv("ALBERT_API_KEY", "cle-demo")
+    monkeypatch.setenv(
+        "AGENT_LAB_MEMORY_ADVISOR_BASE_URL", "https://albert.example/v1"
+    )
     monkeypatch.setattr(
         "scripts.personal_memory.advisor.load_affair_context",
         lambda: {"names": [], "notes_excerpt": "extrait", "notes_included": True},
@@ -306,8 +310,7 @@ def test_controller_prints_model_and_notes_flag(tmp_path, monkeypatch, capsys):
     assert ctrl.main() == 2
     out = capsys.readouterr().out
     assert "deepseek-v4-flash" in out
-    assert "extrait NOTES envoyé à Albert : oui" in out
-    assert "envoyé à Albert" in out
+    assert "extrait NOTES envoyé à albert.example : oui" in out
 
 
 def test_eval_unavailable_fails_and_matrix():
@@ -340,3 +343,58 @@ def test_eval_unavailable_fails_and_matrix():
     assert "indisponible" in table
     assert "n=40" in table
     assert eval_main(["--model", "openweight-small"]) == 0
+
+
+def test_controller_import_and_notes_reasons(tmp_path, monkeypatch, capsys):
+    """Module cassé : avis indisponible, confirmation possible. La ligne dit pourquoi."""
+    import builtins
+
+    import scripts.personal_memory_control as ctrl
+
+    root = tmp_path / "prof-raisons"
+    profile = PersonalMemoryProfile(root)
+    profile.activate("person-demo-raisons")
+    profile.propose_candidate(_entry("pref-raisons", "je préfère des listes"))
+    rid = profile.create_review_from_candidates()
+    snap = ReviewStore(root).resolve(rid)
+    real_import = builtins.__import__
+
+    def broken(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "scripts.personal_memory" and fromlist and "advisor" in fromlist:
+            raise ImportError("module cassé")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", broken)
+    monkeypatch.setattr(
+        "sys.stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        ["personal_memory_control.py", str(root), rid],
+    )
+    assert ctrl.main() == 0
+    assert "Avis indisponible" in capsys.readouterr().out
+
+    monkeypatch.undo()
+    monkeypatch.delenv("ALBERT_API_KEY", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_ADVISOR_API_KEY", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_ADVISOR_BASE_URL", raising=False)
+    monkeypatch.delenv("LAB_ALBERT_URL", raising=False)
+    from scripts.personal_memory.advisor import notes_send_clause
+
+    empty = notes_send_clause({"notes_excerpt": ""})
+    assert "pas de clé" in empty
+    assert "URL refusée : HTTPS requis" in empty
+    assert "NOTES vide ou illisible" in empty
+    assert ": oui" not in empty
+    monkeypatch.setenv("ALBERT_API_KEY", "cle-demo")
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR_BASE_URL", "http://example.test/v1")
+    refused = notes_send_clause({"notes_excerpt": "extrait demo"})
+    assert "URL refusée : HTTPS requis" in refused
+    assert ": oui" not in refused
+    monkeypatch.setenv(
+        "AGENT_LAB_MEMORY_ADVISOR_BASE_URL", "https://albert.example/v1"
+    )
+    sent = notes_send_clause({"notes_excerpt": "extrait demo"})
+    assert sent == "extrait NOTES envoyé à albert.example : oui"

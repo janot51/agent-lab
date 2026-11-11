@@ -103,6 +103,31 @@ def _model_2() -> str:
     return os.environ.get("AGENT_LAB_MEMORY_ADVISOR_MODEL_2", "").strip()
 
 
+def notes_send_clause(ctx: dict[str, Any] | None) -> str:
+    """Dit si l'extrait part, et vers quel hôte. « oui » exige clé, URL et texte."""
+    excerpt = bool(str((ctx or {}).get("notes_excerpt") or "").strip())
+    key = bool(_api_key())
+    url = _base_url()
+    allowed = bool(url) and base_url_allowed(url)
+    host = ""
+    if url:
+        try:
+            host = urllib.parse.urlsplit(url).hostname or ""
+        except ValueError:
+            host = ""
+    dest = host or "hôte inconnu"
+    if key and allowed and excerpt:
+        return f"extrait NOTES envoyé à {dest} : oui"
+    reasons: list[str] = []
+    if not key:
+        reasons.append("pas de clé")
+    if not allowed:
+        reasons.append("URL refusée : HTTPS requis")
+    if not excerpt:
+        reasons.append("NOTES vide ou illisible")
+    return f"extrait NOTES envoyé à {dest} : non ({' ; '.join(reasons)})"
+
+
 def load_affair_context() -> dict[str, Any]:
     """Noms et extrait de NOTES.md. Ne lève pas : un fichier illisible donne un extrait vide."""
     empty = {"names": [], "notes_excerpt": "", "notes_included": False}

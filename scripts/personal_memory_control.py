@@ -17,40 +17,29 @@ from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E40
 
 
 def _print_advisor(operations: list) -> None:
-    """Tout le classeur est non bloquant, y compris la lecture de NOTES.md."""
-    from scripts.personal_memory.advisor import (
-        _model,
-        _model_2,
-        advisor_enabled,
-        advise_operations,
-        load_affair_context,
-    )
-
-    if not advisor_enabled():
-        return
-    print(
-        "Classeur actif : l'extrait de NOTES.md de l'affaire, s'il est lisible, "
-        "est envoyé à Albert avec les phrases à classer."
-    )
+    """Tout le classeur est non bloquant, y compris un module ou un NOTES.md cassé."""
     try:
-        ctx = load_affair_context()
+        from scripts.personal_memory import advisor as adv
     except Exception:
-        print("Avis du modèle : PROFILE_ADVICE_INDISPONIBLE: classeur indisponible")
+        print("Avis indisponible")
         return
-    sent = "oui" if ctx.get("notes_included") else "non"
-    print(f"Classeur : modèle {_model()} ; extrait NOTES envoyé à Albert : {sent}.")
-    second = _model_2()
-    if second:
+    try:
+        if not adv.advisor_enabled():
+            return
         print(
-            f"Classeur : second modèle {second} ; extrait NOTES envoyé à Albert : {sent}."
+            "Classeur actif : si la clé et l'URL sont acceptées, "
+            "l'extrait de NOTES.md part avec les phrases à classer."
         )
-    try:
-        lines = advise_operations(operations, ctx)
+        ctx = adv.load_affair_context()
+        clause = adv.notes_send_clause(ctx)
+        print(f"Classeur : modèle {adv._model()} ; {clause}.")
+        second = adv._model_2()
+        if second:
+            print(f"Classeur : second modèle {second} ; {clause}.")
+        for line in adv.advise_operations(operations, ctx):
+            print(line)
     except Exception:
-        print("Avis du modèle : PROFILE_ADVICE_INDISPONIBLE: classeur indisponible")
-        return
-    for line in lines:
-        print(line)
+        print("Avis indisponible")
 
 
 def _confirm_prompt(digest: str) -> bool:
