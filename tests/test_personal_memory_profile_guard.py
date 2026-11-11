@@ -697,6 +697,63 @@ def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
         )
 
 
+def test_mcp_never_copies_source_human_may(profile, tmp_path, monkeypatch):
+    """Via MCP, même sous projet, Eliza reformule. Le contrôleur peut garder la phrase."""
+    project = tmp_path / "proj-copie"
+    project.mkdir()
+    (project / ".agent-lab").mkdir()
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion,Vega")
+    clear_affair_names_cache()
+    home = tmp_path / "mh-copie"
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile("person-demo-copie", "on")
+    copies = (
+        (
+            "je préfère noter que le fournisseur a décalé la livraison",
+            "je préfère noter que le fournisseur a décalé la livraison",
+        ),
+        (
+            "j'ai besoin que le cryostat soit livré lundi",
+            "j'ai besoin que le cryostat soit livré lundi",
+        ),
+        (
+            "le bus Lyra reste en redondance froide",
+            "je veux que le bus Lyra reste en redondance froide",
+        ),
+        (
+            "je préfère les schémas aux tableaux",
+            "je préfère les schémas aux tableaux",
+        ),
+    )
+    for statement, source in copies:
+        out = memory_mcp.memory_propose(
+            "preference", statement, "", "demo", "", source_sentence=source
+        )
+        assert "ECHEC" in out and "PROFILE_GUARD_LESSON_OVERLAP" in out, out
+    reform = "privilégier les schémas plutôt que les tableaux"
+    out = memory_mcp.memory_propose(
+        "preference",
+        reform,
+        "",
+        "demo",
+        "",
+        source_sentence="je préfère les schémas aux tableaux",
+    )
+    assert "ECHEC" not in out, out
+    exact = "je préfère les schémas aux tableaux"
+    profile.propose_candidate(
+        _entry(
+            "pref-schemas",
+            exact,
+            origin={"mode": "declared", "actor": "user", "event_ref": "evt-schemas"},
+        ),
+        source_sentence=exact,
+    )
+
+
 def test_blind_mcp_refuses_verbatim_preference_copy(profile, tmp_path, monkeypatch):
     """Hors projet, recopier un fait en préférence est refusé, marqueur ou non."""
     monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", raising=False)
@@ -728,7 +785,7 @@ def test_blind_mcp_refuses_verbatim_preference_copy(profile, tmp_path, monkeypat
     out = memory_mcp.memory_propose(
         "preference", liked, "", "demo", "", source_sentence=liked
     )
-    assert "ECHEC" not in out
+    assert "PROFILE_GUARD_LESSON_OVERLAP" in out
     plain = "je veux des listes courtes"
     profile.propose_candidate(
         _entry("pref-veux", plain), source_sentence=plain

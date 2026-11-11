@@ -117,11 +117,11 @@ def _fold_accents(text: str) -> str:
 
 
 def _lesson_overlap_threshold() -> float:
-    raw = os.environ.get("AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX", "0.3").strip()
+    raw = os.environ.get("AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX", "0.34").strip()
     try:
         return float(raw)
     except ValueError:
-        return 0.3
+        return 0.34
 
 
 def _tokenize(text: str) -> list[str]:
@@ -278,7 +278,7 @@ def check_profile_statement(
             source_sentence.strip(),
             affair_names=names,
             allow_overlap=_clean_preference_source(
-                kind, source_sentence, via_mcp=via_mcp
+                kind, source_sentence, via_mcp=via_mcp, origin=origin
             ),
         )
     elif (source_sentence or "").strip() and kind in {"observation", "preference"}:
@@ -287,7 +287,7 @@ def check_profile_statement(
             source_sentence.strip(),
             affair_names=names,
             allow_overlap=_clean_preference_source(
-                kind, source_sentence, via_mcp=via_mcp
+                kind, source_sentence, via_mcp=via_mcp, origin=origin
             ),
         )
 
@@ -310,11 +310,25 @@ def _preference_marker(source: str) -> bool:
     return any(folded.startswith(marker) for marker in _PREF_STARTS)
 
 
-def _clean_preference_source(kind: str, source: str, *, via_mcp: bool) -> bool:
-    """Recouvrement permis seulement pour une préférence énoncée, hors MCP aveugle."""
-    if kind != "preference":
+def _human_declared(origin: dict[str, Any] | None, *, via_mcp: bool) -> bool:
+    """Canal du contrôleur : declared/user, jamais un appel MCP."""
+    if via_mcp:
         return False
-    if _mcp_registry_blind(via_mcp):
+    origin = origin or {}
+    return origin.get("mode") == "declared" and origin.get("actor") == "user"
+
+
+def _clean_preference_source(
+    kind: str,
+    source: str,
+    *,
+    via_mcp: bool,
+    origin: dict[str, Any] | None,
+) -> bool:
+    """Recouvrement permis seulement pour une préférence déclarée hors MCP, sans fait."""
+    if not _human_declared(origin, via_mcp=via_mcp):
+        return False
+    if kind != "preference":
         return False
     if not _preference_marker(source):
         return False
