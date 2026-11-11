@@ -903,3 +903,71 @@ def test_declare_command_is_the_human_channel(profile, tmp_path, monkeypatch, ca
     assert "PROFILE_WARN_MEASURE" in capsys.readouterr().out
     stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
     assert any(row["statement"] == measure for row in stored["entries"])
+
+
+def test_declare_chain_cannot_apply_later(tmp_path, monkeypatch):
+    """CONFIRMER faux efface la revue. --apply refuse une revue marquée declare."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.review import ReviewStore
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-chaine"
+    phrase = "je veux le cryostat livré lundi"
+
+    class BadConfirm:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return phrase + "\n"
+            return "non\n"
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", BadConfirm())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+    )
+    assert ctrl.main() == 2
+    assert list(ReviewStore(root).dir.glob("*.snapshot.json")) == []
+
+    class Interrupt:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return phrase + "\n"
+            raise KeyboardInterrupt
+
+    stop = tmp_path / "prof-stop"
+    monkeypatch.setattr(sys, "stdin", Interrupt())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(stop)]
+    )
+    assert ctrl.main() == 1
+    assert list(ReviewStore(stop).dir.glob("*.snapshot.json")) == []
+
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    profile.propose_candidate(_entry("pref-cryo", phrase))
+    rid = profile.create_review_from_candidates(origin_channel="declare")
+    snap = ReviewStore(root).load(rid)
+    assert snap.origin_channel == "declare"
+
+    class Confirm:
+        def readline(self) -> str:
+            return f"CONFIRMER {snap.digest[:8]}\n"
+
+    monkeypatch.setattr(sys, "stdin", Confirm())
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(root), rid, "--apply"],
+    )
+    assert ctrl.main() == 1
+    stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert all(row["statement"] != phrase for row in stored["entries"])

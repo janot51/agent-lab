@@ -98,25 +98,34 @@ def _declare_main(argv: list[str]) -> int:
     except CodedMemoryError as exc:
         print(f"ECHEC : {exc}")
         return 1
-    rid = profile.create_review_from_candidates()
-    snap = ReviewStore(args.profile_root).resolve(rid)
-    print(f"Déclaration : {phrase}")
-    warns = warnings_for_operations(snap.operations)
-    if warns:
-        print("Avertissements déterministes (relire avant CONFIRMER) :")
-        for line in warns:
-            print(f"  - {line}")
-    _print_advisor(snap.operations)
-    print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
-    if not _confirm_prompt(snap.digest):
-        print("Revue refusée.")
-        return 2
-    ReviewStore(args.profile_root).mark_human_confirmed(
-        snap.review_id, f"CONFIRMER {snap.digest[:8]}"
-    )
-    profile.apply_review_replace(snap.review_id)
-    print("Préférence enregistrée.")
-    return 0
+    rid = profile.create_review_from_candidates(origin_channel="declare")
+    applied = False
+    try:
+        snap = ReviewStore(args.profile_root).resolve(rid)
+        print(f"Déclaration : {phrase}")
+        warns = warnings_for_operations(snap.operations)
+        if warns:
+            print("Avertissements déterministes (relire avant CONFIRMER) :")
+            for line in warns:
+                print(f"  - {line}")
+        _print_advisor(snap.operations)
+        print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
+        if not _confirm_prompt(snap.digest):
+            print("Revue refusée.")
+            return 2
+        ReviewStore(args.profile_root).mark_human_confirmed(
+            snap.review_id, f"CONFIRMER {snap.digest[:8]}"
+        )
+        profile.apply_review_replace(snap.review_id)
+        applied = True
+        print("Préférence enregistrée.")
+        return 0
+    except (KeyboardInterrupt, EOFError):
+        print("Déclaration interrompue.", file=sys.stderr)
+        return 1
+    finally:
+        if not applied:
+            ReviewStore(args.profile_root).delete(rid)
 
 
 def main() -> int:
@@ -137,6 +146,12 @@ def main() -> int:
     profile.activate()
     store = ReviewStore(args.profile_root)
     snap = store.resolve(args.review_id)
+    if args.apply and snap.origin_channel == "declare":
+        print(
+            "Revue issue de declare : elle ne s'applique que dans cette même commande.",
+            file=sys.stderr,
+        )
+        return 1
     print(f"Revue {snap.review_id}")
     for op in snap.operations:
         if op.get("op") == "delete" and op.get("statement"):

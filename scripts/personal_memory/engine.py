@@ -150,7 +150,7 @@ class PersonalMemoryProfile:
             elif kind == "replace_document":
                 validate_import_document(op.get("document") or {})
 
-    def create_review_from_candidates(self) -> str:
+    def create_review_from_candidates(self, *, origin_channel: str = "") -> str:
         self._require_on()
         doc = self.load()
         ops = []
@@ -164,6 +164,7 @@ class PersonalMemoryProfile:
             profile_id=doc["profile_id"],
             expected_revision=doc["revision"],
             operations=ops,
+            origin_channel=origin_channel,
         )
         return snap.review_id
 

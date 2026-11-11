@@ -35,15 +35,19 @@ class ReviewSnapshot:
     created_at: str
     expires_at: str
     digest: str
+    origin_channel: str = ""
 
     def canonical_payload(self) -> dict[str, Any]:
-        return {
+        payload = {
             "profile_id": self.profile_id,
             "expected_revision": self.expected_revision,
             "operations": self.operations,
             "created_at": self.created_at,
             "expires_at": self.expires_at,
         }
+        if self.origin_channel:
+            payload["origin_channel"] = self.origin_channel
+        return payload
 
     def verify_digest(self) -> None:
         if digest_sha256(self.canonical_payload()) != self.digest:
@@ -70,6 +74,7 @@ class ReviewStore:
         profile_id: str,
         expected_revision: int,
         operations: list[dict[str, Any]],
+        origin_channel: str = "",
     ) -> ReviewSnapshot:
         now = datetime.now(timezone.utc)
         exp = now.timestamp() + SNAPSHOT_TTL_SECONDS
@@ -85,6 +90,8 @@ class ReviewStore:
             "created_at": created_at,
             "expires_at": expires_at,
         }
+        if origin_channel:
+            payload["origin_channel"] = origin_channel
         digest = digest_sha256(payload)
         review_id = f"review-demo-{uuid4().hex[:10]}"
         snap = ReviewSnapshot(
@@ -95,12 +102,21 @@ class ReviewStore:
             created_at=created_at,
             expires_at=expires_at,
             digest=digest,
+            origin_channel=origin_channel,
         )
         path = self._snapshot_path(review_id)
         if path.exists():
             raise ReviewError("collision review_id")
         atomic_write_text(path, json.dumps(snap.__dict__, ensure_ascii=False, indent=2) + "\n")
         return snap
+
+    def delete(self, review_id: str) -> None:
+        for path in (
+            self._snapshot_path(review_id),
+            self._confirmed_path(review_id),
+            self._consumed_path(review_id),
+        ):
+            path.unlink(missing_ok=True)
 
     def load(self, review_id: str) -> ReviewSnapshot:
         path = self._snapshot_path(review_id)
