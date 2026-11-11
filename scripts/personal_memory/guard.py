@@ -259,20 +259,46 @@ def check_profile_statement(
             statement,
             source_sentence.strip(),
             affair_names=names,
-            allow_overlap=_clean_preference_source(kind, source_sentence),
+            allow_overlap=_clean_preference_source(
+                kind, source_sentence, via_mcp=via_mcp
+            ),
         )
     elif (source_sentence or "").strip() and kind in {"observation", "preference"}:
         validate_lesson_not_fact(
             statement,
             source_sentence.strip(),
             affair_names=names,
-            allow_overlap=_clean_preference_source(kind, source_sentence),
+            allow_overlap=_clean_preference_source(
+                kind, source_sentence, via_mcp=via_mcp
+            ),
         )
 
 
-def _clean_preference_source(kind: str, source: str) -> bool:
-    """Préférence utilisateur sans fait d'affaire : le recouvrement avec la source est permis."""
+_PREF_STARTS = (
+    "je prefere",
+    "je veux",
+    "je n'aime pas",
+    "j'aime",
+    "retiens que je",
+    "j'ai besoin",
+)
+
+
+def _preference_marker(source: str) -> bool:
+    """La source commence par une préférence de première personne."""
+    folded = _fold_accents(source).lstrip()
+    for ch in ("’", "‘", "`", "´"):
+        folded = folded.replace(ch, "'")
+    return any(folded.startswith(marker) for marker in _PREF_STARTS)
+
+
+def _clean_preference_source(kind: str, source: str, *, via_mcp: bool) -> bool:
+    """Recouvrement permis seulement pour une préférence énoncée, hors MCP aveugle."""
     if kind != "preference":
+        return False
+    if _mcp_registry_blind(via_mcp):
+        return False
+    if not _preference_marker(source):
         return False
     if _scan_affair_paths(source) or _MEASURE_WITH_UNIT.search(source):
         return False

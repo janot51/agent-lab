@@ -625,3 +625,41 @@ def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
             _entry("pref-dirty", dirty),
             source_sentence=dirty,
         )
+
+
+def test_blind_mcp_refuses_verbatim_preference_copy(profile, tmp_path, monkeypatch):
+    """Hors projet, recopier un fait en préférence est refusé, marqueur ou non."""
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE", raising=False)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    clear_affair_names_cache()
+    home = tmp_path / "mh-echo-blind"
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile("person-demo-echo-blind", "on")
+    probes = (
+        "le fournisseur du lot a décalé la livraison du cryostat",
+        "dans le projet Orion la marge est juste",
+        "Je préfère que le bus Lyra reste en redondance froide",
+    )
+    for text in probes:
+        out = memory_mcp.memory_propose(
+            "preference", text, "", "demo", "", source_sentence=text
+        )
+        assert "ECHEC" in out and "PROFILE_GUARD_LESSON_OVERLAP" in out, out
+    project = tmp_path / "proj-echo"
+    project.mkdir()
+    (project / ".agent-lab").mkdir()
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion")
+    clear_affair_names_cache()
+    liked = "j’aime les listes courtes"
+    out = memory_mcp.memory_propose(
+        "preference", liked, "", "demo", "", source_sentence=liked
+    )
+    assert "ECHEC" not in out
+    plain = "je veux des listes courtes"
+    profile.propose_candidate(
+        _entry("pref-veux", plain), source_sentence=plain
+    )
