@@ -131,6 +131,8 @@ def main() -> int:
         help="Après confirmation, appliquer au profil",
     )
     args = parser.parse_args()
+    if args.apply and not _require_tty():
+        return 1
     profile = PersonalMemoryProfile(args.profile_root)
     profile.activate()
     store = ReviewStore(args.profile_root)

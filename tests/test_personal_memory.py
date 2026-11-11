@@ -842,6 +842,41 @@ def test_control_cli_runs_without_pythonpath(profile, profile_root, tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
+    import pty
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            str(HOME / "scripts" / "personal_memory_control.py"),
+            str(profile_root),
+            rid,
+            "--apply",
+        ],
+        stdin=slave,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(elsewhere),
+        env=env,
+    )
+    os.close(slave)
+    os.write(master, f"CONFIRMER {snap.digest[:8]}\n".encode())
+    _out, err = proc.communicate(timeout=20)
+    os.close(master)
+    assert proc.returncode == 0, err.decode()
+    leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
+        "entries", []
+    )
+    assert not any(e.get("id") == "pref-cli-path" for e in leftover)
+
+
+def test_apply_refuses_redirected_stdin(profile, profile_root, tmp_path):
+    """Un tube vers --apply ne confirme pas et n'écrit pas le profil."""
+    _add(profile, _entry("pref-pipe", "via un tube"))
+    rid = profile.forget_entry_prepare("pref-pipe")
+    snap = ReviewStore(profile_root).load(rid)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["AGENT_LAB_MEMORY_ADVISOR"] = "0"
     proc = subprocess.run(
         [
             sys.executable,
@@ -852,16 +887,17 @@ def test_control_cli_runs_without_pythonpath(profile, profile_root, tmp_path):
         ],
         input=f"CONFIRMER {snap.digest[:8]}\n",
         text=True,
-        cwd=str(elsewhere),
+        cwd=str(tmp_path),
         env=env,
         capture_output=True,
         check=False,
     )
-    assert proc.returncode == 0, proc.stderr
+    assert proc.returncode == 1
+    assert "terminal" in proc.stderr
     leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
         "entries", []
     )
-    assert not any(e.get("id") == "pref-cli-path" for e in leftover)
+    assert any(e.get("id") == "pref-pipe" for e in leftover)
 
 
 def test_review_store_resolve_digest_prefix(profile, profile_root):
@@ -896,6 +932,7 @@ def test_control_cli_digest_prefix(profile, profile_root, monkeypatch):
     _add(profile, _entry("pref-cli-digest", "via digest"))
     rid = profile.forget_entry_prepare("pref-cli-digest")
     snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
     monkeypatch.setattr(
         "sys.stdin",
         type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),

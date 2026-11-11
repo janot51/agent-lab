@@ -98,6 +98,7 @@ def test_advisor_not_in_digest_and_non_blocking(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
     import scripts.personal_memory_control as ctrl
 
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
     monkeypatch.setattr(
         "sys.stdin",
         type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
