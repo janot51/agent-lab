@@ -633,6 +633,46 @@ def test_nested_unc_and_url_path_markers():
         assert _scan_affair_paths(blob) is False, blob
 
 
+def test_letter_numbers_skip_single_letter_units(profile, tmp_path, monkeypatch):
+    """« un » / « deux » devant A, V, W, N, K, s ne sont pas des mesures."""
+    from scripts.personal_memory.guard import warnings_for_operations
+
+    for blob in (
+        "j'ai un A en tête",
+        "deux V de suite",
+        "un s final",
+        "un N majuscule",
+        "un W",
+        "une W",
+    ):
+        assert _MEASURE_WITH_UNIT.search(blob) is None, blob
+    for blob in ("trois watts", "3 W", "12 Go", "4 To", "3 bars", "2 bar", "8 Mo"):
+        assert _MEASURE_WITH_UNIT.search(blob), blob
+    stmt = "je veux 80 % de couverture"
+    profile.propose_candidate(
+        _entry(
+            "pref-80",
+            stmt,
+            origin={"mode": "declared", "actor": "user", "event_ref": "evt-80"},
+        )
+    )
+    warns = warnings_for_operations([{"op": "add", "entry": {"statement": stmt}}])
+    assert any("PROFILE_WARN_MEASURE" in w for w in warns)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", raising=False)
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE", raising=False)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    clear_affair_names_cache()
+    home = tmp_path / "mh-80"
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    memory_mcp.reset_state_for_tests()
+    memory_mcp.memory_set_profile("person-demo-80", "on")
+    out = memory_mcp.memory_propose(
+        "preference", stmt, "", "demo", "", source_sentence=stmt
+    )
+    assert "ECHEC" in out and "PROFILE_GUARD_BUSINESS_FACT" in out
+
+
 def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
     """Préférence utilisateur sans fait : le recouvrement avec la source est permis."""
     project = tmp_path / "proj-pref"

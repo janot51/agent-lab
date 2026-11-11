@@ -57,14 +57,7 @@ _LETTERS = (
     "un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|"
     "quatorze|quinze|seize|vingt|trente|quarante|cinquante|cent"
 )
-_FR_NUM = (
-    r"(?:"
-    r"\d{1,3}(?:[\s\u00a0]\d{3})+(?:[.,]\d+)?"
-    r"|\d+(?:[.,]\d+)?"
-    rf"|(?:{_LETTERS})"
-    r")"
-)
-_UNIT = (
+_UNIT_WORD = (
     r"milliwatts?|kilowatts?|megawatts?|watts?"
     r"|millivolts?|kilovolts?|volts?"
     r"|ampères?|amperes?"
@@ -72,12 +65,22 @@ _UNIT = (
     r"|gigahertz|mégahertz|megahertz|kilohertz"
     r"|euros?"
     r"|kWh|mW|kW|kV|mV|mA|mK|GHz|MHz|kHz|dBm|dB"
-    r"|°C|degC|EUR|k€|€|%|kg|mm|cm|ms|µs|μs|bar|ohms?|Ω|Mo|tr/min"
-    r"|Hz|W|V|A|K|N|s"
+    r"|°C|degC|EUR|k€|€|%|kg|mm|cm|ms|µs|μs|bars?|ohms?|Ω|Go|To|Mo|tr/min"
+    r"|Hz"
 )
+# Unité d'une lettre : seulement après un chiffre, pas après « un » ou « deux ».
+_UNIT_LETTER = r"W|V|A|K|N|s"
+_NUM_DIGIT = (
+    r"(?:"
+    r"\d{1,3}(?:[\s\u00a0]\d{3})+(?:[.,]\d+)?"
+    r"|\d+(?:[.,]\d+)?"
+    r")"
+)
+_NUM_LETTER = rf"(?:{_LETTERS})"
 # (?<![\w.,]) devant le nombre : 3W, 0.5W collés. (?!\w) après l'unité.
 _MEASURE_WITH_UNIT = re.compile(
-    rf"(?<![\w.,]){_FR_NUM}\s*(?:{_UNIT})(?!\w)",
+    rf"(?<![\w.,]){_NUM_DIGIT}\s*(?:{_UNIT_WORD}|{_UNIT_LETTER})(?!\w)"
+    rf"|(?<![\w.,]){_NUM_LETTER}\s*(?:{_UNIT_WORD})(?!\w)",
     re.I,
 )
 
