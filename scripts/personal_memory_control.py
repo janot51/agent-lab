@@ -50,6 +50,39 @@ def _require_tty() -> bool:
     return False
 
 
+def _blocked_typed_phrase(phrase: str) -> str | None:
+    """Refuse la phrase telle quelle. Ne retire pas le motif."""
+    import re
+    import unicodedata
+
+    from scripts.personal_memory.advisor import (
+        _ANSI,
+        _DIGEST,
+        _OSC,
+        _SPLIT_HEX,
+        _fold_for_compare,
+    )
+
+    for ch in phrase:
+        if ch == " ":
+            continue
+        if unicodedata.category(ch) in {"Cc", "Cf"}:
+            return "caractère de contrôle"
+    if _ANSI.search(phrase) or _OSC.search(phrase):
+        return "séquence de terminal"
+    folded = _fold_for_compare(phrase)
+    if re.search(r"CONFIRMER", folded, re.IGNORECASE):
+        return "mot de confirmation"
+    if _DIGEST.search(phrase) or _DIGEST.search(folded):
+        return "empreinte"
+    for blob in (phrase, folded):
+        for match in _SPLIT_HEX.finditer(blob):
+            digits = re.sub(r"\s+", "", match.group(0))
+            if len(digits) >= 8:
+                return "empreinte"
+    return None
+
+
 def _confirm_prompt(digest: str) -> bool:
     short = digest[:8]
     print(f"Empreinte : {digest}")
@@ -73,7 +106,19 @@ def _declare_main(argv: list[str]) -> int:
     if not _require_tty():
         return 1
     print("Phrase à déclarer (une ligne) :")
-    phrase = " ".join(sys.stdin.readline().split())
+    raw = sys.stdin.readline()
+    if raw == "":
+        print("Déclaration interrompue.", file=sys.stderr)
+        return 1
+    if raw.endswith("\n"):
+        raw = raw[:-1]
+    if raw.endswith("\r"):
+        raw = raw[:-1]
+    blocked = _blocked_typed_phrase(raw)
+    if blocked:
+        print(f"Déclaration refusée : {blocked}.", file=sys.stderr)
+        return 1
+    phrase = " ".join(raw.split())
     if not phrase:
         print("Déclaration refusée : phrase vide.", file=sys.stderr)
         return 1

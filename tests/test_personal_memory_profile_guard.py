@@ -973,6 +973,51 @@ def test_declare_chain_cannot_apply_later(tmp_path, monkeypatch):
     assert all(row["statement"] != phrase for row in stored["entries"])
 
 
+def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
+    """La phrase est refusée entière, pas nettoyée."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.review import ReviewStore
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-sale"
+    probes = (
+        "je préfère\tles schémas",
+        "je préfère\u200bles schémas",
+        "je préfère \x1b[31mles schémas",
+        "je préfère \x1b]0;t\x07 les schémas",
+        "je préfère CONFIRMER les schémas",
+        "je préfère \uff23\uff2f\uff2e\uff26\uff29\uff32\uff2d\uff25\uff32 les schémas",
+        "je préfère \u0421\u041enFIRMER les schémas",
+        "je préfère deadbeef aujourd'hui",
+        "code ab cd ef 01 dans la phrase",
+    )
+
+    class One:
+        def __init__(self, phrase: str) -> None:
+            self.phrase = phrase
+            self.n = 0
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return self.phrase + "\n"
+            return "CONFIRMER 00000000\n"
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    for phrase in probes:
+        monkeypatch.setattr(sys, "stdin", One(phrase))
+        monkeypatch.setattr(
+            sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+        )
+        assert ctrl.main() == 1, phrase
+        assert list(ReviewStore(root).dir.glob("*.snapshot.json")) == []
+        path = root / "memory.json"
+        if path.is_file():
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            assert all(phrase not in row["statement"] for row in stored["entries"])
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(
