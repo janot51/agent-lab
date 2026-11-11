@@ -303,7 +303,12 @@
       "*agent-lab*wiki.py*": "allow",
       "*agent-lab*mail.py*": "allow",
       "*agent-lab*carte.py*": "allow",
-      "*agent-lab*open_source.py*": "allow"
+      "*agent-lab*open_source.py*": "allow",
+      // Dernière règle qui matche (Kilo Permission.evaluate, findLast).
+      // Ces refus sont après les allow : `*agent-lab*extract.py*` couvre
+      // aussi `extract.py/../personal_memory_control.py`.
+      "*personal_memory_control*": "deny",
+      "*..*": "deny"
     },
     // `*` refuse de sortir du dossier ouvert. Le dépôt du harnais vient
     // après : Eliza peut le lire. L'écriture y est re-fermée dans sa fiche,

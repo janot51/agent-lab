@@ -275,7 +275,9 @@ def test_bash_catch_all_denies_before_the_allowlist(built: dict):
     assert keys.index("*") < keys.index(allow)
     assert keys.index("python *") < keys.index(allow)
     assert "python analysis/*" not in bash
-    assert keys[-1] == "*agent-lab*open_source.py*"
+    assert keys.index("*agent-lab*open_source.py*") < keys.index("*personal_memory_control*")
+    assert keys.index("*personal_memory_control*") < keys.index("*..*")
+    assert keys[-1] == "*..*"
     assert built["permission"]["external_directory"]["*"] == "deny"
 
 
@@ -318,6 +320,40 @@ def test_bash_allowlist_requires_agent_lab_path(built: dict):
         key = f"*agent-lab*{script}*"
         assert bash[key] == "allow"
         assert f"*{script}*" not in bash
+
+
+def test_bash_denies_memory_controller_and_dotdot(built: dict):
+    """Dernière règle qui matche, comme Permission.evaluate de Kilo (findLast).
+
+    `*agent-lab*extract.py*` autoriserait un chemin qui traverse vers le
+    contrôleur. Le refus est placé après cet allow.
+    """
+    bash = built["permission"]["bash"]
+    assert bash["*personal_memory_control*"] == "deny"
+    assert bash["*..*"] == "deny"
+
+    def last(command: str) -> str | None:
+        action = None
+        for pattern, act in bash.items():
+            if kilo_glob(command, pattern):
+                action = act
+        return action
+
+    traversal = (
+        r"python C:\Users\janot\agent-lab\scripts\extract.py\.."
+        r"\personal_memory_control.py declare C:\profil"
+    )
+    assert kilo_glob(traversal, "*agent-lab*extract.py*")
+    assert last(traversal) == "deny"
+    slash = (
+        "python /home/janot/agent-lab/scripts/extract.py/../"
+        "personal_memory_control.py declare /tmp/profil"
+    )
+    assert last(slash) == "deny"
+    direct = "python scripts/personal_memory_control.py declare /tmp/profil"
+    assert last(direct) == "deny"
+    plain = r"python C:\Users\janot\agent-lab\scripts\extract.py sources\a.pdf"
+    assert last(plain) == "allow"
 
 
 def test_qa_is_strictly_read_only(built: dict):
