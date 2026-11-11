@@ -971,3 +971,11 @@ def test_declare_chain_cannot_apply_later(tmp_path, monkeypatch):
     assert ctrl.main() == 1
     stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
     assert all(row["statement"] != phrase for row in stored["entries"])
+
+
+def test_propose_candidate_has_no_trusted_human_argument(profile):
+    with pytest.raises(TypeError):
+        profile.propose_candidate(
+            _entry("pref-kw", "je préfère les schémas aux tableaux"),
+            trusted_human=True,
+        )

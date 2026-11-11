@@ -108,7 +108,36 @@ class PersonalMemoryProfile:
         *,
         source_sentence: str | None = None,
         via_mcp: bool = False,
-        trusted_human: bool = False,
+    ) -> dict[str, Any]:
+        """Proposition d'agent. La confiance humaine n'est pas un argument."""
+        return self._propose(
+            entry,
+            source_sentence=source_sentence,
+            via_mcp=via_mcp,
+            trusted_human=False,
+        )
+
+    def _propose_declared(
+        self,
+        entry: dict[str, Any],
+        *,
+        source_sentence: str,
+    ) -> dict[str, Any]:
+        """Réservé au contrôleur. Un script du même compte peut encore l'appeler."""
+        return self._propose(
+            entry,
+            source_sentence=source_sentence,
+            via_mcp=False,
+            trusted_human=True,
+        )
+
+    def _propose(
+        self,
+        entry: dict[str, Any],
+        *,
+        source_sentence: str | None,
+        via_mcp: bool,
+        trusted_human: bool,
     ) -> dict[str, Any]:
         self._require_on()
         cand = deepcopy(entry)

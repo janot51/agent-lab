@@ -92,9 +92,7 @@ def _declare_main(argv: list[str]) -> int:
         "uncertainty": "low",
     }
     try:
-        profile.propose_candidate(
-            entry, source_sentence=phrase, trusted_human=True
-        )
+        profile._propose_declared(entry, source_sentence=phrase)
     except CodedMemoryError as exc:
         print(f"ECHEC : {exc}")
         return 1
