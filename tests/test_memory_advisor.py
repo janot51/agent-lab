@@ -282,7 +282,13 @@ def test_unreadable_notes_does_not_block_confirm(tmp_path, monkeypatch):
     root = tmp_path / "prof-notes"
     profile = PersonalMemoryProfile(root)
     profile.activate("person-demo-notes")
-    profile.propose_candidate(_entry("pref-notes", "je préfère des listes"))
+    profile.propose_candidate(
+        _entry(
+            "pref-notes",
+            "je préfère des listes",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "event-demo-x"},
+        )
+    )
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).resolve(rid)
 
@@ -310,7 +316,13 @@ def test_controller_prints_model_and_notes_flag(tmp_path, monkeypatch, capsys):
     root = tmp_path / "prof-line"
     profile = PersonalMemoryProfile(root)
     profile.activate("person-demo-line")
-    profile.propose_candidate(_entry("pref-line", "je préfère des listes"))
+    profile.propose_candidate(
+        _entry(
+            "pref-line",
+            "je préfère des listes",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "event-demo-x"},
+        )
+    )
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).resolve(rid)
     monkeypatch.setenv("ALBERT_API_KEY", "cle-demo")
@@ -422,7 +434,13 @@ def test_controller_import_and_notes_reasons(tmp_path, monkeypatch, capsys):
     root = tmp_path / "prof-raisons"
     profile = PersonalMemoryProfile(root)
     profile.activate("person-demo-raisons")
-    profile.propose_candidate(_entry("pref-raisons", "je préfère des listes"))
+    profile.propose_candidate(
+        _entry(
+            "pref-raisons",
+            "je préfère des listes",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "event-demo-x"},
+        )
+    )
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).resolve(rid)
     real_import = builtins.__import__
@@ -579,7 +597,13 @@ def test_fallback_only_when_model_unknown(monkeypatch, tmp_path, capsys):
     root = tmp_path / "prof-repli"
     profile = PersonalMemoryProfile(root)
     profile.activate("person-demo-repli")
-    profile.propose_candidate(_entry("pref-repli", "je préfère des listes"))
+    profile.propose_candidate(
+        _entry(
+            "pref-repli",
+            "je préfère des listes",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "event-demo-x"},
+        )
+    )
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).resolve(rid)
     scripted(b'{"code":"model_not_found","model":"deepseek-v4-flash"}')

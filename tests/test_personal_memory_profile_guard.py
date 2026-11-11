@@ -394,22 +394,30 @@ def test_control_prints_empty_names_warning(profile, profile_root, monkeypatch):
     env["AGENT_LAB_MEMORY_PROJECT_ROOT"] = str(profile_root)
     env["AGENT_LAB_MEMORY_ADVISOR"] = "0"
     env["PYTHONPATH"] = str(HOME)
-    proc = subprocess.run(
+    import pty
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
         [
             sys.executable,
             str(HOME / "scripts" / "personal_memory_control.py"),
             str(profile_root),
             rid,
         ],
-        input="non\n",
-        text=True,
+        stdin=slave,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         cwd=str(profile_root),
         env=env,
-        capture_output=True,
-        check=False,
     )
-    assert proc.stdout.count("AFFAIR_NAMES_EMPTY") == 1
-    assert "préférence neutre demo" in proc.stdout
+    os.close(slave)
+    os.write(master, b"non\n")
+    out, err = proc.communicate(timeout=20)
+    os.close(master)
+    assert proc.returncode == 2, err.decode()
+    text = out.decode()
+    assert text.count("AFFAIR_NAMES_EMPTY") == 1
+    assert "préférence neutre demo" in text
 
 
 def test_mcp_blind_refuses_measure_human_keeps_warning(profile, tmp_path, monkeypatch):
