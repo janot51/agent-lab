@@ -158,6 +158,26 @@ def test_justification_stripped_and_prefixed():
     assert len(text) < 400
 
 
+def test_justification_homoglyph_osc_split_hex():
+    from scripts.personal_memory.advisor import sanitize_justification
+
+    cyr = "\u0421ONFIRMER"
+    greek = "C\u039fNFIRMER"
+    osc = "avant\x1b]0;titre\x07après"
+    osc_st = "avant\x1b]0;titre\x1b\\après"
+    folded = sanitize_justification(cyr + " " + osc)
+    assert "CONFIRMER" not in folded
+    assert "confirmation" in folded
+    assert "\x1b" not in folded and "\x07" not in folded
+    assert "titre" not in folded
+    assert "confirmation" in sanitize_justification(greek)
+    assert "\x1b" not in sanitize_justification(osc_st)
+    split = sanitize_justification("code ab cd ef 01 et ab cd fin")
+    assert "[empreinte]" in split
+    assert "ab cd fin" in split
+    assert sanitize_justification("code ab cd fin") == "code ab cd fin"
+
+
 def test_prompt_escapes_tags_and_unjudged():
     seen: dict[str, str] = {}
 

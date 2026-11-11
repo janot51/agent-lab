@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,9 +22,27 @@ _LABELS = {
 }
 UNAVAILABLE = "PROFILE_ADVICE_INDISPONIBLE"
 NON_JUGEE = "PROFILE_ADVICE_NON_JUGEE"
-_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_OSC = re.compile(r"\x1b\].*?(?:\x07|\x1b\\)", re.DOTALL)
 _DIGEST = re.compile(r"\b[a-f0-9]{8,64}\b", re.I)
+_SPLIT_HEX = re.compile(
+    r"\b[a-fA-F0-9]{1,64}(?:[ \t]+[a-fA-F0-9]{1,64})+\b"
+)
 _MAX_WHY = 240
+_HOMOGLYPHS = str.maketrans(
+    {
+        "А": "A", "а": "a", "В": "B", "в": "b", "Е": "E", "е": "e",
+        "К": "K", "к": "k", "М": "M", "м": "m", "Н": "H", "н": "h",
+        "О": "O", "о": "o", "Р": "P", "р": "p", "С": "C", "с": "c",
+        "Т": "T", "т": "t", "Х": "X", "х": "x", "І": "I", "і": "i",
+        "Ѕ": "S", "ѕ": "s", "Ј": "J", "ј": "j",
+        "Α": "A", "α": "a", "Β": "B", "β": "b", "Ε": "E", "ε": "e",
+        "Ζ": "Z", "ζ": "z", "Η": "H", "η": "h", "Ι": "I", "ι": "i",
+        "Κ": "K", "κ": "k", "Μ": "M", "μ": "m", "Ν": "N", "ν": "v",
+        "Ο": "O", "ο": "o", "Ρ": "P", "ρ": "p", "Τ": "T", "τ": "t",
+        "Χ": "X", "χ": "x", "Υ": "Y", "υ": "u",
+    }
+)
 
 
 class AdvisorClient(Protocol):
@@ -210,18 +229,35 @@ def _prompt(rows: list[tuple[str, str]], affair_context: dict[str, Any]) -> str:
     )
 
 
+def _fold_for_compare(text: str) -> str:
+    """NFKC puis homoglyphes cyrilliques et grecs courants vers l'ASCII."""
+    return unicodedata.normalize("NFKC", text).translate(_HOMOGLYPHS)
+
+
+def _scrub_split_hex(text: str) -> str:
+    def repl(match: re.Match[str]) -> str:
+        digits = re.sub(r"\s+", "", match.group(0))
+        if len(digits) >= 8:
+            return "[empreinte]"
+        return match.group(0)
+
+    return _SPLIT_HEX.sub(repl, text)
+
+
 def sanitize_justification(text: str) -> str:
     """Retire le contrôle terminal et les chaînes qui imitent une confirmation."""
-    cleaned = _ANSI.sub("", text or "")
+    cleaned = _OSC.sub("", text or "")
+    cleaned = _ANSI.sub("", cleaned)
     kept = []
     for ch in cleaned:
         if ch in "\n\t":
             kept.append(" ")
         elif ch.isprintable():
             kept.append(ch)
-    flat = "".join(kept)
+    flat = _fold_for_compare("".join(kept))
     flat = re.sub(r"CONFIRMER", "confirmation", flat, flags=re.I)
     flat = _DIGEST.sub("[empreinte]", flat)
+    flat = _scrub_split_hex(flat)
     flat = " ".join(flat.split())
     return flat[:_MAX_WHY]
 
