@@ -861,19 +861,23 @@ def test_declare_command_is_the_human_channel(profile, tmp_path, monkeypatch, ca
 
     def run(phrase: str) -> int:
         monkeypatch.setattr(sys, "stdin", Stdin(phrase))
+        monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
         monkeypatch.setattr(
             sys,
             "argv",
-            [
-                "personal_memory_control.py",
-                "declare",
-                str(root),
-                "--test-stdin",
-            ],
+            ["personal_memory_control.py", "declare", str(root)],
         )
         return ctrl.main()
 
     monkeypatch.setattr(sys, "stdin", Stdin(exact))
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root), "--test-stdin"]
+    )
+    with pytest.raises(SystemExit) as caught:
+        ctrl.main()
+    assert caught.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
     monkeypatch.setattr(
         sys, "argv", ["personal_memory_control.py", "declare", str(root)]
     )

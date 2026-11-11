@@ -42,6 +42,14 @@ def _print_advisor(operations: list) -> None:
         print("Avis indisponible")
 
 
+def _require_tty() -> bool:
+    """Vrai seulement si stdin est un terminal. Les tests remplacent cette fonction."""
+    if sys.stdin.isatty():
+        return True
+    print("Refusé : stdin n'est pas un terminal.", file=sys.stderr)
+    return False
+
+
 def _confirm_prompt(digest: str) -> bool:
     short = digest[:8]
     print(f"Empreinte : {digest}")
@@ -61,17 +69,8 @@ def _declare_main(argv: list[str]) -> int:
         description="Déclarer une préférence tapée au clavier",
     )
     parser.add_argument("profile_root", type=Path)
-    parser.add_argument(
-        "--test-stdin",
-        action="store_true",
-        help="Réservé aux tests : accepte stdin sans terminal",
-    )
     args = parser.parse_args(argv)
-    if not sys.stdin.isatty() and not args.test_stdin:
-        print(
-            "Déclaration refusée : stdin n'est pas un terminal.",
-            file=sys.stderr,
-        )
+    if not _require_tty():
         return 1
     print("Phrase à déclarer (une ligne) :")
     phrase = " ".join(sys.stdin.readline().split())
