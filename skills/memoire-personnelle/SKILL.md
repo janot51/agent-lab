@@ -58,7 +58,7 @@ Il n'existe **aucun** outil MCP `memory_apply_review`. L'invite Kilo `ask` ne re
 
 Quand Vivian ou l'affaire donne un **fait** ou une préférence à retenir telle quelle, ne pas la recopier dans le profil. Tu proposes toujours une **reformulation générale** (ex. vérifier les marges sur un cas concret) et tu passes la phrase d'origine dans `source_sentence`. Le moteur refuse toute recopie venue du MCP ou d'un `origin` posé par toi. Pour une phrase exacte, Vivian la tape au contrôleur : `python scripts/personal_memory_control.py declare <racine>`. Tu ne lances pas `declare`. Les faits restent dans `NOTES.md` via `agent_lab_doc`, pas de pont automatique vers `memoire`.
 
-Hors projet `.agent-lab` ou registre vide, un appel MCP qui porte une mesure est refusé et une proposition sans `source_sentence` aussi. Sur `declare`, une mesure isolée n'est qu'un avertissement. Le filtre « que » est une aide : « je préfère noter que… » et « je veux que… » sont refusés, mais « je veux bien que… » et « j'aime savoir que… » passent. La personne qui tape fait autorité. Tu ne lances pas `declare`, même via `extract.py\..`. Kilo refuse cette commande.
+Hors projet `.agent-lab` ou registre vide, un appel MCP qui porte une mesure est refusé et une proposition sans `source_sentence` aussi. Sur `declare`, une mesure isolée n'est qu'un avertissement. Le filtre « que » est une aide : « je préfère noter que… » et « je veux que… » sont refusés. « je veux bien que… », « j'aime savoir que… » et « je préfère qu'on me demande de confirmer » passent. La personne qui tape fait autorité. Tu ne lances pas `declare`, ni `extract.py\..`, ni `extract.py --help & python …\PERSON~1.PY`. Kilo refuse ces chaînes. Le repli `extract.py` d'ingest, lui, reste autorisé.
 
 ## Codes d'erreur (moteur)
 
