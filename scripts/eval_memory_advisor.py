@@ -95,6 +95,29 @@ def format_confusion(table: dict[str, dict[str, int]]) -> str:
     return "\n".join(lines)
 
 
+def partition_advice(lines: list[str]) -> dict[str, str]:
+    """Une chaîne par modèle. Les avis ne sont pas concaténés entre modèles."""
+    buckets: dict[str, list[str]] = {}
+    for line in lines:
+        text = line.strip()
+        prefix = "Avis du modèle "
+        if text.startswith(prefix) and " : " in text:
+            head, body = text[len(prefix) :].split(" : ", 1)
+            buckets.setdefault(head, []).append(body)
+        elif text:
+            buckets.setdefault("inconnu", []).append(text)
+    return {model: " ".join(parts) for model, parts in buckets.items()}
+
+
+def score_models(
+    phrases: list[dict], advice_by_model: dict[str, dict[str, str]]
+) -> dict[str, dict[str, int]]:
+    return {
+        model: score(phrases, lines_by_id)
+        for model, lines_by_id in advice_by_model.items()
+    }
+
+
 def bench_should_fail(result: dict[str, int]) -> bool:
     return result.get("indisponibles", 0) > 0
 
@@ -125,16 +148,27 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["AGENT_LAB_MEMORY_ADVISOR_MODEL"] = args.model
     if args.model_2:
         os.environ["AGENT_LAB_MEMORY_ADVISOR_MODEL_2"] = args.model_2
-    lines_by_id: dict[str, str] = {}
+    per_model: dict[str, dict[str, str]] = {}
     for row in phrases:
         ops = [{"op": "add", "entry": {"statement": row["text"], "id": row["id"]}}]
         advice = advise_operations(ops, {"names": ["Orion", "Vega"], "notes_excerpt": ""})
-        lines_by_id[row["id"]] = " ".join(advice)
-        print(f"{row['id']} attendu={row['label']} avis={lines_by_id[row['id']]}")
-    result = score(phrases, lines_by_id)
-    print(json.dumps(result, ensure_ascii=False))
-    print(format_confusion(confusion(phrases, lines_by_id)))
-    if bench_should_fail(result):
+        parts = partition_advice(advice)
+        print(f"{row['id']} attendu={row['label']}")
+        for model, text in parts.items():
+            per_model.setdefault(model, {})[row["id"]] = text
+            print(f"  {model} : {text}")
+    failed = False
+    if not per_model:
+        print("ALERTE : aucun avis de modèle.", file=sys.stderr)
+        return 1
+    for model, lines_by_id in per_model.items():
+        result = score(phrases, lines_by_id)
+        print(f"modèle {model}")
+        print(json.dumps(result, ensure_ascii=False))
+        print(format_confusion(confusion(phrases, lines_by_id)))
+        if bench_should_fail(result):
+            failed = True
+    if failed:
         print("ALERTE : au moins un avis indisponible ou non jugé.", file=sys.stderr)
         return 1
     return 0

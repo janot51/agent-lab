@@ -365,6 +365,47 @@ def test_eval_unavailable_fails_and_matrix():
     assert eval_main(["--model", "openweight-small"]) == 0
 
 
+def test_model2_matrices_stay_separate():
+    from scripts.eval_memory_advisor import (
+        confusion,
+        format_confusion,
+        partition_advice,
+        score_models,
+    )
+
+    phrases = load_phrases()
+    flash = {
+        row["id"]: f"PROFILE_ADVICE_{_code(row['label'])}"
+        for row in phrases
+    }
+    small = {
+        row["id"]: "PROFILE_ADVICE_PROFIL"
+        for row in phrases
+    }
+    # Les deux avis d'une même phrase ne doivent pas former une seule chaîne.
+    sample = partition_advice(
+        [
+            "Avis du modèle deepseek-v4-flash : PROFILE_ADVICE_AFFAIRE: lot",
+            "Avis du modèle openweight-small : PROFILE_ADVICE_PROFIL: préférence",
+        ]
+    )
+    assert "PROFILE_ADVICE_PROFIL" not in sample["deepseek-v4-flash"]
+    assert "PROFILE_ADVICE_AFFAIRE" not in sample["openweight-small"]
+    ranked = score_models(
+        phrases,
+        {"deepseek-v4-flash": flash, "openweight-small": small},
+    )
+    assert ranked["deepseek-v4-flash"]["detections"] == sum(
+        1 for row in phrases if row["label"] == "affaire"
+    )
+    assert ranked["openweight-small"]["detections"] == 0
+    assert ranked["openweight-small"]["faux_signalements"] == 0
+    left = format_confusion(confusion(phrases, flash))
+    right = format_confusion(confusion(phrases, small))
+    assert left != right
+    assert eval_main(["--model", "deepseek-v4-flash", "--model-2", "openweight-small"]) == 0
+
+
 def test_controller_import_and_notes_reasons(tmp_path, monkeypatch, capsys):
     """Module cassé : avis indisponible, confirmation possible. La ligne dit pourquoi."""
     import builtins
