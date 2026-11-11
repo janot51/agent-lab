@@ -42,6 +42,34 @@ def _print_advisor(operations: list) -> None:
         print("Avis indisponible")
 
 
+def _origin_is_declared(origin: object) -> bool:
+    if not isinstance(origin, dict):
+        return False
+    mode = str(origin.get("mode") or "").casefold()
+    actor = str(origin.get("actor") or "").casefold()
+    return mode == "declared" or actor == "user"
+
+
+def _review_is_declared(snap) -> bool:
+    """Revue du canal declare, ou opération dont l'origine est declared/user."""
+    if getattr(snap, "origin_channel", "") == "declare":
+        return True
+    for op in snap.operations:
+        if not isinstance(op, dict):
+            continue
+        if _origin_is_declared(op.get("origin")):
+            return True
+        entry = op.get("entry")
+        if isinstance(entry, dict) and _origin_is_declared(entry.get("origin")):
+            return True
+        document = op.get("document")
+        if isinstance(document, dict):
+            for row in document.get("entries") or []:
+                if isinstance(row, dict) and _origin_is_declared(row.get("origin")):
+                    return True
+    return False
+
+
 def _require_tty() -> bool:
     """Vrai seulement si stdin est un terminal. Les tests remplacent cette fonction."""
     if sys.stdin.isatty():
@@ -197,15 +225,16 @@ def main() -> int:
         help="Après confirmation, appliquer au profil",
     )
     args = parser.parse_args()
-    if args.apply and not _require_tty():
+    if not _require_tty():
         return 1
     profile = PersonalMemoryProfile(args.profile_root)
     profile.activate()
     store = ReviewStore(args.profile_root)
     snap = store.resolve(args.review_id)
-    if args.apply and snap.origin_channel == "declare":
+    if args.apply and _review_is_declared(snap):
         print(
-            "Revue issue de declare : elle ne s'applique que dans cette même commande.",
+            "Revue d'origine déclarée : --apply ne l'applique pas. "
+            "Seule la commande declare, dans la même exécution, enregistre cette phrase.",
             file=sys.stderr,
         )
         return 1

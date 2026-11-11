@@ -81,7 +81,11 @@ def test_advisor_not_in_digest_and_non_blocking(tmp_path, monkeypatch):
     root.mkdir()
     profile = PersonalMemoryProfile(root)
     profile.activate("person-demo-adv")
-    ent = _entry("pref-adv", "je préfère des listes courtes")
+    ent = _entry(
+        "pref-adv",
+        "je préfère des listes courtes",
+        origin={"mode": "observed", "actor": "eliza", "event_ref": "event-demo-x"},
+    )
     profile.propose_candidate(ent)
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).load(rid)
@@ -288,6 +292,7 @@ def test_unreadable_notes_does_not_block_confirm(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "scripts.personal_memory.advisor.load_affair_context", boom
     )
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
     monkeypatch.setattr(
         "sys.stdin",
         type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
@@ -320,6 +325,7 @@ def test_controller_prints_model_and_notes_flag(tmp_path, monkeypatch, capsys):
         "scripts.personal_memory.advisor.advise_operations",
         lambda *a, **k: ["Avis du modèle deepseek-v4-flash : phrase 0 : ok"],
     )
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
     monkeypatch.setattr(
         "sys.stdin",
         type("X", (), {"readline": lambda self: "non\n"})(),
@@ -427,6 +433,7 @@ def test_controller_import_and_notes_reasons(tmp_path, monkeypatch, capsys):
         return real_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", broken)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
     monkeypatch.setattr(
         "sys.stdin",
         type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
@@ -576,6 +583,7 @@ def test_fallback_only_when_model_unknown(monkeypatch, tmp_path, capsys):
     rid = profile.create_review_from_candidates()
     snap = ReviewStore(root).resolve(rid)
     scripted(b'{"code":"model_not_found","model":"deepseek-v4-flash"}')
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
     monkeypatch.setattr(
         "sys.stdin",
         type("X", (), {"readline": lambda self: "non\n"})(),

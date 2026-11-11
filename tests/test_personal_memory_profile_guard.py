@@ -1093,6 +1093,115 @@ def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
     assert pending == []
 
 
+def test_apply_refuses_rewritten_declared_origin(tmp_path, monkeypatch, capsys):
+    """Un snapshot réécrit, empreinte recalculée, ne s'applique pas."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.canon import digest_sha256
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-rewrite"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    profile.propose_candidate(
+        _entry(
+            "pref-rewrite",
+            "je préfère les listes",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "evt"},
+        )
+    )
+    rid = profile.create_review_from_candidates()
+    store = ReviewStore(root)
+    path = store._snapshot_path(rid)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("origin_channel", None)
+    data["operations"][0]["entry"]["origin"] = {
+        "mode": "declared",
+        "actor": "user",
+        "event_ref": "evt",
+    }
+    payload = {
+        "profile_id": data["profile_id"],
+        "expected_revision": data["expected_revision"],
+        "operations": data["operations"],
+        "created_at": data["created_at"],
+        "expires_at": data["expires_at"],
+    }
+    data["digest"] = digest_sha256(payload)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    snap = store.load(rid)
+    assert snap.origin_channel == ""
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("S", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(root), rid, "--apply"],
+    )
+    assert ctrl.main() == 1
+    assert "origine déclarée" in capsys.readouterr().err
+    stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert all(row["statement"] != "je préfère les listes" for row in stored["entries"])
+
+    direct = PersonalMemoryProfile(tmp_path / "prof-direct")
+    direct.activate()
+    declared = _entry("pref-direct", "je préfère les marges")
+    other = direct.create_review([{"op": "add", "entry": declared}])
+    other_snap = ReviewStore(direct.root).load(other)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("S", (), {"readline": lambda self: f"CONFIRMER {other_snap.digest[:8]}\n"})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(direct.root), other, "--apply"],
+    )
+    assert ctrl.main() == 1
+    stored = json.loads((direct.root / "memory.json").read_text(encoding="utf-8"))
+    assert stored["entries"] == []
+
+
+def test_confirm_without_apply_requires_tty(tmp_path, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    root = tmp_path / "prof-tty"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    profile.propose_candidate(
+        _entry(
+            "pref-tty",
+            "je préfère les listes",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "evt"},
+        )
+    )
+    rid = profile.create_review_from_candidates()
+    snap = ReviewStore(root).load(rid)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type(
+            "S",
+            (),
+            {
+                "readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n",
+                "isatty": lambda self: False,
+            },
+        )(),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), rid]
+    )
+    assert ctrl.main() == 1
+    assert not (ReviewStore(root).dir / f"{rid}.confirmed").is_file()
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(
