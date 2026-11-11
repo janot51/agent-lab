@@ -224,7 +224,7 @@
     "memoire": {
       "description": "Memoire personnelle hors affaire (on/off, lecture, revues)",
       "agent": "eliza",
-      "template": "Charge la skill memoire-personnelle. Demande on ou off une seule fois. On vaut accord de lecture : même tour, memory_set_profile (profil démo) puis memory_grant_read_access. Réponds d'abord avec entry_previews, le profil persisté. pending_ignored n'est pas la mémoire : une ligne au plus. memory_status seulement si pending_actionable > 0. memory_context seulement pour filtrer. Toute persistance : personal_memory_control.py --apply après CONFIRMER ; aucun apply MCP.\n\n$ARGUMENTS"
+      "template": "Charge la skill memoire-personnelle. Demande on ou off une seule fois. On vaut accord de lecture : même tour, memory_set_profile (profil démo) puis memory_grant_read_access. Réponds d'abord avec entry_previews, le profil persisté. pending_ignored n'est pas la mémoire : une ligne au plus. memory_status seulement si pending_actionable > 0. memory_context seulement pour filtrer. Toute persistance d'une revue d'agent : personal_memory_control.py --apply après CONFIRMER ; aucun apply MCP. Une phrase exacte se tape avec personal_memory_control.py declare : tu ne lances pas cette commande et tu ne recopies pas la phrase.\n\n$ARGUMENTS"
     },
     "biblio": {
       "description": "Recherche Zotero locale et web, sources externes etiquetees Wn",

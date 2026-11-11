@@ -676,7 +676,7 @@ def test_letter_numbers_skip_single_letter_units(profile, tmp_path, monkeypatch)
 
 
 def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
-    """Préférence utilisateur sans fait : le recouvrement avec la source est permis."""
+    """Un origin declared/user sans trusted_human est un agent : la recopie est refusée."""
     project = tmp_path / "proj-pref"
     project.mkdir()
     (project / ".agent-lab").mkdir()
@@ -686,7 +686,8 @@ def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
     clear_affair_names_cache()
     source = "je préfère des listes courtes"
     ent = _entry("pref-echo", source)
-    profile.propose_candidate(ent, source_sentence=source)
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_OVERLAP"):
+        profile.propose_candidate(ent, source_sentence=source)
     obs = _entry("obs-echo", source)
     obs["kind"] = "observation"
     with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_OVERLAP"):
@@ -763,14 +764,15 @@ def test_mcp_never_copies_source_human_may(profile, tmp_path, monkeypatch):
     )
     assert "ECHEC" not in out, out
     exact = "je préfère les schémas aux tableaux"
-    profile.propose_candidate(
-        _entry(
-            "pref-schemas",
-            exact,
-            origin={"mode": "declared", "actor": "user", "event_ref": "evt-schemas"},
-        ),
-        source_sentence=exact,
-    )
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_OVERLAP"):
+        profile.propose_candidate(
+            _entry(
+                "pref-schemas",
+                exact,
+                origin={"mode": "declared", "actor": "user", "event_ref": "evt-schemas"},
+            ),
+            source_sentence=exact,
+        )
 
 
 def test_blind_mcp_refuses_verbatim_preference_copy(profile, tmp_path, monkeypatch):
@@ -806,6 +808,94 @@ def test_blind_mcp_refuses_verbatim_preference_copy(profile, tmp_path, monkeypat
     )
     assert "PROFILE_GUARD_LESSON_OVERLAP" in out
     plain = "je veux des listes courtes"
-    profile.propose_candidate(
-        _entry("pref-veux", plain), source_sentence=plain
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_OVERLAP"):
+        profile.propose_candidate(
+            _entry("pref-veux", plain), source_sentence=plain
+        )
+
+
+def test_declare_command_is_the_human_channel(profile, tmp_path, monkeypatch, capsys):
+    """Seul `declare` pose trusted_human. Un origin declared/user reste un agent."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.review import ReviewStore
+
+    project = tmp_path / "proj-declare"
+    project.mkdir()
+    (project / ".agent-lab").mkdir()
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion,Vega")
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    clear_affair_names_cache()
+    root = tmp_path / "prof-declare"
+    exact = "je préfère les schémas aux tableaux"
+    origin = {"mode": "declared", "actor": "user", "event_ref": "evt-declare"}
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_REQUIRED"):
+        profile.propose_candidate(_entry("pref-sans-confiance", exact, origin=origin))
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_LESSON_OVERLAP"):
+        profile.propose_candidate(
+            _entry("pref-copie-agent", exact, origin=origin),
+            source_sentence=exact,
+        )
+
+    class Stdin:
+        def __init__(self, phrase: str):
+            self.phrase = phrase
+            self.n = 0
+
+        def isatty(self) -> bool:
+            return False
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return self.phrase + "\n"
+            pending = []
+            folder = ReviewStore(root).dir
+            for path in folder.glob("*.snapshot.json"):
+                rid = path.name[: -len(".snapshot.json")]
+                if not (folder / f"{rid}.consumed").is_file():
+                    pending.append(path)
+            data = json.loads(pending[0].read_text(encoding="utf-8"))
+            return f"CONFIRMER {data['digest'][:8]}\n"
+
+    def run(phrase: str) -> int:
+        monkeypatch.setattr(sys, "stdin", Stdin(phrase))
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "personal_memory_control.py",
+                "declare",
+                str(root),
+                "--test-stdin",
+            ],
+        )
+        return ctrl.main()
+
+    monkeypatch.setattr(sys, "stdin", Stdin(exact))
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root)]
     )
+    assert ctrl.main() == 1
+    assert "n'est pas un terminal" in capsys.readouterr().err
+
+    assert run(exact) == 0
+    capsys.readouterr()
+    stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert any(row["statement"] == exact for row in stored["entries"])
+
+    for phrase in (
+        "je préfère noter que le fournisseur a décalé la livraison",
+        "je veux que le bus Lyra reste en redondance froide",
+    ):
+        assert run(phrase) == 1
+        assert "PROFILE_GUARD_LESSON_OVERLAP" in capsys.readouterr().out
+        stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+        assert all(row["statement"] != phrase for row in stored["entries"])
+
+    measure = "je veux 80 % de couverture"
+    assert run(measure) == 0
+    assert "PROFILE_WARN_MEASURE" in capsys.readouterr().out
+    stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert any(row["statement"] == measure for row in stored["entries"])

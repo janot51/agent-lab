@@ -50,7 +50,79 @@ def _confirm_prompt(digest: str) -> bool:
     return line == f"CONFIRMER {short}"
 
 
+def _declare_main(argv: list[str]) -> int:
+    """Saisie clavier d'une préférence. Seul chemin qui pose trusted_human."""
+    from scripts.personal_memory.errors import CodedMemoryError
+    from scripts.personal_memory.ids import entry_id_for_candidate
+    from scripts.personal_memory.store import utc_now
+
+    parser = argparse.ArgumentParser(
+        prog="personal_memory_control.py declare",
+        description="Déclarer une préférence tapée au clavier",
+    )
+    parser.add_argument("profile_root", type=Path)
+    parser.add_argument(
+        "--test-stdin",
+        action="store_true",
+        help="Réservé aux tests : accepte stdin sans terminal",
+    )
+    args = parser.parse_args(argv)
+    if not sys.stdin.isatty() and not args.test_stdin:
+        print(
+            "Déclaration refusée : stdin n'est pas un terminal.",
+            file=sys.stderr,
+        )
+        return 1
+    print("Phrase à déclarer (une ligne) :")
+    phrase = " ".join(sys.stdin.readline().split())
+    if not phrase:
+        print("Déclaration refusée : phrase vide.", file=sys.stderr)
+        return 1
+    profile = PersonalMemoryProfile(args.profile_root)
+    profile.activate()
+    now = utc_now()
+    entry = {
+        "id": entry_id_for_candidate("preference", phrase),
+        "kind": "preference",
+        "origin": {"mode": "declared", "actor": "user", "event_ref": "declare-humain"},
+        "statement": phrase,
+        "epistemic": {"state": "hypothesis", "reason": "déclarée au contrôleur"},
+        "created_at": now,
+        "updated_at": now,
+        "domain": "déclaration",
+        "uncertainty": "low",
+    }
+    try:
+        profile.propose_candidate(
+            entry, source_sentence=phrase, trusted_human=True
+        )
+    except CodedMemoryError as exc:
+        print(f"ECHEC : {exc}")
+        return 1
+    rid = profile.create_review_from_candidates()
+    snap = ReviewStore(args.profile_root).resolve(rid)
+    print(f"Déclaration : {phrase}")
+    warns = warnings_for_operations(snap.operations)
+    if warns:
+        print("Avertissements déterministes (relire avant CONFIRMER) :")
+        for line in warns:
+            print(f"  - {line}")
+    _print_advisor(snap.operations)
+    print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
+    if not _confirm_prompt(snap.digest):
+        print("Revue refusée.")
+        return 2
+    ReviewStore(args.profile_root).mark_human_confirmed(
+        snap.review_id, f"CONFIRMER {snap.digest[:8]}"
+    )
+    profile.apply_review_replace(snap.review_id)
+    print("Préférence enregistrée.")
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "declare":
+        return _declare_main(sys.argv[2:])
     parser = argparse.ArgumentParser(description="Contrôleur revue mémoire personnelle")
     parser.add_argument("profile_root", type=Path, help="Racine profil mémoire")
     parser.add_argument("review_id", help="Identifiant snapshot")

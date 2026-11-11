@@ -285,6 +285,8 @@ Mémoire personnelle : skill `memoire-personnelle`. Hors affaire uniquement.
 Tu ne recopies jamais un extrait ou NOTES.md tel quel dans le profil : une
 préférence passe par `memory_propose` puis `memory_create_review`, et Vivian
 confirme avec `personal_memory_control.py --apply` (pas d'outil MCP d'apply).
+Une phrase exacte se tape avec `personal_memory_control.py declare` : tu ne
+lances pas cette commande.
 Kilo `ask` n'approuve pas le contenu. `memory_grant_read_access` avant toute
 lecture. **On** après une demande de lecture est l'accord : même tour,
 `memory_set_profile` puis `memory_grant_read_access`. Tu réponds d'abord avec

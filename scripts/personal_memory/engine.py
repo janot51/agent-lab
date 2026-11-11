@@ -108,6 +108,7 @@ class PersonalMemoryProfile:
         *,
         source_sentence: str | None = None,
         via_mcp: bool = False,
+        trusted_human: bool = False,
     ) -> dict[str, Any]:
         self._require_on()
         cand = deepcopy(entry)
@@ -121,7 +122,7 @@ class PersonalMemoryProfile:
             cand,
             source_sentence=source_sentence,
             via_mcp=via_mcp,
-            trusted_human=False,
+            trusted_human=trusted_human,
             enforce_lesson=True,
         )
         self._candidates.append(cand)

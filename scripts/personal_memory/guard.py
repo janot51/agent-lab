@@ -208,7 +208,7 @@ def lesson_required(
     via_mcp: bool = False,
     trusted_human: bool = False,
 ) -> bool:
-    """Leçon exigée pour un agent. Le canal humain declared/user reste libre."""
+    """Leçon exigée pour un agent. Seul trusted_human, posé par le contrôleur, en dispense."""
     origin = origin or {}
     if (
         trusted_human
@@ -265,6 +265,20 @@ def check_profile_statement(
             "PROFILE_GUARD_BUSINESS_FACT",
             "mesure ou valeur d'affaire détectée ; consigner dans NOTES.md via agent_lab_doc",
         )
+    if (
+        _trusted_declare(origin, via_mcp=via_mcp, trusted_human=trusted_human)
+        and kind == "preference"
+        and (enforce_lesson or (source_sentence or "").strip())
+    ):
+        if (source_sentence or "").strip() and _declared_copy_allowed(
+            statement, source_sentence
+        ):
+            return
+        _raise(
+            "PROFILE_GUARD_LESSON_OVERLAP",
+            "déclaration refusée : la phrase doit être la préférence tapée, "
+            "sans « que » juste après le marqueur ou après noter/dire",
+        )
     if enforce_lesson and lesson_required(
         origin, via_mcp=via_mcp, trusted_human=trusted_human
     ):
@@ -277,18 +291,14 @@ def check_profile_statement(
             statement,
             source_sentence.strip(),
             affair_names=names,
-            allow_overlap=_clean_preference_source(
-                kind, source_sentence, via_mcp=via_mcp, origin=origin
-            ),
+            allow_overlap=False,
         )
     elif (source_sentence or "").strip() and kind in {"observation", "preference"}:
         validate_lesson_not_fact(
             statement,
             source_sentence.strip(),
             affair_names=names,
-            allow_overlap=_clean_preference_source(
-                kind, source_sentence, via_mcp=via_mcp, origin=origin
-            ),
+            allow_overlap=False,
         )
 
 
@@ -304,37 +314,61 @@ _PREF_STARTS = (
 
 def _preference_marker(source: str) -> bool:
     """La source commence par une préférence de première personne."""
-    folded = _fold_accents(source).lstrip()
-    for ch in ("’", "‘", "`", "´"):
-        folded = folded.replace(ch, "'")
+    folded = _pref_folded(source)
     return any(folded.startswith(marker) for marker in _PREF_STARTS)
 
 
-def _human_declared(origin: dict[str, Any] | None, *, via_mcp: bool) -> bool:
-    """Canal du contrôleur : declared/user, jamais un appel MCP."""
-    if via_mcp:
+def _norm_spaces(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def _pref_folded(text: str) -> str:
+    folded = _fold_accents(_norm_spaces(text))
+    for ch in ("’", "‘", "`", "´"):
+        folded = folded.replace(ch, "'")
+    return folded
+
+
+def _rest_after_marker(folded: str) -> str | None:
+    for marker in sorted(_PREF_STARTS, key=len, reverse=True):
+        if folded.startswith(marker):
+            return folded[len(marker) :].lstrip()
+    return None
+
+
+def _que_after_marker_or_verb(text: str) -> bool:
+    """« que » ou « qu' » juste après le marqueur, ou après noter/dire."""
+    rest = _rest_after_marker(_pref_folded(text))
+    if rest is None:
+        return False
+    if rest == "que" or rest.startswith("que ") or rest.startswith("que,") or rest.startswith("qu'"):
+        return True
+    return re.search(r"(?<!\w)(?:noter|dire)\s+qu(?:e\b|')", rest) is not None
+
+
+def _trusted_declare(
+    origin: dict[str, Any] | None,
+    *,
+    via_mcp: bool,
+    trusted_human: bool,
+) -> bool:
+    if via_mcp or not trusted_human:
         return False
     origin = origin or {}
     return origin.get("mode") == "declared" and origin.get("actor") == "user"
 
 
-def _clean_preference_source(
-    kind: str,
-    source: str,
-    *,
-    via_mcp: bool,
-    origin: dict[str, Any] | None,
-) -> bool:
-    """Recouvrement permis seulement pour une préférence déclarée hors MCP, sans fait."""
-    if not _human_declared(origin, via_mcp=via_mcp):
+def _declared_copy_allowed(statement: str, source: str) -> bool:
+    """Recopie du canal humain : phrase tapée, marqueur, sans fait introduit par que."""
+    if _norm_spaces(statement) != _norm_spaces(source):
         return False
-    if kind != "preference":
+    if not _preference_marker(statement):
         return False
-    if not _preference_marker(source):
+    if _que_after_marker_or_verb(statement):
         return False
-    if _scan_affair_paths(source) or _MEASURE_WITH_UNIT.search(source):
+    if _scan_affair_paths(statement):
         return False
-    if _affair_names_in_text(source, known_affair_name_tokens()):
+    if _affair_names_in_text(statement, known_affair_name_tokens()):
         return False
     return True
 
