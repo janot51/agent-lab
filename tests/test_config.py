@@ -367,6 +367,37 @@ def test_bash_denies_memory_controller_and_dotdot(built: dict):
     assert kilo_glob(r"cd ..\x", "*../*") is True
 
 
+def test_each_agent_bash_allows_only_its_script(built: dict):
+    """findLast : `*` d'abord, puis l'allow. Le contrôleur et `..` restent refusés."""
+    for path in sorted((HOME / "agents").glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        meta = yaml.safe_load(text.split("---", 2)[1]) or {}
+        bash = (meta.get("permission") or {}).get("bash")
+        if not isinstance(bash, dict) or "*" not in bash:
+            continue
+        keys = list(bash)
+        allows = [i for i, key in enumerate(keys) if bash[key] == "allow"]
+        if allows:
+            assert keys.index("*") < min(allows), path.name
+            assert bash["*"] == "deny"
+
+    extract = r"python C:\Users\janot\agent-lab\scripts\extract.py sources\a.pdf"
+    office = r"python C:\Users\janot\agent-lab\scripts\write_office.py output\note.md"
+    traversal = r"python C:\Users\janot\agent-lab\scripts\extract.py\..\personal_memory_control.py declare C:\profil"
+    controller = r"python C:\Users\janot\agent-lab\scripts\personal_memory_control.py declare C:\profil"
+    for name, block in built["agent"].items():
+        if not isinstance(block, dict) or block.get("disable") or "permission" not in block:
+            continue
+        assert detect_kilo.kilo_evaluate_action(built, name, "bash", traversal) == "deny"
+        assert detect_kilo.kilo_evaluate_action(built, name, "bash", controller) == "deny"
+    assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", extract) == "allow"
+    assert detect_kilo.kilo_tool_disabled(built, "ingest", "bash") is False
+    assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", office) == "allow"
+    assert detect_kilo.kilo_tool_disabled(built, "deliver", "bash") is False
+    assert detect_kilo.kilo_evaluate_action(built, "eliza", "bash", extract) == "deny"
+    assert detect_kilo.kilo_tool_disabled(built, "qa", "bash") is True
+
+
 def test_qa_is_strictly_read_only(built: dict):
     permission = built["agent"]["qa"]["permission"]
     assert permission["edit"] == {"*": "deny"}

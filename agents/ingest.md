@@ -33,8 +33,15 @@ permission:
     "extracts/*.json": allow
     "extracts/**/*.json": allow
   bash:
-    "*agent-lab*extract.py*": allow
+    # `*` en tête. Sinon findLast laisse le refus en dernier et Kilo retire bash.
+    # Les refus après l'allow : les règles de l'agent suivent les règles globales,
+    # et l'allow rouvrirait extract.py/../ ou un nom court.
     "*": deny
+    "*agent-lab*extract.py*": allow
+    "*personal_memory_control*": deny
+    "*/..*": deny
+    "*../*": deny
+    "*~?.py*": deny
   task: deny
   memoire_memory_status: deny
   memoire_memory_set_profile: deny
