@@ -17,6 +17,34 @@ class ReviewError(Exception):
     pass
 
 
+def _origin_is_declared(origin: object) -> bool:
+    if not isinstance(origin, dict):
+        return False
+    mode = str(origin.get("mode") or "").casefold()
+    actor = str(origin.get("actor") or "").casefold()
+    return mode == "declared" or actor == "user"
+
+
+def snapshot_is_declared(data: dict[str, Any]) -> bool:
+    """Revue marquée declare, ou opération d'origine declared/user."""
+    if data.get("origin_channel") == "declare":
+        return True
+    for op in data.get("operations") or []:
+        if not isinstance(op, dict):
+            continue
+        if _origin_is_declared(op.get("origin")):
+            return True
+        entry = op.get("entry")
+        if isinstance(entry, dict) and _origin_is_declared(entry.get("origin")):
+            return True
+        document = op.get("document")
+        if isinstance(document, dict):
+            for row in document.get("entries") or []:
+                if isinstance(row, dict) and _origin_is_declared(row.get("origin")):
+                    return True
+    return False
+
+
 THREAT_MODEL = """
 Menace modèle M1 : un acteur disposant des droits OS sur le répertoire profil
 peut modifier ou supprimer librement memory.json, snapshots et marqueurs.
@@ -109,6 +137,22 @@ class ReviewStore:
             raise ReviewError("collision review_id")
         atomic_write_text(path, json.dumps(snap.__dict__, ensure_ascii=False, indent=2) + "\n")
         return snap
+
+    def purge_unapplied_declarations(self) -> list[str]:
+        """Efface les revues declare non appliquées. Un kill -9 les laisse derrière."""
+        removed: list[str] = []
+        for path in list(self.dir.glob("*.snapshot.json")):
+            rid = path.name[: -len(".snapshot.json")]
+            if self._consumed_path(rid).is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(data, dict) and snapshot_is_declared(data):
+                self.delete(rid)
+                removed.append(rid)
+        return removed
 
     def delete(self, review_id: str) -> None:
         for path in (

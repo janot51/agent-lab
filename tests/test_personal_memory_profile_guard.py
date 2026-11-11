@@ -1202,6 +1202,68 @@ def test_confirm_without_apply_requires_tty(tmp_path, monkeypatch):
     assert not (ReviewStore(root).dir / f"{rid}.confirmed").is_file()
 
 
+def test_orphan_declarations_are_purged_on_startup(tmp_path, monkeypatch):
+    """kill -9 laisse la revue. declare et le contrôleur l'effacent."""
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-orphelin"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    observed = {"mode": "observed", "actor": "eliza", "event_ref": "evt"}
+
+    def agent_review() -> str:
+        profile.propose_candidate(
+            _entry("pref-agent", "je préfère les listes", origin=observed)
+        )
+        return profile.create_review_from_candidates()
+
+    def orphans() -> tuple[str, str]:
+        profile.propose_candidate(
+            _entry("pref-canal", "je préfère les schémas", origin=observed)
+        )
+        channel = profile.create_review_from_candidates(origin_channel="declare")
+        declared = profile.create_review(
+            [{"op": "add", "entry": _entry("pref-origine", "je préfère les marges")}]
+        )
+        return channel, declared
+
+    agent = agent_review()
+    channel, declared = orphans()
+    applied = profile.create_review(
+        [{"op": "add", "entry": _entry("pref-fait", "je préfère les dates courtes")}]
+    )
+    (ReviewStore(root).dir / f"{applied}.consumed").write_text("ok", encoding="utf-8")
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", type("S", (), {"readline": lambda self: "\n"})())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+    )
+    assert ctrl.main() == 1
+    store = ReviewStore(root)
+    assert not store._snapshot_path(channel).is_file()
+    assert not store._snapshot_path(declared).is_file()
+    assert store._snapshot_path(agent).is_file()
+    assert store._snapshot_path(applied).is_file()
+
+    channel, declared = orphans()
+    snap = store.load(agent)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("S", (), {"readline": lambda self: "non\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), agent]
+    )
+    assert ctrl.main() == 2
+    assert not store._snapshot_path(channel).is_file()
+    assert not store._snapshot_path(declared).is_file()
+    assert store.load(agent).digest == snap.digest
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(
