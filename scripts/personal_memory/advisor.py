@@ -329,49 +329,52 @@ def _fallback_model() -> str:
 def _error_body(exc: BaseException) -> str:
     if not isinstance(exc, urllib.error.HTTPError):
         return ""
+    cached = getattr(exc, "_agent_lab_body", None)
+    if isinstance(cached, str):
+        return cached
     try:
         raw = exc.read()
     except Exception:
         raw = b""
     if isinstance(raw, bytes):
-        return raw.decode("utf-8", "replace")
-    return str(raw or "")
+        text = raw.decode("utf-8", "replace")
+    else:
+        text = str(raw or "")
+    setattr(exc, "_agent_lab_body", text)
+    return text
 
 
 def _body_says_model_unknown(text: str, model: str) -> bool:
-    """Vrai si le corps parle d'un modèle introuvable, pas d'une autre erreur."""
+    """model_not_found, ou le nom du modèle dans la même proposition que not found."""
     low = (text or "").casefold()
-    cites = model.casefold() in low if model else False
-    mentions_model = "model" in low or cites
-    if "model_not_found" in low or "unknown model" in low:
+    if "model_not_found" in low or "model not found" in low or "unknown model" in low:
         return True
-    if "does not exist" in low and mentions_model:
-        return True
-    if "not found" in low and mentions_model:
-        return True
+    name = (model or "").casefold()
+    if not name:
+        return False
+    for clause in re.split(r"[.;!?\n]+", low):
+        piece = clause.strip()
+        if name in piece and ("not found" in piece or "does not exist" in piece):
+            return True
     return False
 
 
 def _unknown_model(exc: BaseException, model: str) -> bool:
-    """404 qui cite le modèle ou dit qu'il est introuvable ; 400/422 avec la même formulation."""
+    """Repli seulement si le corps dit explicitement que ce modèle est introuvable."""
     if not isinstance(exc, urllib.error.HTTPError):
         return False
     if exc.code not in {400, 404, 422}:
         return False
-    text = _error_body(exc)
-    if exc.code == 404 and model.casefold() in text.casefold():
-        return True
-    return _body_says_model_unknown(text, model)
+    return _body_says_model_unknown(_error_body(exc), model)
 
 
 def _failure_reason(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.HTTPError):
-        snippet = " ".join(_error_body(exc).split())[:160]
-        if snippet:
-            return f"HTTP {exc.code} {snippet}"
-        return f"HTTP {exc.code}"
-    text = str(exc).strip()
-    return text or exc.__class__.__name__
+        snippet = " ".join(_error_body(exc).split())
+        raw = f"HTTP {exc.code} {snippet}".strip() if snippet else f"HTTP {exc.code}"
+    else:
+        raw = str(exc).strip() or exc.__class__.__name__
+    return sanitize_justification(raw) or "erreur"
 
 
 def _post_chat(url: str, key: str, payload: dict[str, Any], timeout: float) -> str:

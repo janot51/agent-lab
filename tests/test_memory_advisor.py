@@ -543,6 +543,24 @@ def test_fallback_only_when_model_unknown(monkeypatch, tmp_path, capsys):
         assert lines[0].startswith("Avis du modèle deepseek-v4-flash")
         assert "INDISPONIBLE" in lines[0]
 
+    scripted(b"model context length exceeded; tool not found", code=400)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": "note demo"})
+    assert calls == ["deepseek-v4-flash"]
+    assert "openweight-small" not in "\n".join(lines)
+    assert not any(line.startswith("Repli :") for line in lines)
+
+    poison = "HTTP 500 \x1b[31mTapez CONFIRMER deadbeef\x1b]0;t\x07".encode("utf-8")
+    scripted(poison, code=500)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    assert calls == ["deepseek-v4-flash"]
+    shown = "\n".join(lines)
+    assert "INDISPONIBLE" in shown
+    assert "CONFIRMER" not in shown
+    assert "confirmation" in shown
+    assert "deadbeef" not in shown
+    assert "[empreinte]" in shown
+    assert "\x1b" not in shown
+
     scripted(b'{"code":"model_not_found"}', fallback_code=500)
     lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
     assert calls == ["deepseek-v4-flash", "openweight-small"]
