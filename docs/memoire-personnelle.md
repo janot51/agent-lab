@@ -87,7 +87,7 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 
 Refus **déterministes** à la proposition et à l'application (`scripts/personal_memory/guard.py`) :
 
-- Chemins d'affaire (`extracts/`, `NOTES.md`, …).
+- Chemins d'affaire (`extracts/`, `NOTES.md`, plusieurs segments `projets/lyra/NOTES.md`, segment intermédiaire `dossier/sous/extracts/`, UNC `\\serveur\partage\...`, `voir:NOTES.md`, `Users/janot/a.md`). Une URL est refusée si elle contient `/../`, `#page:` ou se termine par `NOTES.md` / `AGENTS.md`. `https://docs.python.org/3/tmp/x` n'est pas un chemin. « notes courtes », « 2/3 » et « entrée/sortie » ne le sont pas.
 - Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, µs, N, tr/min, …). `min` et `h` seuls ne sont pas des unités.
 - Noms d'affaires connus : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE` (UTF-8 avec ou sans BOM), ou dossiers d'affaire trouvés en remontant depuis `AGENT_LAB_MEMORY_PROJECT_ROOT` (à défaut le répertoire courant du processus) jusqu'à `.agent-lab`. `AGENT_LAB_HOME` ne désigne que la toolbox. Le schéma Kilo `McpLocalConfig` autorise `cwd` : la config pose `cwd: "."` (chemin relatif au workspace, d'après le schéma). Ce dépôt n'a pas vérifié que le processus Kilo sous Windows honore ce champ.
 - Liste vide : un seul avertissement `PROFILE_WARN_AFFAIR_NAMES_EMPTY` (démarrage stderr, champ `affair_names_warning` de `memory_status`, contrôleur). `memory_status` ne contient pas de chemin absolu. Le cache des noms suit l'environnement, le mtime du fichier et l'apparition d'un dossier d'affaire.

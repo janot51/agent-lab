@@ -24,12 +24,26 @@ _AFFAIR_REL = re.compile(
     re.I,
 )
 _AFFAIR_MARKERS = re.compile(
-    r"(?:^|[\s\"'(\[])(?:[\w.-]+[/\\])?(?:NOTES\.md|AGENTS\.md)"
+    r"(?:^|[\s\"'(\[])(?:[\w.-]+[/\\])+(?:NOTES\.md|AGENTS\.md)"
     r"|(?:^|[\s\"'(\[])\.\.[/\\]"
     r"|(?:^|[\s\"'(\[])\.[/\\](?:extracts|sources|output)"
     r"|#page:"
-    r"|\S+[/\\]\.\.[/\\]\S+"
+    r"|[/\\]\.\.[/\\]"
     r"|(?:^|[\s\"'(])~/[^\s]+",
+    re.I,
+)
+_SEGMENT_DIR = re.compile(
+    r"(?:^|[\s\"'(\[/\\])(?:extracts|output)[/\\]\S+"
+    r"|(?:^|[\s\"'(\[/\\])sources[/\\][A-Za-z0-9._\-]+(?![\wÀ-ÖØ-öø-ÿ])",
+    re.I,
+)
+_STRONG_IN_URL = re.compile(
+    r"(?:NOTES|AGENTS)\.md|#page:|[/\\]\.\.[/\\]",
+    re.I,
+)
+_UNC = re.compile(r"\\\\[^\s\\]+\\[^\s]+")
+_REL_HOME = re.compile(
+    r"(?:^|[\s\"'(\[])(?:Users|home)[/\\]\S+",
     re.I,
 )
 _WIN_ABS = re.compile(r"\b[A-Za-z]:[/\\]\S+")
@@ -152,14 +166,15 @@ def _scan_affair_paths(text: str) -> bool:
     raw = (text or "").strip()
     if not raw:
         return False
+    # Ces marqueurs restent des chemins même au milieu d'une URL.
+    if _STRONG_IN_URL.search(raw) or _UNC.search(raw):
+        return True
     blob = _URL.sub(" ", raw)
-    if _AFFAIR_REL.search(blob):
+    if _AFFAIR_REL.search(blob) or _SEGMENT_DIR.search(blob):
         return True
     if _AFFAIR_MARKERS.search(blob):
         return True
-    if _WIN_ABS.search(blob):
-        return True
-    if _UNIX_ABS.search(blob):
+    if _WIN_ABS.search(blob) or _UNIX_ABS.search(blob) or _REL_HOME.search(blob):
         return True
     return False
 

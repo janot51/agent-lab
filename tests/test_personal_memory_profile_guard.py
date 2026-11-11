@@ -603,6 +603,36 @@ def test_paths_separators_units_and_https(profile):
         assert _scan_affair_paths(stmt) is False
 
 
+def test_nested_unc_and_url_path_markers():
+    """Plusieurs segments, UNC, et marqueurs forts encore visibles dans une URL."""
+    refused = (
+        "voir projets/lyra/NOTES.md",
+        "cf. docs/affaire/AGENTS.md",
+        r"dossier\sous\extracts\a.md",
+        r"dossier/sous/sources/a.md",
+        r"dossier/sous/output/a.md",
+        r"\\serveur\partage\lyra\a.md",
+        "voir:NOTES.md",
+        r"Projets\Lyra\NOTES.md",
+        "https://exemple.test/a/../b",
+        "https://exemple.test/lyra/NOTES.md",
+        "https://exemple.test/doc/AGENTS.md",
+        "https://exemple.test/a#page:2",
+        "Users/janot/a.md",
+        "voir home/janot/notes.md",
+    )
+    for blob in refused:
+        assert _scan_affair_paths(blob), blob
+    for blob in (
+        "je préfère les notes courtes",
+        "2/3 des cas",
+        "entrée/sortie",
+        "voir https://docs.python.org/3/tmp/x",
+        "je cite les sources/références",
+    ):
+        assert _scan_affair_paths(blob) is False, blob
+
+
 def test_preference_source_echo_allowed(profile, tmp_path, monkeypatch):
     """Préférence utilisateur sans fait : le recouvrement avec la source est permis."""
     project = tmp_path / "proj-pref"
