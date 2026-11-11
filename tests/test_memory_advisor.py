@@ -461,13 +461,14 @@ def test_controller_import_and_notes_reasons(tmp_path, monkeypatch, capsys):
     assert sent == "extrait NOTES envoyé à albert.example : oui"
 
 
-def test_unknown_model_falls_back_once(monkeypatch):
-    """404 ou 400 citant le modèle : un repli. Les autres erreurs restent en place."""
+def test_fallback_only_when_model_unknown(monkeypatch, tmp_path, capsys):
+    """Repli seulement si le corps dit que le modèle est introuvable, et la ligne est visible."""
     import http.client
     import io
 
     import urllib.error
 
+    import scripts.personal_memory_control as ctrl
     from scripts.personal_memory import advisor as adv
 
     def http_error(code: int, body: bytes) -> urllib.error.HTTPError:
@@ -501,54 +502,73 @@ def test_unknown_model_falls_back_once(monkeypatch):
             }
         )
 
-    def fake(url, key, payload, timeout):
-        calls.append(payload["model"])
-        if payload["model"] == "deepseek-v4-flash":
-            raise http_error(404, b"missing")
-        return ok_payload()
+    def scripted(primary: bytes, *, code: int = 404, fallback_code: int | None = None):
+        calls.clear()
 
-    monkeypatch.setattr(adv, "_post_chat", fake)
-    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+        def fake(url, key, payload, timeout):
+            calls.append(payload["model"])
+            if payload["model"] == "deepseek-v4-flash":
+                raise http_error(code, primary)
+            if fallback_code is not None:
+                raise http_error(fallback_code, b"fallback down")
+            return ok_payload()
+
+        monkeypatch.setattr(adv, "_post_chat", fake)
+
+    scripted(b'{"error":{"code":"model_not_found","message":"deepseek-v4-flash"}}')
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": "note demo"})
     assert calls == ["deepseek-v4-flash", "openweight-small"]
-    assert lines[0].startswith("Avis du modèle openweight-small")
-    assert "deepseek-v4-flash" not in lines[0]
-    assert "PROFILE_ADVICE_PROFIL" in lines[0]
+    assert lines[0] == (
+        "Repli : deepseek-v4-flash inconnu chez albert.example, "
+        "avis donné par openweight-small"
+    )
+    assert lines[1].startswith("Avis du modèle openweight-small")
+    assert "PROFILE_ADVICE_PROFIL" in lines[1]
 
-    calls.clear()
-
-    def fake_400(url, key, payload, timeout):
-        calls.append(payload["model"])
-        if payload["model"] == "deepseek-v4-flash":
-            raise http_error(
-                400, b'{"error":"unknown model deepseek-v4-flash"}'
-            )
-        return ok_payload()
-
-    monkeypatch.setattr(adv, "_post_chat", fake_400)
-    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
-    assert calls == ["deepseek-v4-flash", "openweight-small"]
-    assert "openweight-small" in lines[0]
-
-    calls.clear()
-
-    def fake_400_other(url, key, payload, timeout):
-        calls.append(payload["model"])
-        raise http_error(400, b'{"error":"bad request"}')
-
-    monkeypatch.setattr(adv, "_post_chat", fake_400_other)
-    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    scripted(b"no such endpoint")
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": "note demo"})
     assert calls == ["deepseek-v4-flash"]
     assert "INDISPONIBLE" in lines[0]
-    assert "openweight-small" not in lines[0]
+    assert not any(line.startswith("Repli :") for line in lines)
 
-    calls.clear()
-
-    def fake_500(url, key, payload, timeout):
-        calls.append(payload["model"])
-        raise http_error(500, b"down")
-
-    monkeypatch.setattr(adv, "_post_chat", fake_500)
-    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    scripted(b'{"error":"max_tokens too large for deepseek-v4-flash"}', code=400)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": "note demo"})
     assert calls == ["deepseek-v4-flash"]
-    assert lines[0].startswith("Avis du modèle deepseek-v4-flash")
+    assert "openweight-small" not in "\n".join(lines)
+
+    for code, body in ((429, b"slow down"), (500, b"down")):
+        scripted(body, code=code)
+        lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+        assert calls == ["deepseek-v4-flash"], code
+        assert lines[0].startswith("Avis du modèle deepseek-v4-flash")
+        assert "INDISPONIBLE" in lines[0]
+
+    scripted(b'{"code":"model_not_found"}', fallback_code=500)
+    lines = advise_operations(_ops(), {"names": [], "notes_excerpt": ""})
+    assert calls == ["deepseek-v4-flash", "openweight-small"]
     assert "INDISPONIBLE" in lines[0]
+    assert "HTTP 500" in lines[0]
+    assert not any(line.startswith("Repli :") for line in lines)
+
+    root = tmp_path / "prof-repli"
+    profile = PersonalMemoryProfile(root)
+    profile.activate("person-demo-repli")
+    profile.propose_candidate(_entry("pref-repli", "je préfère des listes"))
+    rid = profile.create_review_from_candidates()
+    snap = ReviewStore(root).resolve(rid)
+    scripted(b'{"code":"model_not_found","model":"deepseek-v4-flash"}')
+    monkeypatch.setattr(
+        "sys.stdin",
+        type("X", (), {"readline": lambda self: "non\n"})(),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        ["personal_memory_control.py", str(root), rid],
+    )
+    assert ctrl.main() == 2
+    shown = capsys.readouterr().out
+    assert (
+        "Repli : deepseek-v4-flash inconnu chez albert.example, "
+        "avis donné par openweight-small"
+    ) in shown
+    assert "Avis du modèle openweight-small" in shown

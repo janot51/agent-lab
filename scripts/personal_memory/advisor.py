@@ -326,20 +326,52 @@ def _fallback_model() -> str:
     ).strip() or "openweight-small"
 
 
-def _unknown_model(exc: BaseException, model: str) -> bool:
-    """404, ou 400 dont le corps cite le modèle demandé. Pas les autres erreurs."""
+def _error_body(exc: BaseException) -> str:
     if not isinstance(exc, urllib.error.HTTPError):
-        return False
-    if exc.code == 404:
-        return True
-    if exc.code != 400:
-        return False
+        return ""
     try:
         raw = exc.read()
     except Exception:
         raw = b""
-    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
-    return model.casefold() in text.casefold()
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", "replace")
+    return str(raw or "")
+
+
+def _body_says_model_unknown(text: str, model: str) -> bool:
+    """Vrai si le corps parle d'un modèle introuvable, pas d'une autre erreur."""
+    low = (text or "").casefold()
+    cites = model.casefold() in low if model else False
+    mentions_model = "model" in low or cites
+    if "model_not_found" in low or "unknown model" in low:
+        return True
+    if "does not exist" in low and mentions_model:
+        return True
+    if "not found" in low and mentions_model:
+        return True
+    return False
+
+
+def _unknown_model(exc: BaseException, model: str) -> bool:
+    """404 qui cite le modèle ou dit qu'il est introuvable ; 400/422 avec la même formulation."""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return False
+    if exc.code not in {400, 404, 422}:
+        return False
+    text = _error_body(exc)
+    if exc.code == 404 and model.casefold() in text.casefold():
+        return True
+    return _body_says_model_unknown(text, model)
+
+
+def _failure_reason(exc: BaseException) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        snippet = " ".join(_error_body(exc).split())[:160]
+        if snippet:
+            return f"HTTP {exc.code} {snippet}"
+        return f"HTTP {exc.code}"
+    text = str(exc).strip()
+    return text or exc.__class__.__name__
 
 
 def _post_chat(url: str, key: str, payload: dict[str, Any], timeout: float) -> str:
@@ -371,6 +403,8 @@ class _UrllibAlbert:
         self.model = model
         self.model_used = model
         self.allow_fallback = allow_fallback
+        self.fallback_notice = ""
+        self.fallback_failed: BaseException | None = None
 
     def complete(self, prompt: str, *, timeout: float) -> str:
         base = _base_url()
@@ -388,10 +422,20 @@ class _UrllibAlbert:
                 and fallback != self.model
                 and _unknown_model(exc, self.model)
             ):
+                host = urllib.parse.urlsplit(base).hostname or "hôte inconnu"
                 self.model_used = fallback
-                return _post_chat(
-                    url, key, request_payload(prompt, fallback), timeout
+                try:
+                    raw = _post_chat(
+                        url, key, request_payload(prompt, fallback), timeout
+                    )
+                except Exception as second:
+                    self.fallback_failed = second
+                    raise
+                self.fallback_notice = (
+                    f"Repli : {self.model} inconnu chez {host}, "
+                    f"avis donné par {fallback}"
                 )
+                return raw
             raise
         self.model_used = self.model
         return raw
@@ -412,11 +456,18 @@ def _run(
         active = _UrllibAlbert(model, allow_fallback=allow_fallback)
     try:
         raw = active.complete(_prompt(rows, ctx), timeout=_timeout())
-    except Exception:
+    except Exception as exc:
         used = getattr(active, "model_used", None) or model
-        return _parse("", rows, used)
+        failed = getattr(active, "fallback_failed", None) or exc
+        return [
+            _prefix(used, f"{UNAVAILABLE}: avis indisponible ({_failure_reason(failed)})")
+        ]
     used = getattr(active, "model_used", None) or model
-    return _parse(raw or "", rows, used)
+    lines = _parse(raw or "", rows, used)
+    notice = getattr(active, "fallback_notice", "") or ""
+    if notice:
+        return [notice, *lines]
+    return lines
 
 
 def advise_operations(
