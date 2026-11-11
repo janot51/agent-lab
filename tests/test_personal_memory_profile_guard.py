@@ -16,7 +16,9 @@ from scripts.personal_memory.engine import PersonalMemoryProfile
 from scripts.personal_memory.errors import CodedMemoryError
 from scripts.personal_memory.guard import (
     _MEASURE_WITH_UNIT,
+    _jaccard,
     _scan_affair_paths,
+    _word_set,
     check_profile_statement,
 )
 from scripts.personal_memory.ids import entry_id_for_candidate
@@ -733,14 +735,31 @@ def test_mcp_never_copies_source_human_may(profile, tmp_path, monkeypatch):
             "preference", statement, "", "demo", "", source_sentence=source
         )
         assert "ECHEC" in out and "PROFILE_GUARD_LESSON_OVERLAP" in out, out
-    reform = "privilégier les schémas plutôt que les tableaux"
+    near = (
+        (
+            "fournisseur, livraison, lundi : surveiller ce point",
+            "le fournisseur décale la livraison lundi",
+        ),
+        (
+            "recette usine détecteur : tester le dégradé tôt",
+            "la recette usine du détecteur échoue en mode dégradé",
+        ),
+    )
+    for statement, source in near:
+        out = memory_mcp.memory_propose(
+            "preference", statement, "", "demo", "", source_sentence=source
+        )
+        assert "ECHEC" in out and "PROFILE_GUARD_LESSON_OVERLAP" in out, out
+    reform = "privilégier des schémas plutôt que des tableaux"
+    source_pref = "je préfère les schémas aux tableaux"
+    assert _jaccard(_word_set(reform), _word_set(source_pref)) == 0.2
     out = memory_mcp.memory_propose(
         "preference",
         reform,
         "",
         "demo",
         "",
-        source_sentence="je préfère les schémas aux tableaux",
+        source_sentence=source_pref,
     )
     assert "ECHEC" not in out, out
     exact = "je préfère les schémas aux tableaux"

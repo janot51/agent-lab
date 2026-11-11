@@ -117,11 +117,11 @@ def _fold_accents(text: str) -> str:
 
 
 def _lesson_overlap_threshold() -> float:
-    raw = os.environ.get("AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX", "0.34").strip()
+    raw = os.environ.get("AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX", "0.3").strip()
     try:
         return float(raw)
     except ValueError:
-        return 0.34
+        return 0.3
 
 
 def _tokenize(text: str) -> list[str]:
