@@ -94,7 +94,7 @@ def test_F01_no_persist_without_human_apply():
     stmt = "Je préfère le café noir fictif issu affaire"
     memory_mcp.memory_propose(
         "preference", stmt, "pref-f01", "demo", "extrait simulé",
-        source_sentence=stmt,
+        source_sentence="méthode de travail générale",
     )
     memory_mcp.memory_create_review()
     root = resolve_memory_home() / pid
@@ -234,7 +234,7 @@ def test_human_apply_via_control_only(tmp_path, monkeypatch):
     memory_mcp.memory_set_profile(pid, "on")
     memory_mcp.memory_propose(
         "preference", "via contrôle", "pref-ctrl", "", "",
-        source_sentence="via contrôle",
+        source_sentence="méthode de travail générale",
     )
     raw = memory_mcp.memory_create_review()
     payload = json.loads(raw)
@@ -265,7 +265,7 @@ def test_off_purges_inflight_reviews():
     pid = _on()
     memory_mcp.memory_propose(
         "preference", "volatil", "pref-vol", "", "",
-        source_sentence="volatil",
+        source_sentence="méthode de travail générale",
     )
     payload = json.loads(memory_mcp.memory_create_review())
     rid = payload["review_id"]
@@ -355,7 +355,7 @@ def test_status_candidate_previews_without_review():
     stmt = "Vivian aime les cèpes en démo"
     memory_mcp.memory_propose(
         "preference", stmt, "pref-cepes", "demo", "",
-        source_sentence=stmt,
+        source_sentence="méthode de travail générale",
     )
     raw = memory_mcp.memory_status()
     assert stmt not in raw
@@ -371,7 +371,7 @@ def test_status_pending_reviews_and_stale():
     pid = _on()
     memory_mcp.memory_propose(
         "preference", "champignons démo", "pref-champ", "demo", "",
-        source_sentence="champignons démo",
+        source_sentence="méthode de travail générale",
     )
     created = json.loads(memory_mcp.memory_create_review())
     rid = created["review_id"]
@@ -408,7 +408,7 @@ def test_status_hides_review_statement_until_grant():
     _on()
     memory_mcp.memory_propose(
         "preference", secret, "pref-hide", "demo", "",
-        source_sentence=secret,
+        source_sentence="méthode de travail générale",
     )
     memory_mcp.memory_create_review()
     locked = memory_mcp.memory_status()

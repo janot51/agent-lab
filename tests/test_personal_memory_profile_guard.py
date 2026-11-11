@@ -339,7 +339,7 @@ def test_mcp_propose_rejects_declared_mode(tmp_path, monkeypatch):
         "",
         origin_mode="declared",
         origin_actor="user",
-        source_sentence="préf démo",
+        source_sentence="méthode de travail générale",
     )
     data = json.loads(out)
     assert data.get("origin", {}).get("mode") == "observed"
