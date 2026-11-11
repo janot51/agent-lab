@@ -10,6 +10,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Protocol
 
@@ -73,11 +74,22 @@ def _base_url() -> str:
 
 
 def base_url_allowed(url: str) -> bool:
-    """HTTPS, ou HTTP seulement vers localhost."""
-    low = (url or "").strip().lower()
-    if low.startswith("https://"):
+    """HTTPS avec un hôte, ou HTTP seulement vers localhost, 127.0.0.1 ou ::1."""
+    raw = (url or "").strip()
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return False
+    if parts.username or parts.password or "@" in parts.netloc:
+        return False
+    host = parts.hostname
+    if not host:
+        return False
+    if parts.scheme == "https":
         return True
-    return low.startswith("http://localhost") or low.startswith("http://127.0.0.1")
+    if parts.scheme == "http" and host in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    return False
 
 
 def _model() -> str:

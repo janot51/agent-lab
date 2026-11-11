@@ -233,6 +233,24 @@ def test_second_model_temperature_and_https(monkeypatch):
     assert not base_url_allowed("http://example.test/v1")
 
 
+def test_base_url_host_is_exact():
+    from scripts.personal_memory.advisor import base_url_allowed
+
+    assert base_url_allowed("https://albert.example/v1")
+    assert base_url_allowed("http://localhost:8000/v1")
+    assert base_url_allowed("http://[::1]:8000/v1")
+    assert base_url_allowed("http://127.0.0.1:8000/v1")
+    for blocked in (
+        "http://localhost.evil.com",
+        "http://localhost@evil.com",
+        "http://127.0.0.1.evil.com",
+        "https://user:secret@albert.example/v1",
+        "https://",
+        "http://evil.com",
+    ):
+        assert base_url_allowed(blocked) is False, blocked
+
+
 def test_unreadable_notes_does_not_block_confirm(tmp_path, monkeypatch):
     import scripts.personal_memory_control as ctrl
 
