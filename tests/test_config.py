@@ -276,8 +276,9 @@ def test_bash_catch_all_denies_before_the_allowlist(built: dict):
     assert keys.index("python *") < keys.index(allow)
     assert "python analysis/*" not in bash
     assert keys.index("*agent-lab*open_source.py*") < keys.index("*personal_memory_control*")
-    assert keys.index("*personal_memory_control*") < keys.index("*..*")
-    assert keys[-1] == "*..*"
+    assert keys.index("*personal_memory_control*") < keys.index("*/..*")
+    assert keys.index("*/..*") < keys.index("*../*")
+    assert keys[-1] == "*~?.py*"
     assert built["permission"]["external_directory"]["*"] == "deny"
 
 
@@ -325,12 +326,16 @@ def test_bash_allowlist_requires_agent_lab_path(built: dict):
 def test_bash_denies_memory_controller_and_dotdot(built: dict):
     """Dernière règle qui matche, comme Permission.evaluate de Kilo (findLast).
 
-    `*agent-lab*extract.py*` autoriserait un chemin qui traverse vers le
-    contrôleur. Le refus est placé après cet allow.
+    kilo_glob convertit l'antislash en slash avant le motif, comme la
+    traduction Kilo 7.8 du dépôt. `cd ..` n'est pas pris par `*/..*` ni
+    `*../*` ; le `*` de tête le refuse encore. `cd ..\\x` devient `cd ../x`.
     """
     bash = built["permission"]["bash"]
     assert bash["*personal_memory_control*"] == "deny"
-    assert bash["*..*"] == "deny"
+    assert bash["*/..*"] == "deny"
+    assert bash["*../*"] == "deny"
+    assert bash["*~?.py*"] == "deny"
+    assert "*..*" not in bash
 
     def last(command: str) -> str | None:
         action = None
@@ -339,21 +344,27 @@ def test_bash_denies_memory_controller_and_dotdot(built: dict):
                 action = act
         return action
 
-    traversal = (
-        r"python C:\Users\janot\agent-lab\scripts\extract.py\.."
-        r"\personal_memory_control.py declare C:\profil"
+    blocked = (
+        r"python C:\Users\janot\agent-lab\scripts\extract.py\..",
+        r"python C:\Users\janot\agent-lab\scripts\extract.py\..\personal_memory_control.py declare C:\profil",
+        "python /home/janot/agent-lab/scripts/extract.py/../x.py",
+        r"cd ..\x",
+        r"python C:\Users\janot\agent-lab\scripts\extract.py --help & python C:\Users\janot\agent-lab\scripts\PERSON~1.PY declare C:\profil",
     )
-    assert kilo_glob(traversal, "*agent-lab*extract.py*")
-    assert last(traversal) == "deny"
-    slash = (
-        "python /home/janot/agent-lab/scripts/extract.py/../"
-        "personal_memory_control.py declare /tmp/profil"
+    for command in blocked:
+        assert last(command) == "deny", command
+    allowed = (
+        r'python C:\Users\janot\agent-lab\scripts\wiki.py search "panne cryostat..."',
+        r'python C:\Users\janot\agent-lab\scripts\mail.py search "Orion... relance"',
+        r"python C:\Users\janot\agent-lab\scripts\extract.py sources\Vega_v1..3.pdf",
     )
-    assert last(slash) == "deny"
-    direct = "python scripts/personal_memory_control.py declare /tmp/profil"
-    assert last(direct) == "deny"
-    plain = r"python C:\Users\janot\agent-lab\scripts\extract.py sources\a.pdf"
-    assert last(plain) == "allow"
+    for command in allowed:
+        assert last(command) == "allow", command
+        assert kilo_glob(command, "*/..*") is False
+        assert kilo_glob(command, "*../*") is False
+    assert kilo_glob("cd ..", "*/..*") is False
+    assert kilo_glob("cd ..", "*../*") is False
+    assert kilo_glob(r"cd ..\x", "*../*") is True
 
 
 def test_qa_is_strictly_read_only(built: dict):
