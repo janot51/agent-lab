@@ -903,6 +903,14 @@ def test_declare_command_is_the_human_channel(profile, tmp_path, monkeypatch, ca
     assert "PROFILE_WARN_MEASURE" in capsys.readouterr().out
     stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
     assert any(row["statement"] == measure for row in stored["entries"])
+    for loose in (
+        "je veux bien que les listes restent courtes",
+        "j'aime savoir que les listes aident",
+    ):
+        assert run(loose) == 0, loose
+        capsys.readouterr()
+        stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+        assert any(row["statement"] == loose for row in stored["entries"])
 
 
 def test_declare_chain_cannot_apply_later(tmp_path, monkeypatch):
