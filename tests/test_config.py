@@ -43,6 +43,81 @@ def kilo_glob(path: str, pattern: str) -> bool:
     return re.fullmatch(regex, path, flags=re.DOTALL | re.IGNORECASE) is not None
 
 
+# Kilo v7.8.28 exclut ces commandes des motifs bash. external_directory les juge.
+_KILO_CWD_COMMANDS = frozenset(
+    {"cd", "chdir", "popd", "pushd", "push-location", "set-location"}
+)
+
+
+def split_shell_approx(command: str) -> list[str]:
+    """Découpe &&, ||, ;, | et & hors guillemets.
+
+    Approximation des essais. Kilo v7.8.28 découpe avec tree-sitter
+    (bash et PowerShell), pas avec cette coupe.
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(command):
+        ch = command[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if command.startswith("&&", i) or command.startswith("||", i):
+            parts.append("".join(buf))
+            buf = []
+            i += 2
+            continue
+        if ch in ";&|":
+            parts.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    parts.append("".join(buf))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _shell_command_name(subcommand: str) -> str:
+    tokens = subcommand.replace("\\", "/").split()
+    if not tokens:
+        return ""
+    return tokens[0].rsplit("/", 1)[-1].casefold()
+
+
+def kilo_bash_decision(command: str, rules: dict) -> str | None:
+    """Une sous-commande, findLast. Un deny bloque toute la ligne.
+
+    None : seules des commandes de dossier (cd, pushd, Set-Location).
+    Kilo les sort des motifs bash et les traite par external_directory.
+    """
+    decisions: list[str] = []
+    for part in split_shell_approx(command):
+        if _shell_command_name(part) in _KILO_CWD_COMMANDS:
+            continue
+        action = None
+        for pattern, act in rules.items():
+            if kilo_glob(part, pattern):
+                action = act
+        if action is not None:
+            decisions.append(str(action))
+    if not decisions:
+        return None
+    if "deny" in decisions:
+        return "deny"
+    return decisions[-1]
+
+
 def last_edit(path: str, edit: dict) -> str | None:
     """Derniere regle qui matche, comme Permission.evaluate de Kilo."""
     action = None
@@ -324,11 +399,11 @@ def test_bash_allowlist_requires_agent_lab_path(built: dict):
 
 
 def test_bash_denies_memory_controller_and_dotdot(built: dict):
-    """Dernière règle qui matche, comme Permission.evaluate de Kilo (findLast).
+    """Une sous-commande, dernière règle (findLast). Un refus bloque toute la ligne.
 
-    kilo_glob convertit l'antislash en slash avant le motif, comme la
-    traduction Kilo 7.8 du dépôt. `cd ..` n'est pas pris par `*/..*` ni
-    `*../*` ; le `*` de tête le refuse encore. `cd ..\\x` devient `cd ../x`.
+    Approximation : découpage sur &&, ||, ;, | et & hors guillemets.
+    Kilo v7.8.28 découpe avec tree-sitter (bash et PowerShell). cd, pushd
+    et Set-Location ne passent pas par les motifs bash : external_directory.
     """
     bash = built["permission"]["bash"]
     assert bash["*personal_memory_control*"] == "deny"
@@ -337,34 +412,34 @@ def test_bash_denies_memory_controller_and_dotdot(built: dict):
     assert bash["*~?.py*"] == "deny"
     assert "*..*" not in bash
 
-    def last(command: str) -> str | None:
-        action = None
-        for pattern, act in bash.items():
-            if kilo_glob(command, pattern):
-                action = act
-        return action
-
     blocked = (
         r"python C:\Users\janot\agent-lab\scripts\extract.py\..",
         r"python C:\Users\janot\agent-lab\scripts\extract.py\..\personal_memory_control.py declare C:\profil",
         "python /home/janot/agent-lab/scripts/extract.py/../x.py",
-        r"cd ..\x",
         r"python C:\Users\janot\agent-lab\scripts\extract.py --help & python C:\Users\janot\agent-lab\scripts\PERSON~1.PY declare C:\profil",
+        r"cd ..\x && python C:\Users\janot\agent-lab\scripts\personal_memory_control.py declare C:\profil",
+        r"Set-Location ..\x ; python C:\Users\janot\agent-lab\scripts\personal_memory_control.py declare C:\profil",
+        r"Get-Content phrase.txt | python C:\Users\janot\agent-lab\scripts\personal_memory_control.py declare C:\profil",
     )
     for command in blocked:
-        assert last(command) == "deny", command
+        assert kilo_bash_decision(command, bash) == "deny", command
     allowed = (
         r'python C:\Users\janot\agent-lab\scripts\wiki.py search "panne cryostat..."',
         r'python C:\Users\janot\agent-lab\scripts\mail.py search "Orion... relance"',
         r"python C:\Users\janot\agent-lab\scripts\extract.py sources\Vega_v1..3.pdf",
+        r'python C:\Users\janot\agent-lab\scripts\wiki.py search "a & b"',
+        r"cd ..\x && python C:\Users\janot\agent-lab\scripts\extract.py sources\a.pdf",
+        r"Push-Location ..\x ; python C:\Users\janot\agent-lab\scripts\extract.py sources\a.pdf",
     )
     for command in allowed:
-        assert last(command) == "allow", command
+        assert kilo_bash_decision(command, bash) == "allow", command
+    for command in allowed[:3]:
         assert kilo_glob(command, "*/..*") is False
         assert kilo_glob(command, "*../*") is False
     assert kilo_glob("cd ..", "*/..*") is False
     assert kilo_glob("cd ..", "*../*") is False
-    assert kilo_glob(r"cd ..\x", "*../*") is True
+    for command in ("cd ..", r"cd ..\x", "pushd ..", r"Set-Location ..\x"):
+        assert kilo_bash_decision(command, bash) is None, command
 
 
 def test_each_agent_bash_allows_only_its_script(built: dict):
