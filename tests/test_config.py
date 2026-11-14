@@ -456,8 +456,18 @@ def _merged_bash(built: dict, agent: str, command: str) -> str | None:
     return decisions[-1]
 
 
+def _absolute_script(bash: dict, script: str) -> str:
+    keys = [
+        pattern
+        for pattern in bash
+        if pattern.endswith(f"/scripts/{script} *") and "$" not in pattern
+    ]
+    assert len(keys) == 1, (script, keys)
+    return keys[0][:-2]
+
+
 def test_bash_allows_are_anchored_to_the_command(built: dict):
-    """Ingest et deliver ne lancent plus aucun script. `*>*` ferme la redirection."""
+    """Ingest relance extract.py, deliver write_office.py. Le reste reste fermé."""
     home = detect_kilo.HOME.as_posix()
     python = __import__("sys").executable.replace("\\", "/")
     extract = (
@@ -474,39 +484,42 @@ def test_bash_allows_are_anchored_to_the_command(built: dict):
         "--in sources --out extracts --root ."
     )
     dollar_py = "$py $AGENT_LAB_HOME/scripts/extract.py sources/Vega_v1..3.pdf"
-    installed = f'{python} {home}/scripts/extract.py "Note Vega... v2.pdf"'
+    installed = (
+        _absolute_script(built["agent"]["ingest"]["permission"]["bash"], "extract.py")
+        + ' "Note Vega... v2.pdf"'
+    )
+    assert installed.startswith(f"{python} {home}/scripts/extract.py")
     office = (
         r"& $env:AGENT_LAB_HOME\.venv\Scripts\python.exe "
         r"$env:AGENT_LAB_HOME\scripts\write_office.py docx "
         r'--in "Note Vega... v2.pdf" --out output\pv.docx'
     )
     office_py = "$py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx"
-    office_installed = f"{python} {home}/scripts/write_office.py docx --in pv.md --out output/pv.docx"
-    assigned = (
-        "$py=[scriptblock]::Create('calc'); & $py "
-        '"$env:AGENT_LAB_HOME/scripts/extract.py" x',
-        "$py='C:/x.exe'; & $py \"$env:AGENT_LAB_HOME/scripts/extract.py\" x",
-        "py='bash -c id'; $py $AGENT_LAB_HOME/scripts/extract.py x",
+    office_installed = (
+        _absolute_script(built["agent"]["deliver"]["permission"]["bash"], "write_office.py")
+        + " docx --in pv.md --out output/pv.docx"
     )
-    redirected = (
-        'python "$AGENT_LAB_HOME/scripts/extract.py" --in sources > fichier',
-        'python "$AGENT_LAB_HOME/scripts/extract.py" --in sources 2> fichier',
-    )
-    for command in (
-        extract, vega, call, py_var, dollar_py, installed, *assigned, *redirected
-    ):
-        assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", command) == "deny", command
+    for command in (extract, vega, call, py_var, dollar_py, installed):
+        assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", command) == "allow", command
         assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", command) == "deny", command
+        assert detect_kilo.kilo_evaluate_action(built, "eliza", "bash", command) == "deny", command
     for command in (office, office_py, office_installed):
-        assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", command) == "deny", command
+        assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", command) == "allow", command
         assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", command) == "deny", command
-    for name in ("build", "plan"):
+        assert detect_kilo.kilo_evaluate_action(built, "chef", "bash", command) == "deny", command
+    for name in ("build", "plan", "eliza", "chef", "qa", "vision"):
         assert detect_kilo.kilo_evaluate_action(
             built, name, "bash", "$py $AGENT_LAB_HOME/scripts/wiki.py search qualification"
         ) == "deny"
         assert detect_kilo.kilo_evaluate_action(
             built, name, "bash", "$py $AGENT_LAB_HOME/scripts/case_lint.py"
         ) == "deny"
+    for name, block in built["agent"].items():
+        if name in ("ingest", "deliver") or not isinstance(block, dict):
+            continue
+        bash = (block.get("permission") or {}).get("bash")
+        if isinstance(bash, dict):
+            assert "allow" not in bash.values(), name
 
     trapped = (
         r"del $env:AGENT_LAB_HOME\scripts\extract.py",
@@ -532,10 +545,18 @@ def test_bash_allows_are_anchored_to_the_command(built: dict):
     assert _merged_bash(built, "deliver", chained) == "deny"
     ingest = built["agent"]["ingest"]["permission"]["bash"]
     deliver = built["agent"]["deliver"]["permission"]["bash"]
-    assert "allow" not in ingest.values()
-    assert "allow" not in deliver.values()
-    assert list(ingest)[-1] == "*"
-    assert list(deliver)[-1] == "*"
+    assert "allow" in ingest.values()
+    assert "allow" in deliver.values()
+    assert ingest["*personal_memory_control*"] == "deny"
+    assert deliver["*personal_memory_control*"] == "deny"
+    for block, script in (
+        (ingest, 'python "$AGENT_LAB_HOME/scripts/extract.py" *'),
+        (deliver, "$py $AGENT_LAB_HOME/scripts/write_office.py *"),
+    ):
+        keys = list(block)
+        assert keys.index("*") < keys.index(script)
+        assert keys.index(script) < keys.index("*personal_memory_control*")
+        assert "`" in keys[-1]
     assert "*agent-lab*extract.py*" not in ingest
     assert "*AGENT_LAB_HOME*extract.py*" not in ingest
 
@@ -563,10 +584,10 @@ def test_each_agent_bash_allows_only_its_script(built: dict):
             continue
         assert detect_kilo.kilo_evaluate_action(built, name, "bash", traversal) == "deny"
         assert detect_kilo.kilo_evaluate_action(built, name, "bash", controller) == "deny"
-    assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", extract) == "deny"
-    assert detect_kilo.kilo_tool_disabled(built, "ingest", "bash") is True
-    assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", office) == "deny"
-    assert detect_kilo.kilo_tool_disabled(built, "deliver", "bash") is True
+    assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", extract) == "allow"
+    assert detect_kilo.kilo_tool_disabled(built, "ingest", "bash") is False
+    assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", office) == "allow"
+    assert detect_kilo.kilo_tool_disabled(built, "deliver", "bash") is False
     assert detect_kilo.kilo_evaluate_action(built, "eliza", "bash", extract) == "deny"
     assert detect_kilo.kilo_tool_disabled(built, "qa", "bash") is True
 

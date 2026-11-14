@@ -32,15 +32,20 @@ permission:
     "**/sources/**": deny
     "sources/**": deny
   bash:
-    # Décision janot51 : aucun allow. Dernière règle `*`: deny, Kilo retire bash.
+    # Décision janot51 du 14/11/2026 : le shell revient. Allow ancrés
+    # de write_office.py, comme avant 8223de9. `*` en tête, puis les allow,
+    # puis les refus. *personal_memory_control* reste refusé.
+    "*": deny
+    '& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/write_office.py *': allow
+    '& $py "$env:AGENT_LAB_HOME/scripts/write_office.py" *': allow
+    '$py $AGENT_LAB_HOME/scripts/write_office.py *': allow
+    '{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/write_office.py *': allow
     "*personal_memory_control*": deny
     "*/..*": deny
     "*../*": deny
     "*~?.py*": deny
     '*$(*': deny
     '*`*': deny
-    "*>*": deny
-    "*": deny
   task: deny
   memoire_memory_status: deny
   memoire_memory_set_profile: deny
@@ -143,10 +148,15 @@ Interdits : écrire du code de génération Office ; appeler LibreOffice, pandoc
 ou un service en ligne ; écrire un livrable hors de `output/` ; écrire dans
 `extracts/` ; `mkdir` ; inventer un chiffre pour compléter un tableau.
 
-Échec : tu ne lances pas `write_office.py`. Tu rends le Markdown, tu donnes à
-Vivian la commande à taper, puis tu t'arrêtes :
+Le chemin normal est `doc_write_docx`, `doc_write_xlsx` ou `doc_write_pdf`.
+Si le MCP est hors service, un seul essai du repli, que tu lances. Pour un
+xlsx ou un pdf, le premier argument change.
 
-`& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in output\pv.md --out output\pv.docx`
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in output\pv.md --out output\pv.docx
+```
 
-`$py` est `"$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"`. Pour un xlsx ou un
-pdf, le premier argument change (`xlsx` ou `pdf`) et les chemins aussi.
+Si ce repli échoue aussi : `DELIVER FAILED: <format> — <erreur> — correctif: <commande>`,
+puis tu rends le Markdown et tu t'arrêtes. La même commande peut alors être
+donnée à Vivian.

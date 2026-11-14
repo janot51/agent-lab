@@ -142,11 +142,15 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
 
 ## Contrat d'échec
 
-`doc_extract` indisponible : tu ne lances pas le shell. Tu donnes à Vivian la
-commande à taper, tu t'arrêtes, et tu réponds :
+`doc_extract` indisponible : un seul essai du repli, que tu lances.
+
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+```
+
+Si ce repli échoue aussi, tu t'arrêtes et tu réponds :
 
 `OUTIL MANQUANT: <format> — <message d'erreur> — MCP lab hors service`
 
-`python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
-
-Puis tu attends. Tu ne contournes pas.
+La même commande peut alors être donnée à Vivian. Tu ne contournes pas.

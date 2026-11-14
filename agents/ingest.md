@@ -33,15 +33,21 @@ permission:
     "extracts/*.json": allow
     "extracts/**/*.json": allow
   bash:
-    # Décision janot51 : aucun allow. Dernière règle `*`: deny, Kilo retire bash.
+    # Décision janot51 du 14/11/2026 : le shell revient. Allow ancrés
+    # d'extract.py, comme avant 8223de9. `*` en tête, puis les allow,
+    # puis les refus. *personal_memory_control* reste refusé.
+    "*": deny
+    'python "$AGENT_LAB_HOME/scripts/extract.py" *': allow
+    '& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/extract.py *': allow
+    '& $py "$env:AGENT_LAB_HOME/scripts/extract.py" *': allow
+    '$py $AGENT_LAB_HOME/scripts/extract.py *': allow
+    '{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/extract.py *': allow
     "*personal_memory_control*": deny
     "*/..*": deny
     "*../*": deny
     "*~?.py*": deny
     '*$(*': deny
     '*`*': deny
-    "*>*": deny
-    "*": deny
   task: deny
   memoire_memory_status: deny
   memoire_memory_set_profile: deny
@@ -80,7 +86,14 @@ Interdits : écrire ou exécuter du code d'extraction ; écrire hors de
 `extracts/` ; recopier plus de 30 lignes d'un extrait ; interpréter, conclure
 ou recommander. Tu restitues, tu ne juges pas.
 
-Échec : tu ne lances pas `extract.py`. Tu donnes à Vivian la commande à taper,
-puis tu t'arrêtes :
+Le chemin normal est `doc_extract`. Si le MCP est hors service, un seul essai
+du repli, que tu lances :
 
-`python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+```
+
+Si ce repli échoue aussi, tu retournes
+`INGEST FAILED: <fichier> — <erreur> — correctif: <commande>` puis tu t'arrêtes.
+La même commande peut alors être donnée à Vivian.

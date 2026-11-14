@@ -294,14 +294,13 @@
       "powershell *": "deny",
       "cmd *": "deny",
       "pandoc *": "deny",
-      // Décision janot51 : plus aucun allow de script. Les formes $py,
-      // $AGENT_LAB_HOME, $env:AGENT_LAB_HOME et le chemin absolu
-      // d'installation ne servaient qu'à l'humain ou aux agents intégrés.
-      // Ingest et deliver passent par le MCP. Le repli se dicte à Vivian.
+      // Décision janot51 du 14/11/2026 : pas d'allow de script ici.
+      // Ingest et deliver portent les leurs dans leur fiche. Les agents
+      // intégrés restent sans allow, ce point n'est pas tranché.
       // Kilo 7.8.28 découpe les sous-commandes (tree-sitter). findLast.
       // Un refus bloque toute la demande. cd, pushd et Set-Location :
-      // external_directory, pas ces motifs. Kilo n'évalue pas les
-      // affectations et ne contrôle pas les redirections : `*>*` les ferme.
+      // external_directory, pas ces motifs. `*>*` ferme les redirections
+      // tant qu'un allow d'agent plus tard ne reprend pas la commande.
       "*personal_memory_control*": "deny",
       "*/..*": "deny",
       "*../*": "deny",
