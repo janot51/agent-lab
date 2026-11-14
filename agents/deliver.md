@@ -32,14 +32,19 @@ permission:
     "**/sources/**": deny
     "sources/**": deny
   bash:
-    # `*` en tête. Sinon findLast laisse le refus en dernier et Kilo retire bash.
-    # Les refus après l'allow : les règles de l'agent suivent les règles globales.
+    # `*` en tête. Allow ancrés en début de commande, puis les refus.
+    # Formes documentées de write_office.py (docs/depannage.md, docs/reference.md).
     "*": deny
-    "*agent-lab*write_office.py*": allow
+    '& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/write_office.py *': allow
+    '& $py "$env:AGENT_LAB_HOME/scripts/write_office.py" *': allow
+    '$py $AGENT_LAB_HOME/scripts/write_office.py *': allow
+    '{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/write_office.py *': allow
     "*personal_memory_control*": deny
     "*/..*": deny
     "*../*": deny
     "*~?.py*": deny
+    '*$(*': deny
+    '*`*': deny
   task: deny
   memoire_memory_status: deny
   memoire_memory_set_profile: deny
