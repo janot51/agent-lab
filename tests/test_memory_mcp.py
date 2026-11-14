@@ -85,7 +85,7 @@ def _seed_pref(profile_id: str) -> None:
 
     store = ReviewStore(root)
     store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
-    prof.apply_review(rid)
+    prof.apply_review(rid, from_declare=True)
 
 
 def test_F01_no_persist_without_human_apply():
@@ -131,7 +131,7 @@ def test_forget_prepare_rejects_review_id():
     rid = prof.create_review([{"op": "add", "entry": _entry("pref-forget-mcp", "listes courtes")}])
     store = ReviewStore(root)
     store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
-    prof.apply_review(rid)
+    prof.apply_review(rid, from_declare=True)
     out = memory_mcp.memory_forget_prepare("review-demo-faux0001")
     assert "ECHEC" in out and "FORGET_ID_IS_REVIEW" in out
 
@@ -307,7 +307,7 @@ def test_mcp_successive_context_budget_new_chars():
         )
         store = ReviewStore(root)
         store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
-        prof.apply_review(rid)
+        prof.apply_review(rid, from_declare=True)
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile(pid, "on")
     memory_mcp.memory_grant_read_access()
@@ -449,7 +449,7 @@ def test_context_profile_entries_total_excludes_contested_obsolete():
         rid = prof.create_review([{"op": "add", "entry": ent}])
         store = ReviewStore(root)
         store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
-        prof.apply_review(rid)
+        prof.apply_review(rid, from_declare=True)
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile(pid, "on")
     memory_mcp.memory_grant_read_access()

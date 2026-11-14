@@ -298,7 +298,7 @@ def test_forget_mcp_requires_grant(tmp_path, monkeypatch):
     rid = prof.create_review([{"op": "add", "entry": _entry("pref-fmcp", "secret demo")}])
     store = ReviewStore(root)
     store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
-    prof.apply_review(rid)
+    prof.apply_review(rid, from_declare=True)
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile("person-demo-forget", "on")
     out = memory_mcp.memory_forget_prepare("pref-fmcp")
@@ -319,7 +319,7 @@ def test_forget_mcp_no_statement_leak(tmp_path, monkeypatch):
     rid = prof.create_review([{"op": "add", "entry": _entry("pref-fg2", stmt)}])
     store = ReviewStore(root)
     store.mark_human_confirmed(rid, f"CONFIRMER {store.load(rid).digest[:8]}")
-    prof.apply_review(rid)
+    prof.apply_review(rid, from_declare=True)
     memory_mcp.reset_state_for_tests()
     memory_mcp.memory_set_profile("person-demo-fg2", "on")
     memory_mcp.memory_grant_read_access()
@@ -1649,6 +1649,50 @@ def test_restore_refuses_changed_declared_line(tmp_path, monkeypatch, capsys):
     snap = _replace(profile, allowed)
     assert _confirm_apply(monkeypatch, ctrl, root, snap.review_id, snap.digest) == 0
     assert profile.load()["entries"][0]["statement"] == "je préfère les marges larges"
+
+
+def test_refused_review_cannot_be_confirmed_then_applied(tmp_path, monkeypatch, capsys):
+    """Le refus précède CONFIRMER. apply_review refuse même une revue confirmée."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.review import ReviewError
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-bloque"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(
+        profile,
+        _entry(
+            "pref-vega",
+            "je préfère les schémas",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "evt-vega"},
+        ),
+    )
+    incoming = json.loads(json.dumps(profile.load()))
+    incoming["entries"][0]["origin"] = {
+        "mode": "declared",
+        "actor": "user",
+        "event_ref": "evt-vega",
+    }
+    snap = _replace(profile, incoming)
+
+    def readline(self) -> str:
+        raise AssertionError("CONFIRMER demandé")
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", type("S", (), {"readline": staticmethod(readline)})())
+    monkeypatch.setattr(sys, "argv", ["personal_memory_control.py", str(root), snap.review_id])
+    assert ctrl.main() == 1
+    assert "Restauration refusée" in capsys.readouterr().err
+    assert not (ReviewStore(root).dir / f"{snap.review_id}.confirmed").is_file()
+
+    profile.human_confirm_review(snap.review_id, f"CONFIRMER {snap.digest[:8]}")
+    with pytest.raises(ReviewError, match="Restauration refusée"):
+        profile.apply_review(snap.review_id)
+    with pytest.raises(ReviewError, match="Restauration refusée"):
+        profile.apply_review_replace(snap.review_id)
+    assert profile.load()["entries"][0]["origin"]["mode"] == "observed"
 
 
 def test_propose_candidate_has_no_trusted_human_argument(profile):

@@ -211,11 +211,23 @@ class PersonalMemoryProfile:
     def human_confirm_review(self, review_id: str, confirmation: str) -> None:
         self.reviews.mark_human_confirmed(review_id, confirmation)
 
-    def apply_review(self, review_id: str, *, approved: bool | None = None) -> dict[str, Any]:
+    def apply_review(
+        self,
+        review_id: str,
+        *,
+        approved: bool | None = None,
+        from_declare: bool = False,
+    ) -> dict[str, Any]:
         self._require_on()
         doc = self.load()
         snap = self.reviews.load(review_id)
-        self.reviews.assert_applyable(snap, doc, approved_flag=approved, review_id=review_id)
+        self.reviews.assert_applyable(
+            snap,
+            doc,
+            approved_flag=approved,
+            review_id=review_id,
+            from_declare=from_declare,
+        )
         new_doc = apply_operations(
             doc, snap.operations, review_ref=snap.review_id, review_digest=snap.digest
         )
@@ -360,8 +372,10 @@ class PersonalMemoryProfile:
         ]
         return self.create_review(ops)
 
-    def apply_review_replace(self, review_id: str, *, approved: bool | None = None) -> dict[str, Any]:
-        return self.apply_review(review_id, approved=approved)
+    def apply_review_replace(
+        self, review_id: str, *, approved: bool | None = None, from_declare: bool = False
+    ) -> dict[str, Any]:
+        return self.apply_review(review_id, approved=approved, from_declare=from_declare)
 
     def import_bundle(self, src_dir: Path, *, allow_resurrect_ids: frozenset[str] | None = None) -> str:
         return self.prepare_import_review(src_dir, allow_resurrect_ids=allow_resurrect_ids)

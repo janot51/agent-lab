@@ -42,17 +42,6 @@ def _print_advisor(operations: list) -> None:
         print("Avis indisponible")
 
 
-def _review_is_declared(snap) -> bool:
-    from scripts.personal_memory.review import snapshot_is_declared
-
-    return snapshot_is_declared(
-        {
-            "origin_channel": getattr(snap, "origin_channel", ""),
-            "operations": snap.operations,
-        }
-    )
-
-
 def _require_tty() -> bool:
     """Vrai seulement si stdin est un terminal. Les tests remplacent cette fonction."""
     if sys.stdin.isatty():
@@ -203,7 +192,7 @@ def _declare_main(argv: list[str]) -> int:
         ReviewStore(args.profile_root).mark_human_confirmed(
             snap.review_id, f"CONFIRMER {snap.digest[:8]}"
         )
-        profile.apply_review_replace(snap.review_id)
+        profile.apply_review_replace(snap.review_id, from_declare=True)
         applied = True
         print("Préférence enregistrée.")
         return 0
@@ -241,39 +230,10 @@ def main() -> int:
     profile = PersonalMemoryProfile(args.profile_root)
     profile.activate()
     snap = store.resolve(args.review_id)
-    if args.apply and _review_is_declared(snap):
-        print(
-            "Revue d'origine déclarée : --apply ne l'applique pas. "
-            "Seule la commande declare, dans la même exécution, enregistre cette phrase.",
-            file=sys.stderr,
-        )
+    reason = store.block_reason(snap, profile.load())
+    if reason:
+        print(_safe(reason), file=sys.stderr)
         return 1
-    if args.apply:
-        from scripts.personal_memory.review import declared_entries_missing
-
-        missing = declared_entries_missing(snap.operations, profile.load())
-        if missing:
-            labels = [
-                str(row.get("statement") or row.get("id") or "entrée")
-                for row in missing
-            ]
-            shown = " ; ".join(_safe(label) for label in labels[:3])
-            if len(labels) > 3:
-                shown += f" ; et {len(labels) - 3} autre(s)"
-            kind = (
-                "Import refusé"
-                if any(
-                    isinstance(op, dict) and op.get("op") == "import_metadata"
-                    for op in snap.operations
-                )
-                else "Restauration refusée"
-            )
-            print(
-                f"{kind} : la préférence déclarée « {shown} » ne correspond pas "
-                "au profil. La revue est conservée.",
-                file=sys.stderr,
-            )
-            return 1
     print(f"Revue {snap.review_id}")
     for op in snap.operations:
         if op.get("op") == "delete" and op.get("statement"):

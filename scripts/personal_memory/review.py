@@ -356,6 +356,51 @@ class ReviewStore:
             raise ReviewError("approbation humaine absente")
         atomic_write_text(self._consumed_path(review_id), snap.digest[:16] + "\n")
 
+    def block_reason(
+        self,
+        snap: ReviewSnapshot,
+        doc: dict[str, Any],
+        *,
+        from_declare: bool = False,
+    ) -> str | None:
+        """Refus d'une revue declare ou d'une ligne déclarée qui ne correspond pas.
+
+        from_declare ne couvre que l'enregistrement de la commande declare,
+        dans la même exécution. La comparaison de ligne reste active.
+        """
+        if not from_declare and snapshot_is_declared(
+            {
+                "origin_channel": snap.origin_channel,
+                "operations": snap.operations,
+            }
+        ):
+            return (
+                "Revue d'origine déclarée : --apply ne l'applique pas. "
+                "Seule la commande declare, dans la même exécution, "
+                "enregistre cette phrase."
+            )
+        missing = declared_entries_missing(snap.operations, doc)
+        if not missing:
+            return None
+        labels = [
+            str(row.get("statement") or row.get("id") or "entrée") for row in missing
+        ]
+        shown = " ; ".join(labels[:3])
+        if len(labels) > 3:
+            shown += f" ; et {len(labels) - 3} autre(s)"
+        kind = (
+            "Import refusé"
+            if any(
+                isinstance(op, dict) and op.get("op") == "import_metadata"
+                for op in snap.operations
+            )
+            else "Restauration refusée"
+        )
+        return (
+            f"{kind} : la préférence déclarée « {shown} » ne correspond pas "
+            "au profil. La revue est conservée."
+        )
+
     def assert_applyable(
         self,
         snap: ReviewSnapshot,
@@ -363,6 +408,7 @@ class ReviewStore:
         *,
         approved_flag: bool | None = None,
         review_id: str | None = None,
+        from_declare: bool = False,
     ) -> None:
         if approved_flag is not None:
             raise ReviewError("approbation booléenne interdite")
@@ -378,6 +424,9 @@ class ReviewStore:
         if snap.expected_revision != doc.get("revision"):
             raise ReviewError("révision différente")
         snap.verify_digest()
+        reason = self.block_reason(snap, doc, from_declare=from_declare)
+        if reason:
+            raise ReviewError(reason)
 
     def clear_volatile(self) -> None:
         if not self.dir.is_dir():

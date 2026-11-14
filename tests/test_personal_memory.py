@@ -66,7 +66,7 @@ def _add(profile: PersonalMemoryProfile, entry: dict) -> dict:
     profile.propose_candidate(entry)
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    return profile.apply_review(rid)
+    return profile.apply_review(rid, from_declare=True)
 
 
 def _forget(profile: PersonalMemoryProfile, entry_id: str) -> dict:
@@ -142,7 +142,7 @@ def test_A01_retention_epistemic_independent(profile):
     profile.propose_candidate(e)
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    doc = profile.apply_review(rid)
+    doc = profile.apply_review(rid, from_declare=True)
     assert doc["entries"][-1]["epistemic"]["state"] == "documented"
 
 
@@ -380,7 +380,7 @@ def test_R05_double_apply(profile):
     profile.propose_candidate(_entry("pref-r05", "demo"))
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    profile.apply_review(rid)
+    profile.apply_review(rid, from_declare=True)
     with pytest.raises(ReviewError, match="consommée"):
         profile.apply_review(rid)
 
@@ -534,8 +534,9 @@ def test_D07_resurrect_with_allow(profile, profile_root):
     (profile_root / "memory.json.bak").write_text(json.dumps(bak), encoding="utf-8")
     rid = profile.restore_from_backup_prepare(allow_deleted_ids=frozenset({"pref-d07"}))
     _human_confirm(profile, rid)
-    profile.apply_review_replace(rid)
-    assert any(e["id"] == "pref-d07" for e in profile.load()["entries"])
+    with pytest.raises(ReviewError, match="Restauration refusée"):
+        profile.apply_review_replace(rid)
+    assert not any(e["id"] == "pref-d07" for e in profile.load()["entries"])
 
 
 def test_D08_import_merge_deleted_register(profile, tmp_path):
@@ -739,7 +740,7 @@ def test_R11_replay_consumed_refused(profile):
     profile.propose_candidate(_entry("pref-r11", "demo"))
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    profile.apply_review(rid)
+    profile.apply_review(rid, from_declare=True)
     with pytest.raises(ReviewError, match="consommée"):
         profile.apply_review(rid)
 
