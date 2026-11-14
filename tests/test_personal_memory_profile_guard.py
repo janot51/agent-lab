@@ -118,7 +118,7 @@ def test_C2bis_lesson_recopying_source_refused(profile):
 
 
 def test_C2bis_pure_preference_accepted(profile):
-    stmt = "je préfère qu'on vérifie d'abord les marges avec un cas concret"
+    stmt = "je préfère vérifier d'abord les marges avec un cas concret"
     doc = _add(profile, _entry("pref-c2f", stmt))
     assert any(e["statement"] == stmt for e in doc["entries"])
 
@@ -1008,7 +1008,7 @@ def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
     )
     accepted = (
         "je veux confirmer avant chaque envoi",
-        "je préfère qu'on me demande de confirmer",
+        "je veux bien qu'on me demande de confirmer",
         "je préfère les dates 2024 2025",
         "je préfère le format ISO 8601 2004",
         "je préfère le code 12 34 56 78",
@@ -1099,6 +1099,63 @@ def test_declare_refuses_control_and_confirm_lookalikes(tmp_path, monkeypatch):
         if not (folder / f"{path.name[: -len('.snapshot.json')]}.consumed").is_file()
     ]
     assert pending == []
+
+
+def test_declare_rejects_qu_on_glued_to_the_marker(tmp_path, monkeypatch):
+    """« qu' » collé au marqueur est refusé. « bien » devant « qu'on » passe."""
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-quon"
+    PersonalMemoryProfile(root).activate()
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    refused = (
+        "je préfère qu'on livre le cryostat lundi",
+        "je préfère qu\u2019on livre le cryostat lundi",
+        "je veux qu'on livre le cryostat lundi",
+        "je veux qu\u2019on livre le cryostat lundi",
+        "je préfère qu'on me demande de confirmer",
+    )
+    for phrase in refused:
+        monkeypatch.setattr(
+            sys,
+            "stdin",
+            type("S", (), {"readline": lambda self, phrase=phrase: phrase + "\n"})(),
+        )
+        monkeypatch.setattr(
+            sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+        )
+        assert ctrl.main() == 1, phrase
+        assert list(ReviewStore(root).dir.glob("*.snapshot.json")) == []
+        stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+        assert all(row["statement"] != phrase for row in stored["entries"])
+
+    kept = "je veux bien qu'on me demande de confirmer"
+
+    class Confirming:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return kept + "\n"
+            pending = [
+                path
+                for path in ReviewStore(root).dir.glob("*.snapshot.json")
+                if not path.name.endswith(".consumed")
+            ]
+            data = json.loads(pending[0].read_text(encoding="utf-8"))
+            return f"CONFIRMER {data['digest'][:8]}\n"
+
+    monkeypatch.setattr(sys, "stdin", Confirming())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+    )
+    assert ctrl.main() == 0
+    stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert any(row["statement"] == kept for row in stored["entries"])
 
 
 def test_apply_refuses_rewritten_declared_origin(tmp_path, monkeypatch, capsys):
