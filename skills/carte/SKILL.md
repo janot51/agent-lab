@@ -26,6 +26,29 @@ sont ceux du projet. Le code n'en connaît aucun.
 | `activites` | Événement daté. Une feuille ouverte est une affaire | Jamais depuis une autre affaire |
 | `pilotage` | Contrat, planning | Absent, sauf question contractuelle |
 
+## Mise en place du projet
+
+Le projet carte se reconnaît par un `projet.json` à la racine voulue, pas
+dans l'affaire. Tu ne l'écris pas. Vivian le pose à la main : aucun outil
+ne le génère. L'arbre des dossiers est dans `docs/usage.md` (Ranger le
+projet). Format minimal :
+
+```json
+{
+  "roles": {
+    "reference": ["reference"],
+    "sujets": ["sujets"],
+    "activites": ["activites"],
+    "pilotage": ["pilotage"]
+  }
+}
+```
+
+Au moins un chemin dans `reference`, `sujets` ou `activites`. `"ignore"`
+est facultatif. La recherche remonte depuis l'affaire jusqu'au home, pas
+plus haut. Le dossier `.agent-lab` est une autre borne (mémoire, Envoyer
+vers) : ce n'est pas le marqueur carte.
+
 L'activité garde le récit daté. Le sujet garde l'énoncé durable. On n'ancre
 qu'un fichier choisi, jamais un dossier.
 
@@ -85,7 +108,9 @@ Pas de base vectorielle.
    Tu t'arrêtes. Tu ne lances pas de python.
 
 Sans `projet.json` au-dessus de l'affaire : tu le dis, tu restes dans
-l'affaire. Tu n'inventes pas un marqueur.
+l'affaire. Tu cites le geste : le poser à la main à la racine du projet,
+pas dans l'affaire, avec au moins un des trois rôles. Tu n'inventes pas
+un marqueur et tu n'écris pas le fichier.
 
 ## Confiance
 

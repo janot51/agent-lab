@@ -235,7 +235,11 @@ d’abord.
 
 Une fois par projet, pas à chaque affaire. Les noms de dossiers sont les
 tiens. Le fichier `projet.json`, à la racine, dit à l’assistant lequel est
-quoi.
+quoi. Tu le poses à la main : aucun outil ne le génère. Le dossier
+`.agent-lab` est une autre borne, aussi à la main : registre des affaires
+(mémoire, Envoyer vers). Ce n’est pas le marqueur carte. Les deux se posent
+une fois, à la création du projet. La carte peut ensuite écrire un cache
+sous `.agent-lab/` ; ça ne crée pas le projet.
 
 ```text
 projet/
