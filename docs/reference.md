@@ -241,6 +241,11 @@ dupliqué (`--title ignore` sur stderr).
 
 ## CLI de repli
 
+Ces commandes sont pour Vivian. Aucun agent ne les lance. Ingest appelle
+`doc_extract`. Deliver appelle `doc_write_docx`, `doc_write_xlsx` ou
+`doc_write_pdf`. Si le MCP est hors service, l'agent copie la commande dans
+le chat et s'arrête.
+
 `$py` = `$AGENT_LAB_HOME/.venv/Scripts/python.exe` (Windows).
 
 ```

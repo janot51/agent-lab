@@ -33,21 +33,15 @@ permission:
     "extracts/*.json": allow
     "extracts/**/*.json": allow
   bash:
-    # `*` en tête. Les allow sont ancrés en début de commande, puis les refus.
-    # Sinon findLast laisse un refus en dernier et Kilo retire bash, ou un
-    # allow trop large rouvre extract.py/../, un nom court, $( ) ou un accent grave.
-    "*": deny
-    'python "$AGENT_LAB_HOME/scripts/extract.py" *': allow
-    '& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/extract.py *': allow
-    '& $py "$env:AGENT_LAB_HOME/scripts/extract.py" *': allow
-    '$py $AGENT_LAB_HOME/scripts/extract.py *': allow
-    '{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/extract.py *': allow
+    # Décision janot51 : aucun allow. Dernière règle `*`: deny, Kilo retire bash.
     "*personal_memory_control*": deny
     "*/..*": deny
     "*../*": deny
     "*~?.py*": deny
     '*$(*': deny
     '*`*': deny
+    "*>*": deny
+    "*": deny
   task: deny
   memoire_memory_status: deny
   memoire_memory_set_profile: deny
@@ -86,5 +80,7 @@ Interdits : écrire ou exécuter du code d'extraction ; écrire hors de
 `extracts/` ; recopier plus de 30 lignes d'un extrait ; interpréter, conclure
 ou recommander. Tu restitues, tu ne juges pas.
 
-Échec : après un seul essai du repli `extract.py`, tu retournes
-`INGEST FAILED: <fichier> — <erreur> — correctif: <commande>` puis tu t'arrêtes.
+Échec : tu ne lances pas `extract.py`. Tu donnes à Vivian la commande à taper,
+puis tu t'arrêtes :
+
+`python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`

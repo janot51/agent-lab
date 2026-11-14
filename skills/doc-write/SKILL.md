@@ -200,6 +200,10 @@ Tool d'écriture indisponible :
 
 `OUTIL MANQUANT: écriture <format> — <erreur> — MCP lab hors service`
 
-Tu remets alors le Markdown à l'utilisateur et tu t'arrêtes. Tu ne lances pas
-de python. Un Markdown livré est un résultat ; un `.docx` bricolé à la main
-est une dette.
+Tu remets alors le Markdown à Vivian et tu lui donnes la commande à taper.
+Tu ne la lances pas. Un Markdown livré est un résultat ; un `.docx` bricolé
+à la main est une dette.
+
+`& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in output\pv.md --out output\pv.docx`
+
+`$py` est `"$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"`.

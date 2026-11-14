@@ -294,42 +294,21 @@
       "powershell *": "deny",
       "cmd *": "deny",
       "pandoc *": "deny",
-      // Motifs ancrés en début de commande, écrits avec /. Kilo convertit
-      // \ en / avant le motif. Une sous-chaîne ne suffit plus.
-      // Formes documentées : AGENTS.case.md, docs/depannage.md,
-      // docs/reference.md, docs/usage.md. {{PYTHON}} et {{AGENT_LAB_HOME}}
-      // deviennent le chemin absolu à l'installation.
+      // Décision janot51 : plus aucun allow de script. Les formes $py,
+      // $AGENT_LAB_HOME, $env:AGENT_LAB_HOME et le chemin absolu
+      // d'installation ne servaient qu'à l'humain ou aux agents intégrés.
+      // Ingest et deliver passent par le MCP. Le repli se dicte à Vivian.
       // Kilo 7.8.28 découpe les sous-commandes (tree-sitter). findLast.
       // Un refus bloque toute la demande. cd, pushd et Set-Location :
-      // external_directory, pas ces motifs.
-      "python \"$AGENT_LAB_HOME/scripts/extract.py\" *": "allow",
-      "& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/extract.py *": "allow",
-      "& $py \"$env:AGENT_LAB_HOME/scripts/extract.py\" *": "allow",
-      "$py $AGENT_LAB_HOME/scripts/extract.py *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/extract.py *": "allow",
-      "& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/write_office.py *": "allow",
-      "& $py \"$env:AGENT_LAB_HOME/scripts/write_office.py\" *": "allow",
-      "$py $AGENT_LAB_HOME/scripts/write_office.py *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/write_office.py *": "allow",
-      "& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/case_lint.py *": "allow",
-      "& $py \"$env:AGENT_LAB_HOME/scripts/case_lint.py\" *": "allow",
-      "$py $AGENT_LAB_HOME/scripts/case_lint.py *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/case_lint.py *": "allow",
-      "& $py \"$env:AGENT_LAB_HOME/scripts/wiki.py\" *": "allow",
-      "$py $AGENT_LAB_HOME/scripts/wiki.py *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/wiki.py *": "allow",
-      "$py $AGENT_LAB_HOME/scripts/stage_image.py *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/stage_image.py *": "allow",
-      "$py $AGENT_LAB_HOME/scripts/render_pages.py *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/render_pages.py *": "allow",
-      "python \"$env:AGENT_LAB_HOME/scripts/mail.py\" *": "allow",
-      "{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/mail.py *": "allow",
+      // external_directory, pas ces motifs. Kilo n'évalue pas les
+      // affectations et ne contrôle pas les redirections : `*>*` les ferme.
       "*personal_memory_control*": "deny",
       "*/..*": "deny",
       "*../*": "deny",
       "*~?.py*": "deny",
       "*$(*": "deny",
-      "*`*": "deny"
+      "*`*": "deny",
+      "*>*": "deny"
     },
     // `*` refuse de sortir du dossier ouvert. Le dépôt du harnais vient
     // après : Eliza peut le lire. L'écriture y est re-fermée dans sa fiche,

@@ -142,8 +142,11 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
 
 ## Contrat d'échec
 
-`doc_extract` indisponible et repli CLI en échec → tu t'arrêtes et tu réponds :
+`doc_extract` indisponible : tu ne lances pas le shell. Tu donnes à Vivian la
+commande à taper, tu t'arrêtes, et tu réponds :
 
 `OUTIL MANQUANT: <format> — <message d'erreur> — MCP lab hors service`
+
+`python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
 
 Puis tu attends. Tu ne contournes pas.

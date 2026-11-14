@@ -129,7 +129,8 @@ En cas de blocage : rester dans l'affaire, proposer de continuer le web seul
 
 ## Repli MCP down
 
-Jamais un script dans l'affaire. Depuis la racine de l'affaire :
+Jamais un script dans l'affaire. Aucun agent ne lance ce bloc : il le donne
+à Vivian, qui le tape depuis la racine de l'affaire.
 
 ```powershell
 $py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"

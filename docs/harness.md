@@ -199,8 +199,8 @@ collègue : on le sélectionne dans le menu, on ne le cache pas.
 |---|---|---|---|---|
 | `eliza` | primary | Albert DeepSeek V4 Flash | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | Siège quotidien. Persona. `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
 | `chef` | primary | Albert DeepSeek V4 Flash | idem | Doublon de démo, sans persona. Mêmes droits et même carte |
-| `ingest` | all | Albert DeepSeek V4 Flash | `extracts/` seulement | `extract.py` |
-| `deliver` | all | Albert DeepSeek V4 Flash | `output/` seulement (pas `extracts/**`) | `write_office.py` |
+| `ingest` | all | Albert DeepSeek V4 Flash | `extracts/` seulement | `doc_extract`. Repli `extract.py` dicté à Vivian |
+| `deliver` | all | Albert DeepSeek V4 Flash | `output/` seulement (pas `extracts/**`) | `doc_write_docx` / `_xlsx` / `_pdf`. Repli `write_office.py` dicté à Vivian |
 | `qa` | all | Albert DeepSeek V4 Flash | **rien** | **rien** |
 | `vision` | all | Albert Gemma 4 31B (entrée image) | **rien** | **rien** ; lit un PNG déjà là |
 | `grok` | primary | `MODEL_GROK` (`xai/…`), absent si vide | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py`. Lit le dépôt du harnais, ne l'écrit pas | Siège d'essai dans le dossier ouvert. Pas de `task`. Mail, wiki et autres affaires refusés |
