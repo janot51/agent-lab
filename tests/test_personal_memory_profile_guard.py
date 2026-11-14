@@ -1158,6 +1158,53 @@ def test_declare_rejects_qu_on_glued_to_the_marker(tmp_path, monkeypatch):
     assert any(row["statement"] == kept for row in stored["entries"])
 
 
+def test_declare_refuses_j_aimerais_qu_and_suggests(tmp_path, monkeypatch, capsys):
+    """« j'aimerais qu'on… » est refusé avec une reformulation. « bien » passe."""
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-aimerais"
+    PersonalMemoryProfile(root).activate()
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    phrase = "j'aimerais qu'on livre le cryostat lundi"
+    monkeypatch.setattr(
+        sys, "stdin", type("S", (), {"readline": lambda self: phrase + "\n"})()
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(root)]
+    )
+    assert ctrl.main() == 1
+    shown = capsys.readouterr()
+    text = shown.out + shown.err
+    assert "je préfère être tutoyé" in text
+    assert "je veux bien qu'on" in text
+    assert list(ReviewStore(root).dir.glob("*.snapshot.json")) == []
+
+    kept = "j'aimerais bien qu'on me demande de confirmer"
+
+    class Confirming:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return kept + "\n"
+            pending = [
+                path
+                for path in ReviewStore(root).dir.glob("*.snapshot.json")
+                if not path.name.endswith(".consumed")
+            ]
+            data = json.loads(pending[0].read_text(encoding="utf-8"))
+            return f"CONFIRMER {data['digest'][:8]}\n"
+
+    monkeypatch.setattr(sys, "stdin", Confirming())
+    assert ctrl.main() == 0
+    stored = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    assert any(row["statement"] == kept for row in stored["entries"])
+
+
 def test_apply_refuses_rewritten_declared_origin(tmp_path, monkeypatch, capsys):
     """Un snapshot réécrit, empreinte recalculée, ne s'applique pas."""
     import scripts.personal_memory_control as ctrl

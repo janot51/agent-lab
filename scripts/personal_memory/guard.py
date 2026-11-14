@@ -274,6 +274,12 @@ def check_profile_statement(
             statement, source_sentence
         ):
             return
+        if _que_after_marker_or_verb(statement):
+            _raise(
+                "PROFILE_GUARD_LESSON_OVERLAP",
+                "déclaration refusée : « que » ou « qu' » suit le marqueur. "
+                "Par exemple : « je préfère être tutoyé », « je veux bien qu'on… ».",
+            )
         _raise(
             "PROFILE_GUARD_LESSON_OVERLAP",
             "déclaration refusée : la phrase doit être la préférence tapée, "
@@ -306,6 +312,8 @@ _PREF_STARTS = (
     "je prefere",
     "je veux",
     "je n'aime pas",
+    "j'aimerais bien",
+    "j'aimerais",
     "j'aime",
     "retiens que je",
     "j'ai besoin",
@@ -329,19 +337,38 @@ def _pref_folded(text: str) -> str:
     return folded
 
 
-def _rest_after_marker(folded: str) -> str | None:
+def _matched_marker(folded: str) -> str | None:
     for marker in sorted(_PREF_STARTS, key=len, reverse=True):
         if folded.startswith(marker):
-            return folded[len(marker) :].lstrip()
+            return marker
     return None
 
 
+def _rest_after_marker(folded: str) -> str | None:
+    marker = _matched_marker(folded)
+    if marker is None:
+        return None
+    return folded[len(marker) :].lstrip()
+
+
 def _que_after_marker_or_verb(text: str) -> bool:
-    """« que » ou « qu' » juste après le marqueur, ou après noter/dire."""
-    rest = _rest_after_marker(_pref_folded(text))
-    if rest is None:
+    """« que » ou « qu' » juste après le marqueur, ou après noter/dire.
+
+    « j'aimerais bien » se comporte comme « je veux bien » : le mot bien
+    sépare le souhait de « qu' ».
+    """
+    folded = _pref_folded(text)
+    marker = _matched_marker(folded)
+    if marker is None:
         return False
-    if rest == "que" or rest.startswith("que ") or rest.startswith("que,") or rest.startswith("qu'"):
+    rest = folded[len(marker) :].lstrip()
+    glued = (
+        rest == "que"
+        or rest.startswith("que ")
+        or rest.startswith("que,")
+        or rest.startswith("qu'")
+    )
+    if glued and not marker.endswith(" bien"):
         return True
     return re.search(r"(?<!\w)(?:noter|dire)\s+qu(?:e\b|')", rest) is not None
 
