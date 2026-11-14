@@ -1622,6 +1622,44 @@ def _replace(profile, document):
     )
 
 
+def test_review_dump_keeps_real_line_breaks(tmp_path, monkeypatch, capsys):
+    """_safe n'avale pas les retours de json.dumps. Un ESC reste échappé."""
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-lignes"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(profile, _entry("pref-lyra", "je préfère les marges"))
+    doc = profile.load()
+    viewed = profile.reviews.create(
+        profile_id=doc["profile_id"],
+        expected_revision=doc["revision"],
+        operations=[
+            {
+                "op": "delete",
+                "id": "pref-lyra",
+                "kind": "preference",
+                "statement": "je préfère les marges\x1b",
+            }
+        ],
+    )
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(
+        sys, "stdin", type("S", (), {"readline": lambda self: "non\n"})()
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), viewed.review_id]
+    )
+    assert ctrl.main() == 2
+    out = capsys.readouterr().out
+    assert out.count("\n") >= 3
+    assert "\\u000a" not in out
+    assert "\\u001b" in out
+    assert "\x1b" not in out
+
+
 def test_restore_refuses_observed_rewritten_as_declared(tmp_path, monkeypatch, capsys):
     import scripts.personal_memory_control as ctrl
 

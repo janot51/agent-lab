@@ -242,7 +242,8 @@ def main() -> int:
                 f"[{_safe(op.get('id'))}] ({_safe(op.get('kind', '?'))}) — "
                 f"{_safe(op['statement'])}"
             )
-    print(_safe(json.dumps(snap.operations, ensure_ascii=False, indent=2)))
+    for line in json.dumps(snap.operations, ensure_ascii=False, indent=2).splitlines():
+        print(_safe(line))
     warns = warnings_for_operations(snap.operations)
     if warns:
         print("Avertissements déterministes (relire avant CONFIRMER) :")
