@@ -1542,6 +1542,43 @@ def test_guard_rejects_control_chars_in_text_fields():
     guard_entry(_entry("pref-soft", "je préfère les sché\u00admas"))
 
 
+def test_import_accepts_multiline_summary_and_strips_bom(tmp_path):
+    """Un résumé multiligne passe. ESC, C1 et un énoncé à retour de ligne non."""
+    from scripts.personal_memory.guard import guard_entry
+    import scripts.personal_memory_control as ctrl
+
+    root = tmp_path / "prof-multi"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(profile, _entry("pref-lyra", "je préfère les marges larges"))
+    bundle = tmp_path / "bundle-multi"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    raw = json.loads((bundle / "memory.json").read_text(encoding="utf-8"))
+    raw["entries"][0]["context_summary"] = "\ufeffligne Vega\nligne Lyra"
+    raw["entries"][0]["epistemic"]["reason"] = "raison\tsynthétique"
+    (bundle / "memory.json").write_text(
+        json.dumps(raw, ensure_ascii=False), encoding="utf-8"
+    )
+    review_id = profile.import_bundle(bundle)
+    stored = json.loads(
+        (profile.reviews.dir / f"{review_id}.snapshot.json").read_text(encoding="utf-8")
+    )
+    incoming = stored["operations"][-1]["document"]["entries"][0]
+    assert incoming["context_summary"] == "ligne Vega\nligne Lyra"
+    assert "\t" in incoming["epistemic"]["reason"]
+    assert "\\u000a" in ctrl._safe(incoming["context_summary"])
+    assert "\n" not in ctrl._safe(incoming["context_summary"])
+
+    for poison in ("résumé\x1b", "résumé\u009b", "résumé\u009d"):
+        entry = _entry("pref-ctrl", "je préfère les marges")
+        entry["context_summary"] = poison
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+            guard_entry(entry)
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+        guard_entry(_entry("pref-nl", "je préfère les marges\nlarges"))
+
+
 def test_import_rejects_control_char_in_bundle(tmp_path):
     root = tmp_path / "prof-ctrl"
     profile = PersonalMemoryProfile(root)

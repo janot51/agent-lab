@@ -435,13 +435,20 @@ def validate_lesson_not_fact(
 
 
 _KEPT_FORMAT = frozenset({"\u200d", "\u00ad"})
+_ALLOWED_WHITESPACE = frozenset("\n\r\t")
 
 
-def _control_char_rejected(text: str) -> bool:
-    """Cc, Cf hors U+200D et U+00AD, et la plage C1."""
+def _control_char_rejected(text: str, *, allow_whitespace: bool = False) -> bool:
+    """Cc, Cf hors U+200D et U+00AD, et la plage C1.
+
+    Hors énoncé et hors id, \\n, \\r et \\t restent admis. Ils sont échappés
+    à l'affichage.
+    """
     import unicodedata
 
     for ch in text or "":
+        if allow_whitespace and ch in _ALLOWED_WHITESPACE:
+            continue
         if 0x80 <= ord(ch) <= 0x9F:
             return True
         if ch in _KEPT_FORMAT:
@@ -449,6 +456,25 @@ def _control_char_rejected(text: str) -> bool:
         if unicodedata.category(ch) in {"Cc", "Cf"}:
             return True
     return False
+
+
+def _strip_leading_bom(entry: dict[str, Any]) -> None:
+    """U+FEFF en tête de champ est retiré, pas refusé."""
+
+    def _strip(value: object) -> object:
+        if isinstance(value, str):
+            return value.lstrip("\ufeff")
+        return value
+
+    for key in ("id", "statement", "domain", "context_summary"):
+        if key in entry:
+            entry[key] = _strip(entry.get(key))
+    epistemic = entry.get("epistemic")
+    if isinstance(epistemic, dict) and "reason" in epistemic:
+        epistemic["reason"] = _strip(epistemic.get("reason"))
+    for evidence in entry.get("evidence") or []:
+        if isinstance(evidence, dict) and "summary" in evidence:
+            evidence["summary"] = _strip(evidence.get("summary"))
 
 
 def _text_fields(entry: dict[str, Any]) -> list[str]:
@@ -489,8 +515,17 @@ def guard_entry(
     enforce_lesson: bool = False,
 ) -> None:
     """Contrôle le statement (mesure seule = avertissement) et les champs texte annexes."""
-    for text in _text_fields(entry):
-        if _control_char_rejected(text):
+    _strip_leading_bom(entry)
+    if _control_char_rejected(str(entry.get("statement") or "")) or _control_char_rejected(
+        str(entry.get("id") or "")
+    ):
+        _raise(
+            "PROFILE_GUARD_CONTROL",
+            "caractère de contrôle interdit dans le profil",
+        )
+    annexes = _text_fields(entry)[1:]
+    for text in annexes:
+        if _control_char_rejected(text, allow_whitespace=True):
             _raise(
                 "PROFILE_GUARD_CONTROL",
                 "caractère de contrôle interdit dans le profil",
