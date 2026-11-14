@@ -123,9 +123,9 @@ def _declare_main(argv: list[str]) -> int:
     )
     parser.add_argument("profile_root", type=Path)
     args = parser.parse_args(argv)
-    ReviewStore(args.profile_root).purge_unapplied_declarations()
     if not _require_tty():
         return 1
+    ReviewStore(args.profile_root).purge_unapplied_declarations()
     print("Phrase à déclarer (une ligne) :")
     raw = sys.stdin.readline()
     if raw == "":
@@ -210,9 +210,9 @@ def main() -> int:
     )
     args = parser.parse_args()
     store = ReviewStore(args.profile_root)
-    removed = store.purge_unapplied_declarations()
     if not _require_tty():
         return 1
+    removed = store.purge_unapplied_declarations()
     if args.review_id in removed:
         print(
             "Revue d'origine déclarée : --apply ne l'applique pas. "
@@ -230,6 +230,27 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    if args.apply:
+        from scripts.personal_memory.review import declared_entries_missing
+
+        missing = declared_entries_missing(
+            snap.operations, profile.load().get("entries") or []
+        )
+        if missing:
+            labels = [
+                str(row.get("statement") or row.get("id") or "entrée")
+                for row in missing
+            ]
+            shown = " ; ".join(labels[:3])
+            if len(labels) > 3:
+                shown += f" ; et {len(labels) - 3} autre(s)"
+            print(
+                "Restauration refusée : la préférence déclarée "
+                f"« {shown} » n'est plus dans le profil. "
+                "--apply ne la réintroduit pas et la revue est conservée.",
+                file=sys.stderr,
+            )
+            return 1
     print(f"Revue {snap.review_id}")
     for op in snap.operations:
         if op.get("op") == "delete" and op.get("statement"):

@@ -25,24 +25,56 @@ def _origin_is_declared(origin: object) -> bool:
     return mode == "declared" or actor == "user"
 
 
+def _add_is_declared(op: dict[str, Any]) -> bool:
+    """Ajout declared/user. Un replace_document n'est pas une déclaration."""
+    if op.get("op") != "add":
+        return False
+    if _origin_is_declared(op.get("origin")):
+        return True
+    entry = op.get("entry")
+    return isinstance(entry, dict) and _origin_is_declared(entry.get("origin"))
+
+
 def snapshot_is_declared(data: dict[str, Any]) -> bool:
-    """Revue marquée declare, ou opération d'origine declared/user."""
+    """Revue issue de declare, ou ajout d'origine declared/user.
+
+    Un import ou une restauration (replace_document) n'est pas purgé pour
+    cela, même si le document contient une préférence déjà déclarée.
+    """
     if data.get("origin_channel") == "declare":
         return True
     for op in data.get("operations") or []:
-        if not isinstance(op, dict):
-            continue
-        if _origin_is_declared(op.get("origin")):
+        if isinstance(op, dict) and _add_is_declared(op):
             return True
-        entry = op.get("entry")
-        if isinstance(entry, dict) and _origin_is_declared(entry.get("origin")):
-            return True
-        document = op.get("document")
-        if isinstance(document, dict):
-            for row in document.get("entries") or []:
-                if isinstance(row, dict) and _origin_is_declared(row.get("origin")):
-                    return True
     return False
+
+
+def declared_entries_missing(
+    operations: list[dict[str, Any]], current_entries: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Préférences declared d'un replace_document absentes du profil.
+
+    Présente seulement si le même id et le même énoncé sont déjà là.
+    Une préférence déclarée retirée depuis ne doit pas revenir par --apply.
+    """
+    present = {
+        (row.get("id"), row.get("statement"))
+        for row in current_entries
+        if isinstance(row, dict)
+    }
+    missing: list[dict[str, Any]] = []
+    for op in operations:
+        if not isinstance(op, dict) or op.get("op") != "replace_document":
+            continue
+        document = op.get("document")
+        if not isinstance(document, dict):
+            continue
+        for row in document.get("entries") or []:
+            if not isinstance(row, dict) or not _origin_is_declared(row.get("origin")):
+                continue
+            if (row.get("id"), row.get("statement")) not in present:
+                missing.append(row)
+    return missing
 
 
 THREAT_MODEL = """
@@ -139,7 +171,11 @@ class ReviewStore:
         return snap
 
     def purge_unapplied_declarations(self) -> list[str]:
-        """Efface les revues declare non appliquées. Un kill -9 les laisse derrière."""
+        """Efface les revues declare et les ajouts declared non appliqués.
+
+        L'appelant doit avoir vérifié le terminal avant. Un import ou une
+        restauration n'est pas effacé ici.
+        """
         removed: list[str] = []
         for path in list(self.dir.glob("*.snapshot.json")):
             rid = path.name[: -len(".snapshot.json")]

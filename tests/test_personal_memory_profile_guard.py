@@ -1272,6 +1272,103 @@ def test_orphan_declarations_are_purged_on_startup(tmp_path, monkeypatch):
     assert store.load(agent).digest == snap.digest
 
 
+def _confirm_apply(monkeypatch, ctrl, root, review_id, digest: str) -> int:
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("S", (), {"readline": lambda self: f"CONFIRMER {digest[:8]}\n"})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(root), review_id, "--apply"],
+    )
+    return ctrl.main()
+
+
+def test_import_and_restore_are_kept_when_preference_is_present(tmp_path, monkeypatch):
+    """Un import ou une restauration qui contient déjà la préférence n'est pas purgé."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.review import snapshot_is_declared
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-import"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    phrase = "je préfère les marges larges"
+    _add(profile, _entry("pref-lyra", phrase))
+    bundle = tmp_path / "bundle-lyra"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    imported = profile.import_bundle(bundle)
+    store = ReviewStore(root)
+    imported_data = json.loads(store._snapshot_path(imported).read_text(encoding="utf-8"))
+    assert snapshot_is_declared(imported_data) is False
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: False)
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), imported, "--apply"]
+    )
+    assert ctrl.main() == 1
+    assert store._snapshot_path(imported).is_file()
+
+    snap = store.load(imported)
+    assert _confirm_apply(monkeypatch, ctrl, root, imported, snap.digest) == 0
+    assert any(
+        row["id"] == "pref-lyra" and row["statement"] == phrase
+        for row in profile.load()["entries"]
+    )
+
+    profile.propose_candidate(
+        _entry(
+            "pref-orphelin",
+            "je préfère les schémas",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "evt"},
+        )
+    )
+    channel = profile.create_review_from_candidates(origin_channel="declare")
+    restored = profile.restore_from_backup_prepare()
+    restored_data = json.loads(store._snapshot_path(restored).read_text(encoding="utf-8"))
+    assert snapshot_is_declared(restored_data) is False
+    snap = store.load(restored)
+    assert _confirm_apply(monkeypatch, ctrl, root, restored, snap.digest) == 0
+    assert not store._snapshot_path(channel).is_file()
+    assert any(row["id"] == "pref-lyra" for row in profile.load()["entries"])
+
+
+def test_restore_refuses_declared_preference_removed_since(tmp_path, monkeypatch, capsys):
+    """Une préférence déclarée retirée ne revient pas, et la revue reste."""
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-retire"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    phrase = "je préfère les marges larges"
+    _add(profile, _entry("pref-lyra", phrase))
+    live = json.loads((root / "memory.json").read_text(encoding="utf-8"))
+    (root / "memory.json.bak").write_text(
+        json.dumps(live, ensure_ascii=False), encoding="utf-8"
+    )
+    live["entries"] = [row for row in live["entries"] if row["id"] != "pref-lyra"]
+    (root / "memory.json").write_text(
+        json.dumps(live, ensure_ascii=False), encoding="utf-8"
+    )
+    restored = profile.restore_from_backup_prepare()
+    store = ReviewStore(root)
+    snap = store.load(restored)
+    assert _confirm_apply(monkeypatch, ctrl, root, restored, snap.digest) == 1
+    err = capsys.readouterr().err
+    assert "n'est plus dans le profil" in err
+    assert "revue est conservée" in err
+    assert phrase in err
+    assert store._snapshot_path(restored).is_file()
+    assert all(row["id"] != "pref-lyra" for row in profile.load()["entries"])
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(
