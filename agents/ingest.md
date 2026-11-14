@@ -36,7 +36,10 @@ permission:
     # `*` en tête. Sinon findLast laisse le refus en dernier et Kilo retire bash.
     # Les refus après l'allow : les règles de l'agent suivent les règles globales,
     # et l'allow rouvrirait extract.py/../ ou un nom court.
+    # Kilo ne développe pas les variables : AGENT_LAB_HOME couvre
+    # $AGENT_LAB_HOME et $env:AGENT_LAB_HOME.
     "*": deny
+    "*AGENT_LAB_HOME*extract.py*": allow
     "*agent-lab*extract.py*": allow
     "*personal_memory_control*": deny
     "*/..*": deny

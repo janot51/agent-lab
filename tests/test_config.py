@@ -442,6 +442,59 @@ def test_bash_denies_memory_controller_and_dotdot(built: dict):
         assert kilo_bash_decision(command, bash) is None, command
 
 
+def test_ingest_allows_documented_agent_lab_home_extract(built: dict):
+    """Repli AGENTS.case.md : $AGENT_LAB_HOME et $env:AGENT_LAB_HOME, pas write_office."""
+    bash_cmd = (
+        'python "$AGENT_LAB_HOME/scripts/extract.py" '
+        "--in sources --out extracts --root ."
+    )
+    ps_cmd = (
+        'python "$env:AGENT_LAB_HOME\\scripts\\extract.py" '
+        "--in sources --out extracts --root ."
+    )
+    traversal = (
+        'python "$AGENT_LAB_HOME/scripts/extract.py/../personal_memory_control.py" '
+        r"declare C:\profil"
+    )
+    short_name = (
+        'python "$env:AGENT_LAB_HOME\\scripts\\extract.py" --help & '
+        r"python $env:AGENT_LAB_HOME\scripts\PERSON~1.PY declare C:\profil"
+    )
+    office = r'python "$env:AGENT_LAB_HOME\scripts\write_office.py" output\note.md'
+
+    def merged(command: str, agent: str) -> str | None:
+        decisions: list[str] = []
+        for part in split_shell_approx(command):
+            if _shell_command_name(part) in _KILO_CWD_COMMANDS:
+                continue
+            decisions.append(
+                detect_kilo.kilo_evaluate_action(built, agent, "bash", part)
+            )
+        if not decisions:
+            return None
+        if "deny" in decisions:
+            return "deny"
+        return decisions[-1]
+
+    assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", bash_cmd) == "allow"
+    assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", ps_cmd) == "allow"
+    assert detect_kilo.kilo_evaluate_action(built, "ingest", "bash", traversal) == "deny"
+    assert merged(short_name, "ingest") == "deny"
+    assert detect_kilo.kilo_evaluate_action(built, "eliza", "bash", bash_cmd) == "deny"
+    assert detect_kilo.kilo_evaluate_action(built, "deliver", "bash", office) == "deny"
+    ingest = built["agent"]["ingest"]["permission"]["bash"]
+    keys = list(ingest)
+    allow = "*AGENT_LAB_HOME*extract.py*"
+    assert ingest[allow] == "allow"
+    assert keys.index("*") < keys.index(allow)
+    assert keys.index(allow) < keys.index("*personal_memory_control*")
+    assert keys.index("*personal_memory_control*") < keys.index("*/..*")
+    assert keys.index("*/..*") < keys.index("*../*")
+    assert keys[-1] == "*~?.py*"
+    deliver = built["agent"]["deliver"]["permission"]["bash"]
+    assert "*AGENT_LAB_HOME*write_office.py*" not in deliver
+
+
 def test_each_agent_bash_allows_only_its_script(built: dict):
     """findLast : `*` d'abord, puis l'allow. Le contrôleur et `..` restent refusés."""
     for path in sorted((HOME / "agents").glob("*.md")):
