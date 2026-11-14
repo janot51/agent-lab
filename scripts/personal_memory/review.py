@@ -49,18 +49,33 @@ def snapshot_is_declared(data: dict[str, Any]) -> bool:
     return False
 
 
+def _entry_comparable(entry: dict[str, Any]) -> dict[str, Any]:
+    """Ligne comparable : retention et updated_at ne comptent pas."""
+    row = json.loads(json.dumps(entry))
+    row.pop("retention", None)
+    row.pop("updated_at", None)
+    return row
+
+
 def declared_entries_missing(
     operations: list[dict[str, Any]], current: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """Préférences declared d'un replace_document déjà présentes dans deleted_ids.
+    """Préférences declared qu'un replace_document ne doit pas appliquer.
 
-    Un profil neuf n'a pas d'oubli : l'import d'un export passe. Un id oublié
-    reste refusé même si allow_deleted_ids a laissé créer la revue.
+    Un id oublié reste bloqué. Une ligne qui devient declared ou user alors
+    que le profil ne la tient pas pour telle est bloquée. Une préférence
+    déclarée déjà présente est bloquée si un champ autre que retention ou
+    updated_at change. Une ligne nouvelle dans un profil neuf passe.
     """
     deleted = {
         str(row.get("id"))
         for row in (current.get("deleted_ids") or [])
         if isinstance(row, dict) and row.get("id")
+    }
+    by_id = {
+        row.get("id"): row
+        for row in (current.get("entries") or [])
+        if isinstance(row, dict)
     }
     blocked: list[dict[str, Any]] = []
     for op in operations:
@@ -70,9 +85,22 @@ def declared_entries_missing(
         if not isinstance(document, dict):
             continue
         for row in document.get("entries") or []:
-            if not isinstance(row, dict) or not _origin_is_declared(row.get("origin")):
+            if not isinstance(row, dict):
                 continue
-            if str(row.get("id") or "") in deleted:
+            current_row = by_id.get(row.get("id"))
+            incoming_declared = _origin_is_declared(row.get("origin"))
+            current_declared = isinstance(current_row, dict) and _origin_is_declared(
+                current_row.get("origin")
+            )
+            if incoming_declared and str(row.get("id") or "") in deleted:
+                blocked.append(row)
+                continue
+            if current_row is None:
+                continue
+            if incoming_declared and not current_declared:
+                blocked.append(row)
+                continue
+            if current_declared and _entry_comparable(row) != _entry_comparable(current_row):
                 blocked.append(row)
     return blocked
 

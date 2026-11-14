@@ -1566,6 +1566,91 @@ def test_controller_escapes_stored_controls(tmp_path, monkeypatch, capsys):
     assert "\\u001b" in err and "\\u009d" in err
 
 
+def _replace(profile, document):
+    doc = profile.load()
+    return profile.reviews.create(
+        profile_id=doc["profile_id"],
+        expected_revision=doc["revision"],
+        operations=[{"op": "replace_document", "document": document}],
+    )
+
+
+def test_restore_refuses_observed_rewritten_as_declared(tmp_path, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    root = tmp_path / "prof-reecrit"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(
+        profile,
+        _entry(
+            "pref-vega",
+            "je préfère les schémas",
+            origin={"mode": "observed", "actor": "eliza", "event_ref": "evt-vega"},
+        ),
+    )
+    incoming = json.loads(json.dumps(profile.load()))
+    incoming["entries"][0]["origin"] = {
+        "mode": "declared",
+        "actor": "user",
+        "event_ref": "evt-vega",
+    }
+    snap = _replace(profile, incoming)
+    assert _confirm_apply(monkeypatch, ctrl, root, snap.review_id, snap.digest) == 1
+    err = capsys.readouterr().err
+    assert "Restauration refusée" in err
+    kept = profile.load()["entries"][0]["origin"]["mode"]
+    assert kept == "observed"
+    assert profile.reviews.load(snap.review_id).review_id == snap.review_id
+
+
+def test_restore_refuses_changed_declared_line(tmp_path, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    root = tmp_path / "prof-ligne"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(profile, _entry("pref-lyra", "je préfère les marges larges"))
+
+    def mutated(change):
+        incoming = json.loads(json.dumps(profile.load()))
+        change(incoming["entries"][0])
+        return incoming
+
+    cases = (
+        lambda row: row.__setitem__("kind", "observation"),
+        lambda row: row["epistemic"].__setitem__("state", "confirmed"),
+        lambda row: row.__setitem__("created_at", "2020-01-01T00:00:00+00:00"),
+    )
+    for change in cases:
+        snap = _replace(profile, mutated(change))
+        assert _confirm_apply(monkeypatch, ctrl, root, snap.review_id, snap.digest) == 1
+        err = capsys.readouterr().err
+        assert "Restauration refusée" in err
+        live = profile.load()["entries"][0]
+        assert live["kind"] == "preference"
+        assert live["epistemic"]["state"] == "hypothesis"
+        assert live["created_at"] != "2020-01-01T00:00:00+00:00"
+
+    allowed = mutated(
+        lambda row: (
+            row.__setitem__("updated_at", "2026-01-01T00:00:00+00:00"),
+            row.__setitem__(
+                "retention",
+                {
+                    "authorization": "authorized",
+                    "authorized_at": "2026-01-01T00:00:00+00:00",
+                    "review_ref": "review-demo-autre",
+                    "review_digest": "b" * 64,
+                },
+            ),
+        )
+    )
+    snap = _replace(profile, allowed)
+    assert _confirm_apply(monkeypatch, ctrl, root, snap.review_id, snap.digest) == 0
+    assert profile.load()["entries"][0]["statement"] == "je préfère les marges larges"
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(

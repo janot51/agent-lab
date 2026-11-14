@@ -269,8 +269,8 @@ def main() -> int:
                 else "Restauration refusée"
             )
             print(
-                f"{kind} : la préférence déclarée « {shown} » figure parmi "
-                "les identifiants oubliés. La revue est conservée.",
+                f"{kind} : la préférence déclarée « {shown} » ne correspond pas "
+                "au profil. La revue est conservée.",
                 file=sys.stderr,
             )
             return 1
