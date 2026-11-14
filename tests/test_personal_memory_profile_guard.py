@@ -23,7 +23,7 @@ from scripts.personal_memory.guard import (
 )
 from scripts.personal_memory.ids import entry_id_for_candidate
 from scripts.personal_memory.review import ReviewStore
-from tests.test_personal_memory import _add, _entry, _human_confirm
+from tests.test_personal_memory import _add, _entry, _forget, _human_confirm
 
 import agent_lab_memory as memory_mcp  # noqa: E402
 
@@ -1395,8 +1395,33 @@ def test_import_and_restore_are_kept_when_preference_is_present(tmp_path, monkey
     assert any(row["id"] == "pref-lyra" for row in profile.load()["entries"])
 
 
+def test_export_imports_into_a_fresh_profile(tmp_path, monkeypatch):
+    """Un export qui porte une préférence déclarée s'importe dans un profil neuf."""
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    source = PersonalMemoryProfile(tmp_path / "source")
+    source.activate()
+    phrase = "je préfère les marges larges"
+    _add(source, _entry("pref-lyra", phrase))
+    bundle = tmp_path / "bundle-neuf"
+    bundle.mkdir()
+    source.export_bundle(bundle)
+    fresh_root = tmp_path / "neuf"
+    fresh = PersonalMemoryProfile(fresh_root)
+    fresh.activate()
+    imported = fresh.import_bundle(bundle)
+    snap = ReviewStore(fresh_root).load(imported)
+    assert _confirm_apply(monkeypatch, ctrl, fresh_root, imported, snap.digest) == 0
+    assert any(
+        row["id"] == "pref-lyra" and row["statement"] == phrase
+        for row in fresh.load()["entries"]
+    )
+
+
 def test_restore_refuses_declared_preference_removed_since(tmp_path, monkeypatch, capsys):
-    """Une préférence déclarée retirée ne revient pas, et la revue reste."""
+    """Un oubli reste un oubli, même si allow_deleted_ids a créé la revue."""
     import scripts.personal_memory_control as ctrl
 
     monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
@@ -1406,23 +1431,33 @@ def test_restore_refuses_declared_preference_removed_since(tmp_path, monkeypatch
     profile.activate()
     phrase = "je préfère les marges larges"
     _add(profile, _entry("pref-lyra", phrase))
-    live = json.loads((root / "memory.json").read_text(encoding="utf-8"))
-    (root / "memory.json.bak").write_text(
-        json.dumps(live, ensure_ascii=False), encoding="utf-8"
+    bundle = tmp_path / "bundle-oubli"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    kept = (root / "memory.json").read_text(encoding="utf-8")
+    _forget(profile, "pref-lyra")
+    (root / "memory.json.bak").write_text(kept, encoding="utf-8")
+    restored = profile.restore_from_backup_prepare(
+        allow_deleted_ids=frozenset({"pref-lyra"})
     )
-    live["entries"] = [row for row in live["entries"] if row["id"] != "pref-lyra"]
-    (root / "memory.json").write_text(
-        json.dumps(live, ensure_ascii=False), encoding="utf-8"
-    )
-    restored = profile.restore_from_backup_prepare()
     store = ReviewStore(root)
     snap = store.load(restored)
     assert _confirm_apply(monkeypatch, ctrl, root, restored, snap.digest) == 1
     err = capsys.readouterr().err
-    assert "n'est plus dans le profil" in err
+    assert "Restauration refusée" in err
     assert "revue est conservée" in err
     assert phrase in err
     assert store._snapshot_path(restored).is_file()
+    assert all(row["id"] != "pref-lyra" for row in profile.load()["entries"])
+
+    imported = profile.import_bundle(
+        bundle, allow_resurrect_ids=frozenset({"pref-lyra"})
+    )
+    snap = store.load(imported)
+    assert _confirm_apply(monkeypatch, ctrl, root, imported, snap.digest) == 1
+    err = capsys.readouterr().err
+    assert "Import refusé" in err
+    assert store._snapshot_path(imported).is_file()
     assert all(row["id"] != "pref-lyra" for row in profile.load()["entries"])
 
 

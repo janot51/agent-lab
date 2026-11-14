@@ -233,9 +233,7 @@ def main() -> int:
     if args.apply:
         from scripts.personal_memory.review import declared_entries_missing
 
-        missing = declared_entries_missing(
-            snap.operations, profile.load().get("entries") or []
-        )
+        missing = declared_entries_missing(snap.operations, profile.load())
         if missing:
             labels = [
                 str(row.get("statement") or row.get("id") or "entrée")
@@ -244,10 +242,17 @@ def main() -> int:
             shown = " ; ".join(labels[:3])
             if len(labels) > 3:
                 shown += f" ; et {len(labels) - 3} autre(s)"
+            kind = (
+                "Import refusé"
+                if any(
+                    isinstance(op, dict) and op.get("op") == "import_metadata"
+                    for op in snap.operations
+                )
+                else "Restauration refusée"
+            )
             print(
-                "Restauration refusée : la préférence déclarée "
-                f"« {shown} » n'est plus dans le profil. "
-                "--apply ne la réintroduit pas et la revue est conservée.",
+                f"{kind} : la préférence déclarée « {shown} » figure parmi "
+                "les identifiants oubliés. La revue est conservée.",
                 file=sys.stderr,
             )
             return 1

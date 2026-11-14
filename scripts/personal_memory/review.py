@@ -50,19 +50,19 @@ def snapshot_is_declared(data: dict[str, Any]) -> bool:
 
 
 def declared_entries_missing(
-    operations: list[dict[str, Any]], current_entries: list[dict[str, Any]]
+    operations: list[dict[str, Any]], current: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """Préférences declared d'un replace_document absentes du profil.
+    """Préférences declared d'un replace_document déjà présentes dans deleted_ids.
 
-    Présente seulement si le même id et le même énoncé sont déjà là.
-    Une préférence déclarée retirée depuis ne doit pas revenir par --apply.
+    Un profil neuf n'a pas d'oubli : l'import d'un export passe. Un id oublié
+    reste refusé même si allow_deleted_ids a laissé créer la revue.
     """
-    present = {
-        (row.get("id"), row.get("statement"))
-        for row in current_entries
-        if isinstance(row, dict)
+    deleted = {
+        str(row.get("id"))
+        for row in (current.get("deleted_ids") or [])
+        if isinstance(row, dict) and row.get("id")
     }
-    missing: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
     for op in operations:
         if not isinstance(op, dict) or op.get("op") != "replace_document":
             continue
@@ -72,9 +72,9 @@ def declared_entries_missing(
         for row in document.get("entries") or []:
             if not isinstance(row, dict) or not _origin_is_declared(row.get("origin")):
                 continue
-            if (row.get("id"), row.get("statement")) not in present:
-                missing.append(row)
-    return missing
+            if str(row.get("id") or "") in deleted:
+                blocked.append(row)
+    return blocked
 
 
 THREAT_MODEL = """
