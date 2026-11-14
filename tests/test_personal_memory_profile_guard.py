@@ -1461,6 +1461,111 @@ def test_restore_refuses_declared_preference_removed_since(tmp_path, monkeypatch
     assert all(row["id"] != "pref-lyra" for row in profile.load()["entries"])
 
 
+def test_guard_rejects_control_chars_in_text_fields():
+    """Cc, OSC et C1 sont refusés. U+200D et U+00AD restent admis."""
+    from scripts.personal_memory.guard import guard_entry
+
+    poisons = (
+        "je préfère les marges\x1b",
+        "je préfère les marges\x1b]0;PWNED\x07",
+        "je préfère les marges\u009b",
+        "je préfère les marges\u009d",
+    )
+    for phrase in poisons:
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+            guard_entry(_entry("pref-ctrl", phrase))
+    for phrase in poisons:
+        entry = _entry("pref-ctrl", "je préfère les marges")
+        entry["domain"] = phrase
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+            guard_entry(entry)
+        entry = _entry("pref-ctrl", "je préfère les marges")
+        entry["context_summary"] = phrase
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+            guard_entry(entry)
+        entry = _entry("pref-ctrl", "je préfère les marges")
+        entry["epistemic"]["reason"] = phrase
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+            guard_entry(entry)
+        entry = _entry("pref-ctrl", "je préfère les marges")
+        entry["evidence"][0]["summary"] = phrase
+        with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+            guard_entry(entry)
+    guard_entry(_entry("pref-zwj", "je préfère les listes\u200d"))
+    guard_entry(_entry("pref-soft", "je préfère les sché\u00admas"))
+
+
+def test_import_rejects_control_char_in_bundle(tmp_path):
+    root = tmp_path / "prof-ctrl"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(profile, _entry("pref-lyra", "je préfère les marges larges"))
+    bundle = tmp_path / "bundle-ctrl"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    raw = json.loads((bundle / "memory.json").read_text(encoding="utf-8"))
+    raw["entries"][0]["statement"] = "je préfère les marges\x1b]0;PWNED\x07"
+    (bundle / "memory.json").write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_CONTROL"):
+        profile.import_bundle(bundle)
+
+
+def test_controller_escapes_stored_controls(tmp_path, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-affiche"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    phrase = "je préfère les marges"
+    _add(profile, _entry("pref-lyra", phrase))
+    _forget(profile, "pref-lyra")
+    poison = "je préfère les marges\x1b]0;PWNED\x07\u009b\u009d"
+    doc = profile.load()
+    viewed = profile.reviews.create(
+        profile_id=doc["profile_id"],
+        expected_revision=doc["revision"],
+        operations=[
+            {
+                "op": "delete",
+                "id": "pref-lyra",
+                "kind": "preference",
+                "statement": poison,
+            }
+        ],
+    )
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(
+        sys, "stdin", type("S", (), {"readline": lambda self: "non\n"})()
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), viewed.review_id]
+    )
+    assert ctrl.main() == 2
+    shown = capsys.readouterr()
+    text = shown.out + shown.err
+    assert "Oubli cible" in text
+    assert "\x1b" not in text and "\u009b" not in text and "\u009d" not in text
+    assert "\\u001b" in text and "\\u009b" in text and "\\u009d" in text
+
+    restored = profile.reviews.create(
+        profile_id=doc["profile_id"],
+        expected_revision=doc["revision"],
+        operations=[
+            {
+                "op": "replace_document",
+                "document": {"entries": [_entry("pref-lyra", poison)]},
+            }
+        ],
+    )
+    assert _confirm_apply(monkeypatch, ctrl, root, restored.review_id, restored.digest) == 1
+    err = capsys.readouterr().err
+    assert "Restauration refusée" in err
+    assert "\x1b" not in err and "\u009b" not in err and "\u009d" not in err
+    assert "\\u001b" in err and "\\u009d" in err
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(

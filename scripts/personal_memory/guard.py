@@ -407,6 +407,38 @@ def validate_lesson_not_fact(
         )
 
 
+_KEPT_FORMAT = frozenset({"\u200d", "\u00ad"})
+
+
+def _control_char_rejected(text: str) -> bool:
+    """Cc, Cf hors U+200D et U+00AD, et la plage C1."""
+    import unicodedata
+
+    for ch in text or "":
+        if 0x80 <= ord(ch) <= 0x9F:
+            return True
+        if ch in _KEPT_FORMAT:
+            continue
+        if unicodedata.category(ch) in {"Cc", "Cf"}:
+            return True
+    return False
+
+
+def _text_fields(entry: dict[str, Any]) -> list[str]:
+    fields = [
+        str(entry.get("statement") or ""),
+        str(entry.get("domain") or ""),
+        str(entry.get("context_summary") or ""),
+    ]
+    epistemic = entry.get("epistemic")
+    if isinstance(epistemic, dict):
+        fields.append(str(epistemic.get("reason") or ""))
+    for evidence in entry.get("evidence") or []:
+        if isinstance(evidence, dict):
+            fields.append(str(evidence.get("summary") or ""))
+    return fields
+
+
 def _meta_strings(entry: dict[str, Any]) -> list[str]:
     rows: list[str] = []
     for key in ("id", "domain", "context_summary"):
@@ -430,6 +462,12 @@ def guard_entry(
     enforce_lesson: bool = False,
 ) -> None:
     """Contrôle le statement (mesure seule = avertissement) et les champs texte annexes."""
+    for text in _text_fields(entry):
+        if _control_char_rejected(text):
+            _raise(
+                "PROFILE_GUARD_CONTROL",
+                "caractère de contrôle interdit dans le profil",
+            )
     kind = str(entry.get("kind") or "preference")
     origin = entry.get("origin") if isinstance(entry.get("origin"), dict) else None
     check_profile_statement(

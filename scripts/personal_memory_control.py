@@ -98,6 +98,24 @@ def _prepare_typed_phrase(raw: str) -> tuple[str, str | None]:
     return " ".join(kept.split()), None
 
 
+def _safe(value: object) -> str:
+    """Échappe Cc, Cf hors U+200D/U+00AD, et la plage C1 d'une donnée stockée."""
+    import unicodedata
+
+    raw = value if isinstance(value, str) else str(value)
+    out: list[str] = []
+    for ch in raw:
+        code = ord(ch)
+        category = unicodedata.category(ch)
+        if 0x80 <= code <= 0x9F or category == "Cc" or (
+            category == "Cf" and ch not in ("\u200d", "\u00ad")
+        ):
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _phrase_embeds_digest(phrase: str, digest: str) -> bool:
     compact = "".join(phrase.split()).casefold()
     return digest[:8].casefold() in compact
@@ -159,7 +177,7 @@ def _declare_main(argv: list[str]) -> int:
     try:
         profile._propose_declared(entry, source_sentence=phrase)
     except CodedMemoryError as exc:
-        print(f"ECHEC : {exc}")
+        print(f"ECHEC : {_safe(exc)}")
         return 1
     rid = profile.create_review_from_candidates(origin_channel="declare")
     applied = False
@@ -171,7 +189,7 @@ def _declare_main(argv: list[str]) -> int:
                 file=sys.stderr,
             )
             return 1
-        print(f"Déclaration : {phrase}")
+        print(f"Déclaration : {_safe(phrase)}")
         warns = warnings_for_operations(snap.operations)
         if warns:
             print("Avertissements déterministes (relire avant CONFIRMER) :")
@@ -239,7 +257,7 @@ def main() -> int:
                 str(row.get("statement") or row.get("id") or "entrée")
                 for row in missing
             ]
-            shown = " ; ".join(labels[:3])
+            shown = " ; ".join(_safe(label) for label in labels[:3])
             if len(labels) > 3:
                 shown += f" ; et {len(labels) - 3} autre(s)"
             kind = (
@@ -260,9 +278,11 @@ def main() -> int:
     for op in snap.operations:
         if op.get("op") == "delete" and op.get("statement"):
             print(
-                f"Oubli cible : [{op.get('id')}] ({op.get('kind', '?')}) — {op['statement']}"
+                "Oubli cible : "
+                f"[{_safe(op.get('id'))}] ({_safe(op.get('kind', '?'))}) — "
+                f"{_safe(op['statement'])}"
             )
-    print(json.dumps(snap.operations, ensure_ascii=False, indent=2))
+    print(_safe(json.dumps(snap.operations, ensure_ascii=False, indent=2)))
     warns = warnings_for_operations(snap.operations)
     if warns:
         print("Avertissements déterministes (relire avant CONFIRMER) :")
@@ -285,5 +305,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (ReviewError, Exception) as exc:
-        print(f"ECHEC : {exc}", file=sys.stderr)
+        print(f"ECHEC : {_safe(exc)}", file=sys.stderr)
         raise SystemExit(1) from exc

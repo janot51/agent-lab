@@ -349,6 +349,7 @@ class PersonalMemoryProfile:
         incoming["revision"] = current["revision"]
         for e in incoming.get("entries", []):
             e.pop("retention", None)
+        validate_import_document(incoming)
         ops = [
             {
                 "op": "import_metadata",
