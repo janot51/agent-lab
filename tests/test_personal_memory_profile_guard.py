@@ -1817,6 +1817,61 @@ def test_refused_review_cannot_be_confirmed_then_applied(tmp_path, monkeypatch, 
     assert profile.load()["entries"][0]["origin"]["mode"] == "observed"
 
 
+def test_new_declared_id_refused_in_a_nonempty_profile(tmp_path, monkeypatch, capsys):
+    """Un id déclaré nouveau ne passe que dans un profil sans entrée ni oubli."""
+    import scripts.personal_memory_control as ctrl
+    from scripts.personal_memory.review import ReviewError
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setenv("AGENT_LAB_HOME", str(HOME))
+    root = tmp_path / "prof-occupe"
+    profile = PersonalMemoryProfile(root)
+    profile.activate()
+    _add(profile, _entry("pref-lyra", "je préfère les marges larges"))
+    extra = _entry("pref-vega", "je préfère les schémas")
+    incoming = json.loads(json.dumps(profile.load()))
+    incoming["entries"].append(extra)
+    restored = _replace(profile, incoming)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+
+    def refuse(self) -> str:
+        raise AssertionError("CONFIRMER demandé")
+
+    monkeypatch.setattr(sys, "stdin", type("S", (), {"readline": staticmethod(refuse)})())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), restored.review_id]
+    )
+    assert ctrl.main() == 1
+    err = capsys.readouterr().err
+    assert "Restauration refusée" in err
+    assert "declare" in err
+    assert not any(row["id"] == "pref-vega" for row in profile.load()["entries"])
+    profile.human_confirm_review(restored.review_id, f"CONFIRMER {restored.digest[:8]}")
+    with pytest.raises(ReviewError, match="Restauration refusée"):
+        profile.apply_review(restored.review_id)
+
+    bundle = tmp_path / "bundle-occupe"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    raw = json.loads((bundle / "memory.json").read_text(encoding="utf-8"))
+    cloned = json.loads(json.dumps(raw["entries"][0]))
+    cloned["id"] = "pref-vega"
+    cloned["statement"] = "je préfère les schémas"
+    raw["entries"].append(cloned)
+    (bundle / "memory.json").write_text(json.dumps(raw), encoding="utf-8")
+    imported = profile.import_bundle(bundle)
+    snap = ReviewStore(root).load(imported)
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", str(root), imported, "--apply"]
+    )
+    assert ctrl.main() == 1
+    err = capsys.readouterr().err
+    assert "Import refusé" in err
+    assert "declare" in err
+    assert ReviewStore(root).load(imported).review_id == snap.review_id
+    assert not any(row["id"] == "pref-vega" for row in profile.load()["entries"])
+
+
 def test_propose_candidate_has_no_trusted_human_argument(profile):
     with pytest.raises(TypeError):
         profile.propose_candidate(

@@ -65,7 +65,8 @@ def declared_entries_missing(
     Un id oublié reste bloqué. Une ligne qui devient declared ou user alors
     que le profil ne la tient pas pour telle est bloquée. Une préférence
     déclarée déjà présente est bloquée si un champ autre que retention ou
-    updated_at change. Une ligne nouvelle dans un profil neuf passe.
+    updated_at change. Un id declared ou user absent du profil n'est admis
+    que si le profil n'a ni entrée ni deleted_ids.
     """
     deleted = {
         str(row.get("id"))
@@ -96,6 +97,12 @@ def declared_entries_missing(
                 blocked.append(row)
                 continue
             if current_row is None:
+                has_entries = any(
+                    isinstance(item, dict) for item in (current.get("entries") or [])
+                )
+                fresh = not has_entries and not deleted
+                if incoming_declared and not fresh:
+                    blocked.append(row)
                 continue
             if incoming_declared and not current_declared:
                 blocked.append(row)
@@ -396,9 +403,20 @@ class ReviewStore:
             )
             else "Restauration refusée"
         )
+        known = {
+            row.get("id")
+            for row in (doc.get("entries") or [])
+            if isinstance(row, dict)
+        }
+        new_declared = any(row.get("id") not in known for row in missing)
+        declare = (
+            " Une préférence déclarée nouvelle doit passer par declare."
+            if new_declared
+            else ""
+        )
         return (
             f"{kind} : la préférence déclarée « {shown} » ne correspond pas "
-            "au profil. La revue est conservée."
+            f"au profil.{declare} La revue est conservée."
         )
 
     def assert_applyable(
