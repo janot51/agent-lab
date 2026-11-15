@@ -58,9 +58,7 @@ LAYER_NOTE = (
 )
 SEARCH_RENDER_RULE = (
     "RESTITUE CETTE LISTE TELLE QUELLE dans le message de chat : chaque titre "
-    "en lien markdown cliquable. Le tool question n'affiche que du texte brut "
-    "(titre et id) : colle la liste dans le chat AVANT de l'appeler. "
-    "Une liste seulement dans question laisse l'utilisateur sans URL. "
+    "en lien markdown cliquable. Le choix se fait en repondant dans le chat. "
     "Ne filtre pas, ne resume pas a 1-2 pages. "
     "N'appelle pas wiki_get ni wiki_stage tant que l'utilisateur n'a pas "
     "designe une page. S'il demande plus de hits : relancer wiki_search "

@@ -13,6 +13,7 @@ Cette doc suit [Diátaxis](https://diataxis.fr/) : un type de page, un travail.
 | Lire un extraits, un format, un tool | [reference.md](reference.md) | les deux |
 | Comprendre `method:native` vs `vlm` | [extraction.md](extraction.md) | les deux |
 | Comprendre pourquoi il n'y a pas de parseur local | [harness.md](harness.md) | architecte |
+| Savoir ce que pèse le premier tour Kilo, et le défaut Zotero | [tokens.md](tokens.md) | architecte |
 | Modifier le code, relancer les tests, figer Kilo | [maintainer.md](maintainer.md) | développeur |
 | Trancher une évolution des 90 jours | [evolutions.md](evolutions.md) | architecte |
 | Relire les décisions d'origine | [archive/](archive/) | historique |

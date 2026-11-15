@@ -89,6 +89,14 @@ MAIL_CITE_RE = re.compile(
     rf"(?P<path>{_CITE_PATH}mail[/\\][^\s\]>\"']+?\.md)#mail\b",
     re.IGNORECASE,
 )
+MSG_CITE_RE_BRACKET = re.compile(
+    rf"(?<=\[)(?P<path>{_CITE_PATH}[^\]\r\n]+?\.msg\.md)#mail\b(?=\])",
+    re.IGNORECASE,
+)
+MSG_CITE_RE = re.compile(
+    rf"(?P<path>{_CITE_PATH}[^\s\]>\"']+?\.msg\.md)#mail\b",
+    re.IGNORECASE,
+)
 SOURCE_CITE_RE_BRACKET = re.compile(
     rf"(?<=\[)(?P<path>(?:\.\./|\.\.\\)?sources[/\\][^\]\r\n]+)#page:(?P<page>\d+)(?=\])",
     re.IGNORECASE,
@@ -128,6 +136,8 @@ _CITE_MATCHERS: tuple[re.Pattern[str], ...] = (
     ANNOT_CITE_RE,
     MAIL_CITE_RE_BRACKET,
     MAIL_CITE_RE,
+    MSG_CITE_RE_BRACKET,
+    MSG_CITE_RE,
     ANALYSIS_CITE_RE_BRACKET,
     ANALYSIS_CITE_RE,
 )

@@ -14,6 +14,7 @@ permission:
     "sources/**/*.od*": deny
     "*": allow
     "**/*.pst": deny
+    "**/*.msg": deny
   edit:
     "*": deny
   bash:

@@ -1221,6 +1221,19 @@ def fts_rebuild(case: Path) -> str:
             continue
         text = md_path.read_text(encoding="utf-8", errors="replace")
         conn.execute("DELETE FROM pages WHERE path = ?", (rel,))
+        if rel.endswith(".msg.md"):
+            cite = f"{rel}#mail"
+            conn.execute(
+                "INSERT INTO pages(path, page, method, cite, body) VALUES (?,?,?,?,?)",
+                (rel, 0, "msg", cite, text),
+            )
+            indexed += 1
+            conn.execute(
+                "INSERT INTO files(path, sha256) VALUES (?,?) "
+                "ON CONFLICT(path) DO UPDATE SET sha256=excluded.sha256",
+                (rel, digest),
+            )
+            continue
         for page, method, body in iter_extract_pages(text):
             cite = f"{rel}#page:{page}"
             conn.execute(
@@ -1274,9 +1287,13 @@ def fts_query(case: Path, query: str, limit: int = 8) -> str:
         for row in rows:
             flag = " (a confirmer)" if row["method"] == "vlm" else ""
             snip = row["snip"] if "snip" in row.keys() else row["body"].strip()[:200]
+            cite = row["cite"] if "cite" in row.keys() else ""
+            if cite.endswith("#mail"):
+                label = f"[{cite}]"
+            else:
+                label = format_cite(row["path"], int(row["page"]))
             out.append(
-                f"- {format_cite(row['path'], int(row['page']))} "
-                f"method:{row['method']}{flag}\n  {snip}"
+                f"- {label} method:{row['method']}{flag}\n  {snip}"
             )
         return out
 

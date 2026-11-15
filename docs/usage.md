@@ -514,6 +514,11 @@ reviennent **en clair** dans le chat, pas en lien markdown.
 
 #### Depuis ta bibliothèque Zotero
 
+Le serveur MCP `zotero` est éteint par défaut (~12,7 k tokens de préfixe).
+Pour une séance bibliothèque : l'allumer dans Kilo, puis ouvrir une
+**nouvelle session**. Si les outils `zotero_zotero_*` manquent, Eliza le dit
+et s'arrête.
+
 Ordre : **Zotero d'abord**, puis le web. Lecture (`search_items`,
 `search_by_tag`, `get_item_metadata`, puis notes, annotations, pages PDF si
 utile), un appel approuvé à la fois. Écriture, sur demande : une fois
@@ -586,9 +591,11 @@ Si `LAB_WEB=0`, pas de web ni de Zotero : l'agent reste dans l'affaire
 
 #### Mails isolés (`.msg`, `.eml`)
 
-Non pris en charge par `doc_extract` : le courrier récent passe par `/mail` et
-les PST. Un mail isolé s'imprime en PDF, puis le PDF va dans `sources/` (à
-confirmer par l'utilisateur). Un dossier `mails/` n'est pas lu par le harnais.
+Un `.msg` enregistré depuis Outlook (glisser ou Enregistrer sous) se dépose dans
+`sources/`, jamais dans `sources/mail/`, puis `/ingest`. Le miroir se cite en
+`extracts/….msg.md#mail`. Ce chemin est distinct de `/mail` et des extraits sous
+`extracts/mail/`. Le `.eml` n'est pas lu : imprimer en PDF ou passer par `/mail`
+et les PST. Un dossier `mails/` n'est pas lu par le harnais.
 
 > Analyse le mail de Pierre d'aujourd'hui sur la carte EP
 

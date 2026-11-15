@@ -244,6 +244,8 @@ def test_search_sender_date_and_excerpt(pst: Path, tmp_path: Path):
     assert found, text
     href = found.group(1)
     assert href == f"extracts/mail/_preview/{today['id']}.txt"
+    assert "tool question" not in text
+    assert "en repondant dans le chat" in text
     assert "://" not in href
     assert ":" not in href
     assert not href.startswith("/")

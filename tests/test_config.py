@@ -15,6 +15,25 @@ import yaml
 HOME = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HOME / "config"))
 
+VSCODE_CATALOG_DENY = (
+    "question",
+    "todowrite",
+    "todoread",
+    "suggest",
+    "plan_exit",
+    "open_plan",
+    "chart",
+    "goal",
+    "goal_report",
+    "agent_manager",
+    "agent_manager_models",
+    "cron_create",
+    "cron_list",
+    "cron_delete",
+    "schedule_wakeup",
+    "cancel_wakeup",
+)
+
 import detect_kilo  # noqa: E402
 
 
@@ -727,6 +746,8 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert task_keys.index("*") < task_keys.index("ingest")
     assert task_keys[-1] != "*"
     assert permission["background_process"] == {"*": "deny"}
+    for key in VSCODE_CATALOG_DENY:
+        assert permission[key] == "deny", key
     text = (HOME / "agents" / f"{primary}.md").read_text(encoding="utf-8")
     assert "doc_describe_image" in text
     assert "general" in text
@@ -947,13 +968,13 @@ def test_plan_searches_wiki_via_mcp():
     assert "mail_stage" in text
     skill = (HOME / "skills" / "wiki" / "SKILL.md").read_text(encoding="utf-8")
     assert "cherche dans Confluence" in skill
-    assert "texte brut" in skill
+    assert "dans le message de chat" in skill
     assert "TELLE QUELLE" in skill
     assert "wiki_create" in skill
     assert "wiki_unstage" in skill
     assert "extracts/wiki/" in skill
     assert "[titre](url)" in skill
-    assert "tool `question`" in skill
+    assert "tool `question`" not in skill
     assert "enlève-le de l'affaire" in skill
     mail = (HOME / "skills" / "mail" / "SKILL.md").read_text(encoding="utf-8")
     assert "mail_unstage" in mail
@@ -965,6 +986,7 @@ def test_plan_searches_wiki_via_mcp():
     assert 'CONFLUENCE_TOKEN' not in bash
     assert "wiki_unstage seulement apres un oui" in bash
     assert "mail_unstage seulement apres un oui" in bash
+    assert "tool question" not in bash
 
 
 def test_plan_searches_carte_via_mcp():
@@ -2711,6 +2733,7 @@ def test_biblio_command_between_retour_and_vision(built: dict):
     assert "model" not in cmd
     tpl = cmd["template"]
     assert "skill biblio" in tpl
+    assert "serveur MCP zotero" in tpl
     assert "References externes" in tpl
     assert "doc_check_citations" not in tpl
     assert "$ARGUMENTS" in tpl
@@ -2719,6 +2742,8 @@ def test_biblio_command_between_retour_and_vision(built: dict):
 def test_recherche_externe_in_chef_and_eliza():
     markers = (
         "Zotero : skill `biblio`",
+        "serveur MCP `zotero`",
+        "nouvelle session",
         "Pour lister les PDF : `glob`",
         "Pas de `doc_inventory`",
         "doc_cover",
@@ -2770,6 +2795,8 @@ def test_biblio_skill_surface():
     assert "Vivian" in text
     assert "zotero:zotero_*" in text
     assert "python doctor.py" in text
+    assert "serveur MCP zotero éteint" in text
+    assert "nouvelle session" in text
     assert "read_pdf_pages" in text
     assert "provenance" in text.lower() or "parente" in text
     assert "authorize_local_writes" in text
@@ -2778,6 +2805,13 @@ def test_biblio_skill_surface():
     assert "Pas de `doc_inventory`" in text
     assert "Tu listes les PDF avec `glob`" in text
     assert "Un accord vaut pour ce sous-dossier" in text
+    assert "Avant un lot de PDF déjà sur le disque" in text
+    assert "Fiches sans PDF" in text
+    assert "0 PDF" in text
+    assert "Tu ne redemandes pas si ce oui couvre le réseau" in text
+    assert "Tu ne relances pas `papers_search_arxiv`" in text
+    assert "Interdit seulement pour une page sœur" in text
+    assert "Deux interdictions, deux oui" in text
     assert "Tu ne redemandes ni le lien" in text
     assert "Le nom de fichier n'est pas une dispense" in text
     assert "la ligne qui dit de quoi parle le document" in text
@@ -2994,6 +3028,7 @@ def test_zotero_server_declared_local_stdio(monkeypatch):
     assert len(cmd) == 2
     assert spec.get("cwd") == detect_kilo.substitutions()["{{AGENT_LAB_HOME}}"]
     assert spec["timeout"] == 180000
+    assert spec["enabled"] is False
     script = (HOME / "scripts" / "launch_zotero.py").read_text(encoding="utf-8")
     assert "write_requests_bundle" in script
     assert "REQUESTS_CA_BUNDLE" in script
@@ -3420,6 +3455,7 @@ def test_user_zotero_server_is_replaced_or_removed(monkeypatch, tmp_path):
     on = _load_jsonc(tmp_path / "kilo.jsonc")
     assert "uvx" not in on["mcp"]["zotero"]["command"]
     assert ".venv-zotero" in on["mcp"]["zotero"]["command"][0]
+    assert on["mcp"]["zotero"]["enabled"] is False
     detect_kilo.apply_v7(config_off, tmp_path, force=False)
     off = _load_jsonc(tmp_path / "kilo.jsonc")
     assert detect_kilo.MCP_ZOTERO not in off.get("mcp", {})

@@ -21,6 +21,7 @@ permission:
     "**/*.tiff": deny
     "**/*.bmp": deny
     "**/*.pst": deny
+    "**/*.msg": deny
   edit:
     "*": deny
   bash:

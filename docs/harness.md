@@ -48,6 +48,9 @@ flowchart TB
 
 Une consigne a un seul texte. On ne la recopie pas d'un fichier à l'autre.
 Cette page gagne si un futur correctif recolle un mode d'emploi dans la carte.
+Le poids mesuré de ce tableau, MCP coupés ou non, est dans [tokens.md](tokens.md).
+Le 10 novembre y recadre la leçon : Zotero éteint par défaut, `lab` reste
+visible, un préfixe qui bouge coûte plus qu'un préfixe un peu plus long.
 
 | Texte | Quand Kilo l'envoie | Ce qu'il a le droit de contenir |
 |---|---|---|
@@ -154,6 +157,14 @@ Ce qui n'a pas sa place ici :
    `os.system`. `Get-ChildItem`, `dir`, `ls` n'ont pas de carte d'approbation.
    Kilo retire aussi l'outil `edit` / `write` si la dernière règle `edit` est
    `*: deny`, et l'outil `task` si la dernière règle `task` est `*: deny`.
+   Eliza et Chef ont en plus un deny scalaire sur le catalogue VS Code
+   (`question`, `todowrite`, `todoread`, `suggest`, `plan_exit`, `open_plan`,
+   `chart`, `goal`, `goal_report`, `agent_manager`, `agent_manager_models`,
+   `cron_create`, `cron_list`, `cron_delete`, `schedule_wakeup`,
+   `cancel_wakeup`). Une valeur `deny` devient la règle `*` en `deny`, et
+   `resolveTools` retire l'outil du prompt. Un `allow` plus bas le ferait
+   revenir. `bash` et `background_process` avaient déjà cette forme. On ne
+   les recomptait pas dans ce geste.
    Sur `chef`, ces refus sont en tête : `NOTES.md`, `AGENTS.md`, `output/*.md`,
    `output/**/*.md` et `analysis/**/*.py` sont après, de même qu'`ingest`,
    `deliver` et `qa`.
@@ -294,6 +305,8 @@ Avec `LAB_WEB=1`, deux processus locaux s'ajoutent, allowlistés : `scix`
 Les lanceurs `scripts/launch_scix.py`, `scripts/launch_papers.py` et
 `scripts/launch_zotero.py` ajoutent les racines du magasin Windows, sans
 couper la vérification TLS.
+Le serveur `zotero` est déclaré `enabled: false` : on l'allume dans Kilo
+pour une séance biblio, puis nouvelle session. `--apply` le remet à false.
 `scripts/papers_query.py` envoie en plus l'API arXiv avec un agent de
 navigateur et un `all:` par mot. Il borne aussi OpenAlex à six ans et
 Crossref au titre des publications.

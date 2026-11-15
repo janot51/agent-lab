@@ -94,7 +94,8 @@ def test_search_format_has_url_and_attachments_no_body():
     assert "Helium 4 K" not in text
     assert "PAS une preuve" in text
     assert "TELLE QUELLE" in text
-    assert "tool question" in text
+    assert "en repondant dans le chat" in text
+    assert "tool question" not in text
     assert "wiki_get ni wiki_stage" in text
 
 

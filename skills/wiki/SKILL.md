@@ -33,9 +33,7 @@ versionnée **adoptée par écrit dans NOTES.md**.
    `limit="20"` (pas 8). `space=` seulement s'il est dans l'allowlist.
 
    **Restitue la liste TELLE QUELLE** dans le message de chat, liens markdown
-   inclus. Le tool `question` n'affiche que du texte brut : titre et id, pas
-   d'URL cliquable. Colle donc la liste dans le chat **avant** cet appel.
-   Une liste seulement dans `question` laisse l'utilisateur sans lien.
+   inclus. Vivian choisit en répondant dans le chat.
    Ne filtre pas à 1–2 pages. N'appelle **pas** `wiki_get` ni `wiki_stage`
    tant que l'utilisateur n'a pas désigné une page.
 2. **`wiki_get(page_id="...")`** — seulement après un choix, et seulement si
@@ -72,7 +70,7 @@ l'exporte dans `sources/` puis `/ingest`.
 - Envoyer le contenu wiki hors du gateway d'entreprise
 - Résumer une search à 1–2 pages « les plus utiles »
 - Omettre les liens markdown `[titre](url)` dans le message de chat
-- Mettre la liste de hits seulement dans le tool `question`
+- Déposer la liste des hits ailleurs que dans le message de chat
 
 ## Échec
 

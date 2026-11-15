@@ -7,7 +7,7 @@ description: >-
   "ouvre ce Word", "récupère les valeurs de ce classeur", "dépouille ces
   documents", "cherche dans ces fichiers", "commentaires du PDF",
   "annotations", "notes Acrobat", ou désigne un fichier .pdf .docx .xlsx
-  .xls .pptx .csv. Aussi si read_file a renvoyé du bruit binaire ou a été
+  .xls .pptx .csv .msg. Aussi si read_file a renvoyé du bruit binaire ou a été
   refusé. Aussi "rends la page 4", "schéma page 12", "convertis les pages
   3 et 4" : page ou figure encore dans un PDF, à rasteriser. Pas pour
   décrire un PNG déjà là : skill vision. Un numéro de figure n'est PAS un
@@ -131,6 +131,14 @@ Chaque page porte son ancre : `<!-- page:12 method:native -->`.
   `extracts/*.pdf.md`.
 - N'escalade jamais une affaire entière en `vlm` par défaut : c'est le palier le
   plus lent et le moins fiable. C'est un remède ciblé, pas une politique.
+
+## Fichier `.msg` dans `sources/`
+
+`doc_extract` produit `extracts/….msg.md` sans ancre `<!-- page:`. Cite
+`extracts/….msg.md#mail`. Un chiffre reste un mail à confirmer, pas une mesure.
+La citation couvre tout le fichier, y compris les messages plus anciens cités
+dans le fil ; un chiffre peut venir d'un autre auteur. Ne range pas le `.msg`
+dans `sources/mail/` : ce répertoire est réservé au journal de `/mail`.
 
 ## Règles dures
 

@@ -20,7 +20,8 @@ bloquent pas.
 | `Copy-Item` : `DirectoryExist` sur `affaire-acceptation` | Relance du bloc de préparation sans `-Force` | `Copy-Item … -Recurse -Force`, ou supprimer `%TEMP%\affaire-acceptation` puis relancer |
 | `Permission denied` sur `sources/*.pdf` | Verrou lecture des binaires, **voulu** | Passer le chemin à `doc_extract`. Ne pas élargir `permission.read` |
 | `carte_fts` ne trouve rien alors que des extraits existent | Index FTS bâti avant le correctif (extraits jugés périmés) | Supprimer `<projet>\.agent-lab\fts.sqlite` ou `%LOCALAPPDATA%\agent-lab\fts\*.sqlite`, puis relancer `carte_fts`. |
-| `doc_extract` répond `unsupported` sur un `.msg` ou `.eml` | Format non pris en charge | Voir « Mails isolés » dans [usage.md](usage.md) (section Mail PST) : imprimer en PDF ou passer par `/mail`. |
+| `doc_extract` répond `unsupported` sur un `.eml` | Format non pris en charge | Voir « Mails isolés » dans [usage.md](usage.md) : imprimer en PDF ou passer par `/mail`. |
+| `doc_extract` échoue sur un `.msg` (`corps illisible`, `message chiffre`, `sources/mail/`) | RTF compressé, SMIME, ou mauvais emplacement | Voir « Mails isolés » dans [usage.md](usage.md). Déposer ailleurs que `sources/mail/`. |
 | Inventaire vide | Fichiers hors `sources/` | Ranger dans `sources/` ce qu'il faut inventorier, laisser le reste, écrire `rangé` |
 | L'agent « sauvegarde » une image du chat, le fichier n'existe pas | Pas de chemin disque : les octets sont dans `kilo.db`. `Copy-Item` invente un succès | `doc_stage_image(dest="schema.png")` ou `/stage-image nom.png` → `sources/images/`. Relancer Kilo si le MCP n'a pas encore les 30 tools |
 | Clic sur citation : mauvaise page ou rien | Lecteur absent, ou PDF déplacé | SumatraPDF installé (priorité), ou Acrobat Reader, ou repli lecteur défaut (page 1). `LAB_SUMATRA` / `LAB_ACROBAT` seulement vers `SumatraPDF.exe` ou un exécutable Adobe listé. Tool `doc_open_source` |
@@ -63,8 +64,9 @@ bloquent pas.
 | L'agent rasterise à nouveau une page déjà en PNG | `dpi` ou `force` remplis, ou second appel | Servir `extracts/<pdf>.pN.png`. `force` seulement si l'utilisateur demande de remplacer |
 | L'agent retélécharge une page wiki déjà ancrée | `wiki_get` / `wiki_stage` rappelés | Lire le fichier cité par `extracts/wiki/_index.json`. Ne pas rappeler l'outil |
 | Retirer un mail ou une page déjà ancrée | Effacer le `.md` à la main laisse la ligne du journal | `mail_unstage(id=…)` ou `wiki_unstage(page_id=…)`, seulement après un oui. Le tool liste les citations restantes sans les réécrire |
-| Recherche Confluence sans lien cliquable | La liste est seulement dans le widget `question` (texte brut, titre + id) | Les URL sont dans le message de chat, `[titre](url)`, avant le widget. Relancer `/wiki` |
+| Recherche Confluence sans lien cliquable | La liste n'est pas dans le message de chat | Les URL sont dans le message de chat, `[titre](url)`. Relancer `/wiki` |
 | `/biblio` ou webfetch refusé | `LAB_WEB=0`, ou permission refusée dans Kilo | `.env` : `LAB_WEB=1`, `install.ps1 -ApplyConfig`, fermer rouvrir Kilo. Chaque outil web demande une approbation (`ask`) |
+| Outils `zotero_zotero_*` absents, Vivian veut Zotero | Serveur MCP `zotero` éteint par défaut (`enabled: false`) | L'allumer dans Kilo, puis ouvrir une nouvelle session. `--apply` le remet à false |
 | `npm ci` : `SELF_SIGNED_CERT_IN_CHAIN` vers artifactory.cnes.fr | `cafile` du `.npmrc` ne contient que les AC internes CNES. Artifactory est signé GEANT / HARICA | Ajouter la chaîne PEM au fichier `cafile` (copie de sauvegarde à côté), puis `npm.cmd ci --prefix node_modules-web`. Détail : [install.md](install.md) |
 | `npm ci` : `E401` Incorrect or missing password | `_authToken` du `.npmrc` refusé. Le registre `npm-remote` n'est pas anonyme | Identity token neuf dans Artifactory, remplacer la ligne du `.npmrc`, relancer `npm ci`. Le jeton ne se colle pas dans le dépôt |
 | MCP `scix` rouge, papers vert | `index.js` de `scix-mcp` absent. `.venv-web` est un autre installateur (pip) | `doctor.py` : ligne « MCP scix index.js ». Reprendre `npm ci` ci-dessus, puis `-ApplyConfig` |
