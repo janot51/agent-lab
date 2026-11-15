@@ -14,7 +14,20 @@ if str(_HOME) not in sys.path:
 from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
 from scripts.personal_memory.guard import warnings_for_operations  # noqa: E402
 from scripts.personal_memory.memory_home import resolve_cli_profile_root  # noqa: E402
-from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E402
+from scripts.personal_memory.preferences_view import (  # noqa: E402
+    format_preferences_status,
+    import_warning_message,
+    preferences_refusal,
+    preferences_status,
+    refresh_if_stale,
+    refusal_message,
+    set_preferences_power,
+)
+from scripts.personal_memory.review import (  # noqa: E402
+    ReviewError,
+    ReviewStore,
+    apply_operations,
+)
 
 
 def _print_advisor(operations: list) -> None:
@@ -114,6 +127,89 @@ def _resolve_profile_root(raw: Path) -> Path | None:
         return None
 
 
+def _preferences_gate(profile: PersonalMemoryProfile, snap) -> dict | None:
+    """None si la revue est déjà illégale : le flux existant tranche."""
+    try:
+        doc = profile.load()
+        after = apply_operations(
+            doc,
+            snap.operations,
+            review_ref=snap.review_id,
+            review_digest=snap.digest,
+        )
+    except Exception:
+        return None
+    return preferences_refusal(after, doc, snap.operations)
+
+
+def _refuse_preferences_if_needed(profile: PersonalMemoryProfile, snap) -> int | None:
+    gate = _preferences_gate(profile, snap)
+    if gate is None:
+        return None
+    if gate["refuse"]:
+        print(refusal_message(gate), file=sys.stderr)
+        return 1
+    if gate["warn"]:
+        print(import_warning_message())
+    return None
+
+
+def _print_preferences_line(profile: PersonalMemoryProfile) -> None:
+    err = getattr(profile.store, "last_preferences_error", None)
+    if err:
+        print(
+            "Attention : preferences.md non régénéré "
+            f"({_safe(err)}). Lance : python scripts/personal_memory_control.py "
+            f'preferences "{_safe(profile.root)}" status --fix'
+        )
+        return
+    try:
+        status = preferences_status(profile.root)
+    except Exception as exc:
+        print(f"Attention : état des préférences illisible ({_safe(exc)}).")
+        return
+    print(_safe(format_preferences_status(status)))
+
+
+def _preferences_main(argv: list[str]) -> int:
+    """off | on | status [--fix]. Pas de TTY : ne modifie pas memory.json."""
+    parser = argparse.ArgumentParser(
+        prog="personal_memory_control.py preferences",
+        description="Interrupteur et état de preferences.md",
+    )
+    parser.add_argument(
+        "profile_root",
+        type=Path,
+        help="Chemin du profil ou profile_id (ex. person-demo-vivian)",
+    )
+    parser.add_argument("action", choices=("off", "on", "status"))
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="Avec status, régénère preferences.md s'il est périmé",
+    )
+    args = parser.parse_args(argv)
+    if args.fix and args.action != "status":
+        print("ECHEC : --fix ne s'emploie qu'avec status.", file=sys.stderr)
+        return 1
+    profile_root = _resolve_profile_root(args.profile_root)
+    if profile_root is None:
+        return 1
+    if not (profile_root / "memory.json").is_file():
+        print("ECHEC : profil introuvable.", file=sys.stderr)
+        return 1
+    if args.action == "off":
+        status = set_preferences_power(profile_root, on=False)
+    elif args.action == "on":
+        status = set_preferences_power(profile_root, on=True)
+    else:
+        if args.fix:
+            refresh_if_stale(profile_root)
+        status = preferences_status(profile_root)
+    print(_safe(format_preferences_status(status)))
+    return 0
+
+
 def _phrase_embeds_digest(phrase: str, digest: str) -> bool:
     compact = "".join(phrase.split()).casefold()
     return digest[:8].casefold() in compact
@@ -202,6 +298,9 @@ def _declare_main(argv: list[str]) -> int:
                 print(f"  - {line}")
         _print_advisor(snap.operations)
         print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
+        blocked = _refuse_preferences_if_needed(profile, snap)
+        if blocked:
+            return blocked
         if not _confirm_prompt(snap.digest):
             print("Revue refusée.")
             return 2
@@ -211,6 +310,7 @@ def _declare_main(argv: list[str]) -> int:
         profile.apply_review_replace(snap.review_id, from_declare=True)
         applied = True
         print("Préférence enregistrée.")
+        _print_preferences_line(profile)
         return 0
     except (KeyboardInterrupt, EOFError):
         print("Déclaration interrompue.", file=sys.stderr)
@@ -223,6 +323,8 @@ def _declare_main(argv: list[str]) -> int:
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "declare":
         return _declare_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "preferences":
+        return _preferences_main(sys.argv[2:])
     parser = argparse.ArgumentParser(description="Contrôleur revue mémoire personnelle")
     parser.add_argument(
         "profile_root",
@@ -274,6 +376,9 @@ def main() -> int:
             print(f"  - {line}")
     _print_advisor(snap.operations)
     print(f"Profil attendu revision {snap.expected_revision} digest {snap.digest}")
+    blocked = _refuse_preferences_if_needed(profile, snap)
+    if blocked:
+        return blocked
     if not _confirm_prompt(snap.digest):
         print("Revue refusée.")
         return 2
@@ -282,6 +387,7 @@ def main() -> int:
     if args.apply:
         profile.apply_review_replace(snap.review_id)
         print("Profil mis à jour.")
+        _print_preferences_line(profile)
     return 0
 
 
