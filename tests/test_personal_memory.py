@@ -1024,3 +1024,366 @@ def test_profile_lock_contention_timeout(tmp_path):
         with profile_lock(lock, timeout=0.15):
             pass
     thread.join(timeout=2.0)
+
+
+def _prefs(profile: PersonalMemoryProfile) -> str:
+    return (profile.root / "preferences.md").read_text(encoding="utf-8")
+
+
+def _stack_preferences(profile: PersonalMemoryProfile, count: int) -> None:
+    doc = profile.load()
+    rev = doc["revision"]
+    for i in range(count):
+        entry = _entry(f"pref-stack-{i:02d}", f"phrase brève {i:02d}")
+        entry["retention"] = {
+            "authorization": "authorized",
+            "authorized_at": "2026-11-08T12:00:00+00:00",
+        }
+        doc["entries"].append(entry)
+    doc["revision"] = rev + 1
+    profile.store.save(doc, expected_revision=rev)
+
+
+def test_PV01_activate_creates_empty_preferences(profile, profile_root):
+    path = profile_root / "preferences.md"
+    assert path.is_file()
+    assert path.stat().st_size == 0
+
+
+def test_PV02_apply_add_regenerates(profile):
+    _add(profile, _entry("pref-pv02", "Réponses courtes d'abord."))
+    assert "Réponses courtes d'abord." in _prefs(profile)
+
+
+def test_PV03_forget_regenerates(profile):
+    _add(profile, _entry("pref-pv03", "à oublier bientôt"))
+    _forget(profile, "pref-pv03")
+    assert "à oublier bientôt" not in _prefs(profile)
+
+
+def test_PV04_forget_via_controller_regenerates(profile):
+    _add(profile, _entry("pref-pv04", "oubli sans purge"))
+    rid = profile.forget_entry_prepare("pref-pv04")
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    assert "oubli sans purge" not in _prefs(profile)
+
+
+def test_PV05_contest_regenerates(profile):
+    _add(profile, _entry("pref-pv05", "bientôt contestée"))
+    profile.contest_entry("pref-pv05", "formulation à revoir")
+    assert "bientôt contestée" not in _prefs(profile)
+
+
+def test_PV06_restore_from_backup_regenerates(profile):
+    _add(profile, _entry("pref-pv06a", "reste en backup"))
+    _add(profile, _entry("pref-pv06b", "ajoutée ensuite"))
+    rid = profile.restore_from_backup_prepare()
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    text = _prefs(profile)
+    loaded = " ".join(entry["statement"] for entry in profile.load()["entries"])
+    assert "reste en backup" in text
+    assert "ajoutée ensuite" not in loaded
+    assert "ajoutée ensuite" not in text
+
+
+def test_PV07_import_regenerates(profile, tmp_path):
+    _add(profile, _entry("pref-pv07", "importée telle quelle"))
+    bundle = tmp_path / "pv07"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    rid = profile.import_bundle(bundle)
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    assert "importée telle quelle" in _prefs(profile)
+
+
+def test_PV08_correction_regenerates(profile):
+    _add(profile, _entry("pref-pv08", "ancien libellé"))
+    rid = profile.correct_entry_via_review("pref-pv08", "nouveau libellé")
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    text = _prefs(profile)
+    assert "nouveau libellé" in text
+    assert "ancien libellé" not in text
+
+
+def test_PV09_declare_regenerates(profile_root, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    phrase = "je préfère les schémas aux tableaux"
+
+    class Stdin:
+        def __init__(self):
+            self.n = 0
+
+        def isatty(self) -> bool:
+            return True
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return phrase + "\n"
+            folder = profile_root / ".memory_state" / "reviews"
+            pending = [
+                path
+                for path in folder.glob("*.snapshot.json")
+                if not (folder / f"{path.name[: -len('.snapshot.json')]}.consumed").is_file()
+            ]
+            data = json.loads(pending[0].read_text(encoding="utf-8"))
+            return f"CONFIRMER {data['digest'][:8]}\n"
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", Stdin())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(profile_root)]
+    )
+    assert ctrl.main() == 0
+    assert phrase in (profile_root / "preferences.md").read_text(encoding="utf-8")
+
+
+def test_PV10_off_respected_on_save(profile, profile_root):
+    (profile_root / "preferences.off").write_text("2026-11-15T00:00:00+00:00\n", encoding="utf-8")
+    _add(profile, _entry("pref-pv10", "ne doit pas apparaître"))
+    path = profile_root / "preferences.md"
+    assert path.is_file()
+    assert path.stat().st_size == 0
+
+
+def test_PV11_preferences_failure_does_not_fail_apply(profile, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("vue cassée")
+
+    monkeypatch.setattr(
+        "scripts.personal_memory.preferences_view.write_preferences_view", boom
+    )
+    doc = _add(profile, _entry("pref-pv11", "enregistrée quand même"))
+    assert any(entry["id"] == "pref-pv11" for entry in doc["entries"])
+    assert profile.store.last_preferences_error
+    assert "vue cassée" in profile.store.last_preferences_error
+
+
+def test_PV12_off_marker_survives_memory_off(profile, profile_root):
+    marker = profile_root / "preferences.off"
+    marker.write_text("2026-11-15T00:00:00+00:00\n", encoding="utf-8")
+    profile.deactivate()
+    assert marker.is_file()
+
+
+def test_PV13_measure_stays_out_of_preferences(profile, profile_root):
+    _add(profile, _entry("pref-pv13", "je préfère retenir 3 W"))
+    assert "3 W" not in _prefs(profile)
+    from scripts.personal_memory.preferences_view import preferences_status
+
+    status = preferences_status(profile_root)
+    assert status["excluded_measure"] == 1
+
+
+def test_ctrl_preferences_off_on_status(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _add(profile, _entry("pref-switch", "visible si allumé"))
+
+    def run(*args: str) -> int:
+        monkeypatch.setattr(sys, "argv", ["personal_memory_control.py", "preferences", *args])
+        return ctrl.main()
+
+    assert run(str(profile_root), "off") == 0
+    assert (profile_root / "preferences.md").stat().st_size == 0
+    assert "OFF" in capsys.readouterr().out
+    assert run(str(profile_root), "on") == 0
+    assert "visible si allumé" in _prefs(profile)
+    assert "ON" in capsys.readouterr().out
+    (profile_root / "preferences.md").write_text("périmé\n", encoding="utf-8")
+    assert run(str(profile_root), "status", "--fix") == 0
+    out = capsys.readouterr().out
+    assert "à jour" in out
+    assert "visible si allumé" in _prefs(profile)
+
+
+def test_ctrl_preferences_no_tty_needed(profile, profile_root, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    class Silent:
+        def isatty(self) -> bool:
+            return False
+
+        def readline(self) -> str:
+            raise AssertionError("stdin lu")
+
+    monkeypatch.setattr(sys, "stdin", Silent())
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", "preferences", str(profile_root), "off"],
+    )
+    assert ctrl.main() == 0
+    assert (profile_root / "preferences.md").stat().st_size == 0
+
+
+def test_ctrl_preferences_missing_profile(tmp_path, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    missing = tmp_path / "absent"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", "preferences", str(missing), "status"],
+    )
+    assert ctrl.main() == 1
+
+
+def test_ctrl_apply_refused_over_budget_before_confirm(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _stack_preferences(profile, 30)
+    before = (profile_root / "memory.json").read_bytes()
+    profile.propose_candidate(
+        _entry(
+            "pref-stack-extra",
+            "une de trop",
+            origin={"mode": "observed", "actor": "eliza"},
+        )
+    )
+    rid = profile.create_review_from_candidates()
+
+    class Boom:
+        def isatty(self) -> bool:
+            return True
+
+        def readline(self) -> str:
+            raise AssertionError("stdin lu")
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", Boom())
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 1
+    err = capsys.readouterr().err
+    assert "Refusé" in err
+    assert "30" in err
+    assert (profile_root / "memory.json").read_bytes() == before
+
+
+def test_ctrl_declare_refused_over_budget(profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    profile = PersonalMemoryProfile(profile_root)
+    profile.activate("person-demo-test")
+    _stack_preferences(profile, 30)
+    before = (profile_root / "memory.json").read_bytes()
+
+    class Stdin:
+        def __init__(self):
+            self.n = 0
+
+        def isatty(self) -> bool:
+            return True
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return "je préfère une phrase de plus\n"
+            raise AssertionError("CONFIRMER demandé")
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", Stdin())
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(profile_root)]
+    )
+    assert ctrl.main() == 1
+    assert "Refusé" in capsys.readouterr().err
+    assert (profile_root / "memory.json").read_bytes() == before
+
+
+def test_ctrl_delete_never_refused_even_over_budget(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _stack_preferences(profile, 31)
+    rid = profile.forget_entry_prepare("pref-stack-30")
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 0
+    loaded = profile.load()["entries"]
+    assert not any(entry["id"] == "pref-stack-30" for entry in loaded)
+    text = _prefs(profile)
+    assert "phrase brève 30" not in text
+    assert "phrase brève 00" in text
+    assert "Liste coupée" not in text
+    capsys.readouterr()
+
+
+def test_ctrl_prints_preferences_status_after_apply(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    profile.propose_candidate(
+        _entry(
+            "pref-status",
+            "ligne d'état",
+            origin={"mode": "observed", "actor": "eliza"},
+        )
+    )
+    rid = profile.create_review_from_candidates()
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 0
+    out = capsys.readouterr().out
+    assert "Préférences :" in out
+    assert "à jour" in out
+    assert "ligne d'état" in _prefs(profile)
+
+
+def test_ctrl_import_over_cap_warns_then_cuts(profile, profile_root, tmp_path, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _stack_preferences(profile, 31)
+    bundle = tmp_path / "over"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    rid = profile.import_bundle(bundle)
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 0
+    out = capsys.readouterr().out
+    assert "Avertissement" in out
+    assert "Liste coupée" in _prefs(profile)

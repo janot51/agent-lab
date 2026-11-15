@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from datetime import datetime, timezone
@@ -65,6 +66,7 @@ class MemoryStore:
     def __init__(self, root: Path):
         self.root = root
         self.lock_path = root / ".memory.lock"
+        self.last_preferences_error: str | None = None
 
     def load(self, *, ignore_incomplete_purge: bool = False) -> dict[str, Any]:
         if (
@@ -113,10 +115,25 @@ class MemoryStore:
                 atomic_write_bytes(backup_path(self.root), path.read_bytes())
             tmp = path.with_suffix(".json.tmp")
             payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
-            if len(payload.encode("utf-8")) > 2 * 1024 * 1024:
+            payload_bytes = payload.encode("utf-8")
+            if len(payload_bytes) > 2 * 1024 * 1024:
                 raise MemoryError("fichier mémoire trop volumineux")
-            atomic_write_bytes(tmp, payload.encode("utf-8"))
+            atomic_write_bytes(tmp, payload_bytes)
             os.replace(tmp, path)
+            try:
+                from scripts.personal_memory.preferences_view import write_preferences_view
+
+                write_preferences_view(
+                    self.root,
+                    doc,
+                    source_sha256=hashlib.sha256(payload_bytes).hexdigest(),
+                )
+            except Exception as exc:
+                # memory.json est déjà remplacé : la copie dérivée ne doit pas
+                # faire croire que la revue n'est pas appliquée.
+                self.last_preferences_error = str(exc)
+            else:
+                self.last_preferences_error = None
 
     def atomic_rewrite_backup(self, data: dict[str, Any]) -> None:
         payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"

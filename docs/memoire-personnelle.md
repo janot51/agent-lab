@@ -1,6 +1,6 @@
 # Mémoire personnelle M1 (synthétique, hors Kilo)
 
-> Lot **M1** uniquement : noyau Python, profils sous répertoire **temporaire ou local hors dépôt/affaire**, aucun agent ni MCP branché.
+> Lot **M1** pour le noyau Python : profils sous répertoire **temporaire ou local hors dépôt/affaire**. Le chargement Kilo des préférences est décrit dans « Préférences chargées d'office ».
 
 ## Dépendances
 
@@ -66,6 +66,8 @@ python scripts/personal_memory_client.py export|validate|dry-run|import-prepare 
 | `memory.json` | Source de vérité |
 | `memory.json.bak` | Copie gérée avant écriture ; purgée à l’oubli (écriture atomique tmp + fsync + `os.replace`) |
 | `memory.md` | Vue régénérée **jamais importée** ; supprimée/regénérée à l’oubli |
+| `preferences.md` | Copie dérivée **chargée par Kilo** (champ `instructions`) : préférences confirmées seulement, sans mesure ; régénérée à chaque écriture de `memory.json` ; vide si off ou sans préférence injectable |
+| `preferences.off` | Marqueur de l'interrupteur off (présent = off) |
 | `.memory_state/` | Snapshots revue, `.confirmed` / `.consumed`, drapeau purge incomplète |
 
 ### Oubli et purge
@@ -144,6 +146,24 @@ Plan détaillé : `docs/plan_essais_windows_M1_M2.md`.
 - Phrase exacte tapée par Vivian : `python scripts/personal_memory_control.py declare <profil>` (terminal interactif). Eliza ne lance pas cette commande.
 - Commande Kilo : `/memoire` ; skill `memoire-personnelle`.
 - Dépendance PR #23 (M1) **non fusionnée** : branche M2 rebasée sur HEAD M1.
+
+## Préférences chargées d'office (instructions Kilo)
+
+Le consentement est à l'écriture : chaque préférence injectée a été confirmée au clavier (`CONFIRMER` ou `declare`). `memory_grant_read_access` reste nécessaire pour le reste du profil (observations), lu à la demande via `/memoire`.
+
+Le champ `instructions` de la config globale s'applique à tous les agents Kilo. Côté agent-lab : `chef`, `deliver`, `eliza`, `grok`, `ingest`, `lint`, `qa`, `vision`. Le schéma figé n'a pas de champ `instructions` par agent. L'en-tête du fichier dit donc que les préférences de ton cèdent devant les règles de livrable, et que les préférences de méthode, y compris quand consulter Vivian face à une contradiction de chiffres, s'appliquent toujours.
+
+`preferences.md` est régénéré dans `MemoryStore.save()`. On n'y met que `kind = preference`, ni `contested` ni `obsolete`, et pas une phrase qui déclenche `PROFILE_WARN_MEASURE` (elle reste dans `memory.json`, `preferences status` la signale). Plafonds : 30 préférences et 2 000 caractères de corps. Un `add` ou un `update` qui ferait dépasser est refusé avant `CONFIRMER`. Un import ou une restauration passe, avec une coupure en fin de liste et un avertissement.
+
+Interrupteur, indépendant de `/memoire` :
+
+```text
+python scripts/personal_memory_control.py preferences <racine_profil> off|on|status [--fix]
+```
+
+`/memoire off` (`memory_set_profile` `power=off`) ferme la session de lecture et efface encore les revues en attente. Il ne vide pas `preferences.md`.
+
+`detect_kilo.py --apply` déclare le chemin absolu (barres `/`) du profil `AGENT_LAB_MEMORY_PROFILE` (défaut `person-demo-vivian`). `AGENT_LAB_MEMORY_INSTRUCTIONS=0` retire cette entrée. Kilo ignore sans message un chemin mal écrit ou un fichier absent. Si le dossier du profil n'existe pas, `--apply` l'affiche. Ne pas confondre avec `/memory` et les outils `kilo_memory_*` de Kilo.
 
 ## Tests
 
