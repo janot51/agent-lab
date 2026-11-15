@@ -69,6 +69,15 @@ Garde-fous déterministes (`guard.py`, détail plus bas) : chemins d'affaire, no
 `python config/detect_kilo.py --apply` ajoute le chemin absolu (barres `/`) de `<racine>/<profil>/preferences.md` dans le champ `instructions` de la config Kilo **globale** (`%USERPROFILE%\.config\kilo\kilo.jsonc`). Vos autres entrées `instructions` sont conservées ; l'entrée agent-lab est remplacée, pas dupliquée. Le profil vient de `AGENT_LAB_MEMORY_PROFILE` (défaut `person-demo-vivian`).
 
 - Kilo relit le fichier à chaque appel et le place dans les consignes système : une préférence confirmée sert dès le message suivant et reste après une compaction. Après le premier `--apply`, fermer puis rouvrir VS Code une fois.
+
+### Quand une nouvelle préférence est-elle prise en compte ?
+
+- **`--apply` ne se lance qu'une fois.** `detect_kilo.py --apply` n'inscrit qu'un **chemin** dans la config Kilo, pas le contenu des préférences. Inutile de le relancer après `declare`, un oubli ou un import. À refaire seulement si le chemin change : autre profil (`AGENT_LAB_MEMORY_PROFILE`), autre racine (`AGENT_LAB_MEMORY_HOME`), interrupteur `AGENT_LAB_MEMORY_INSTRUCTIONS`, nouvelle installation de Kilo ou config globale réinitialisée.
+- **Même session : prise en compte immédiate.** Dès que `declare` ou `--apply` d'une revue confirmée écrit `memory.json`, `MemoryStore.save()` régénère `preferences.md`. Kilo relit ce fichier à chaque étape de sa boucle (appel `instruction.system()` dans `prompt.ts` de Kilo 7.8.28, lignes 1826 à 1853), donc l'appel modèle suivant de la session ouverte voit déjà la préférence. Rien à relancer, ni session ni VS Code.
+- **Autres sessions : prise en compte immédiate aussi.** Toutes lisent le même fichier ; une session déjà ouverte comme une nouvelle le voit à son prochain appel.
+- **Même règle pour `preferences <profil> off|on`** : effet à l'appel suivant.
+- Limite connue : la réponse en cours de génération au moment de la confirmation n'est pas modifiée ; c'est le message suivant qui l'applique.
+- Statut : vérifié dans le code de Kilo, à confirmer sur le poste Windows par l'essai 2 de la recette ci-dessous.
 - Portée : tous les agents Kilo (`chef`, `deliver`, `eliza`, `grok`, `ingest`, `lint`, `qa`, `vision`), car le schéma Kilo n'a pas de champ `instructions` par agent.
 - L'en-tête du fichier fixe deux rangs : les préférences de ton et de style cèdent devant les règles de livrable (zéro persona dans `output/`, `AGENTS.md` et tout livrable client) ; les préférences de méthode, comme quand consulter Vivian, s'appliquent toujours, y compris face à une contradiction de chiffres (signaler et demander avant de figer une valeur), sans jamais lever une règle de preuve ou de citation. Elles ne changent aucune permission et ne sont pas des faits d'affaire.
 - Sélection : `kind = preference` seulement, ni `contested` ni `obsolete` (une préférence `hypothesis`, état posé par `declare`, est injectée). Ordre : déclarées par Vivian d'abord, puis par date de création.
