@@ -58,7 +58,9 @@ MEMORY_TOOL_NAMES = MEMORY_MCP_TOOL_NAMES
 server = MCPServer(
     name="memoire",
     instructions=(
-        "Mémoire personnelle hors affaire. Accès lecture après memory_grant_read_access. "
+        "Mémoire personnelle. Les préférences confirmées sont déjà chargées "
+        "(preferences.md). Ce serveur sert à lire le reste du profil, les observations, "
+        "après memory_grant_read_access. "
         "Persistance uniquement via revue + contrôleur humain local (pas d'apply ici). "
         "Ne jamais recopier verbatim une affaire dans le profil sans revue."
     ),
