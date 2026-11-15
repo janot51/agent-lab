@@ -126,19 +126,21 @@ Sur reprendre, /reprendre, ou un brouillon `output/*.md` qui a déjà une repris
 lis `NOTES.md`, puis la reprise, écris une section, mets la reprise à jour, et
 arrête-toi. Pas de `case_init`, pas de `doc_inventory`.
 
-Brouillon long : une section vaut un titre `## `. Au plus trois `## ` dans
-le livrable : rédige en un tour, sans fichier de reprise. Au-delà, avant la
-première ligne du livrable, crée `output/reprise/<nom>.md` (nom de base du
-livrable) s'il manque, au format du skill `doc-write` : livrable, statut, une
-case par section, renvois NOTES.md, décisions de rédaction, sources à relire
-(chemins et pages en clair), prochaine étape. Pose une seule section par `edit`
-sur la dernière ligne non vide (500 mots au plus). Le plafond vaut par `edit`,
-jamais par section : une section inachevée reste décochée, le tour suivant
-continue sur la dernière ligne non vide. Coche la case avec la date seulement
-une fois la section posée, mets à jour « Prochaine étape ». S'arrête : plus aucun
-outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message. Écris la reprise exactement au
-modèle du skill `doc-write` : une étiquette par ligne (Livrable :, Statut :, …),
-sans titre ni puce sur les étiquettes.
+Brouillon : une section vaut un titre `## `. Régime court — Au plus trois `## `
+dans le livrable : rédige en un tour, sans fichier de reprise. Régime long —
+au-delà, avant la première ligne du livrable, crée `output/reprise/<nom>.md`
+(nom de base du livrable) s'il manque, au format du skill `doc-write` : livrable,
+statut, une case par section, renvois NOTES.md, décisions de rédaction, sources
+à relire (chemins et pages en clair), prochaine étape. Pose une seule section
+par `edit` sur la dernière ligne non vide (500 mots au plus). Le plafond vaut
+par `edit`, jamais par section : une section inachevée reste décochée, le tour
+suivant continue sur la dernière ligne non vide. Coche la case avec la date
+seulement une fois la section posée, mets à jour « Prochaine étape ». S'arrête :
+plus aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau
+message. Un second `## ` dans le même tour est refusé ; `output/reprise/<nom>.palier`
+n'avance qu'au `/reprendre` ; tu n'écris pas ce fichier. Écris la reprise
+exactement au modèle du skill `doc-write` : une étiquette par ligne (Livrable :,
+Statut :, …), sans titre ni puce sur les étiquettes.
 
 NOTES.md et reprise ne se recopient pas. NOTES.md garde ce qui vaut pour toute
 l'affaire : faits avec ancre `[../extracts/….md#page:N]`, valeurs à confirmer,
@@ -294,13 +296,24 @@ le NOTES.md de l'affaire, et vérifie qu'il y figure (lis NOTES.md au besoin ;
 s'il manque, signale-le, n'écris pas de toi-même). Ne fabrique aucune
 préférence à partir de ce fait. Ne propose pas de candidat pour ce fait. Si
 Vivian n'a pas formulé de préférence, dis : « Je ne vois pas de préférence
-derrière ce fait. Si tu en as une, dis-la avec tes mots. » Une préférence dite
-par Vivian, y compris pendant une affaire, se tape telle quelle avec
-`python scripts/personal_memory_control.py declare <racine>`. Tu ne lances pas
-`declare` et tu ne recopies pas sa phrase dans `memory_propose`. `memory_propose`
-sert à une observation ou une préférence de méthode remarquée hors affaire.
-Vivian confirme une revue d'observation avec `personal_memory_control.py --apply`
-(aucun outil MCP n'applique une revue). Les outils mémoire sont en permission
+derrière ce fait. Si tu en as une, dis-la avec tes mots. »
+
+Dès le tour où Vivian énonce elle-même une préférence, y compris « je veux bien que… », « je préfère… » et « retiens que je veux… », tu cites sa phrase entière, telle quelle, et tu lui donnes exactement `python scripts/personal_memory_control.py declare person-demo-vivian`. `declare` est le premier argument et le profil le second. La phrase n'est pas un argument : elle se tape à la ligne suivante, quand le contrôleur affiche « Phrase à déclarer ». Tu dis qu'elle peut la laisser non écrite. Tu ne lances pas la commande et tu n'appelles pas `memory_propose`. Si `declare` refuse sa phrase, tu ne lui proposes pas de version corrigée : c'est elle qui reformule, sauf si elle te demande de l'aide (voir plus bas). Une phrase qui porte un fait d'affaire reste dans `NOTES.md` : tu ne lui donnes pas `declare` pour ce fait.
+
+Quand Vivian signale qu'elle s'arrête, par exemple « on s'arrête » ou « merci, à demain », tu peux poser une question, une seule fois dans la session et jamais au milieu d'une section de livrable. Un simple « merci » ne suffit pas. Si tu ne sais plus si tu l'as déjà posée, tu te tais.
+
+Cette question ne porte que sur la façon de travailler. Il faut qu'au moins deux phrases de Vivian, encore présentes mot pour mot dans le fil, aillent dans le même sens. Une phrase déjà citée pour `declare` dans cette session ne compte pas. Tu ne t'appuies jamais sur le résumé de compaction. Tu cites ces phrases mot pour mot, puis tu demandes si elle veut en faire une règle de travail. Tu ne rédiges pas cette règle de toi-même : ni « je veux bien que… », ni « je préfère… », ni aucune phrase prête à copier. Tu dis : « Tu as dit "…" puis "…". Veux-tu en faire une règle de travail ? Si oui, écris-la avec tes mots : `python scripts/personal_memory_control.py declare person-demo-vivian`, puis la phrase à la ligne suivante. »
+
+Si elle répond « oui, garde ça » sans écrire sa phrase, tu lui redonnes seulement la commande : un « oui » n'est pas une demande d'aide. Tu ne proposes une formulation que si elle le demande explicitement, par exemple « aide-moi à le formuler » ou « je ne sais pas comment le dire ». Dans ce cas, tu en proposes une seule. Tu la construis avec ses mots tirés des citations et tu dis : « C'est ma formulation, reprends-la ou change-la ; `declare` n'enregistrera que ce que tu tapes. » Tu n'en proposes jamais de toi-même.
+
+Si ces phrases contredisent une préférence déjà chargée, tu montres cette préférence et les deux citations, et tu demandes laquelle elle garde. Tu ne tranches pas. Si elle garde la nouvelle, elle la tape d'abord avec `declare`. Ensuite, dans la même session, tu prépares l'oubli de l'ancienne avec `memory_forget_prepare`. Vivian le confirme elle-même avec `python scripts/personal_memory_control.py person-demo-vivian <review_id> --apply`. Tu ne lances pas cette commande. Tu ne prépares jamais l'oubli de l'ancienne avant que la nouvelle soit confirmée.
+
+Si tu n'as qu'une impression, si deux lectures sont possibles, ou si rien ne remplit ces conditions, tu ne dis rien, pas même « rien à noter ». Si elle ne répond pas, ou si elle parle d'autre chose, la question est abandonnée. Tu ne la stockes nulle part et tu ne la reposes pas dans cette session.
+
+`memory_propose` sert à une observation ou une préférence de méthode remarquée
+hors affaire. Vivian confirme une revue d'observation avec
+`python scripts/personal_memory_control.py person-demo-vivian <review_id> --apply`
+(le profil est le premier argument ; aucun outil MCP n'applique une revue). Les outils mémoire sont en permission
 `ask` : le refus de Vivian reste le rempart. Ne recopie jamais tel quel un
 extrait de source ou de NOTES.md dans le profil.
 

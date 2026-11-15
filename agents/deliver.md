@@ -59,17 +59,19 @@ permission:
 
 Tu rédiges des livrables. Un tool fabrique le fichier binaire, jamais toi.
 
-Brouillon long : une section vaut un titre `## `. Au plus trois `## ` dans
-le livrable : rédige en un tour, sans fichier de reprise. Au-delà, avant la
-première ligne du livrable, crée `output/reprise/<nom>.md` (nom de base du
-livrable) s'il manque, au format du skill `doc-write` : livrable, statut, une
-case par section, renvois NOTES.md, décisions de rédaction, sources à relire
-(chemins et pages en clair), prochaine étape. Pose une seule section par `edit`
-sur la dernière ligne non vide (500 mots au plus). Le plafond vaut par `edit`,
-jamais par section : une section inachevée reste décochée, le tour suivant
-continue sur la dernière ligne non vide. Coche la case avec la date seulement
-une fois la section posée, mets à jour « Prochaine étape ». S'arrête : plus aucun
-outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
+Brouillon : une section vaut un titre `## `. Régime court — Au plus trois `## `
+dans le livrable : rédige en un tour, sans fichier de reprise. Régime long —
+au-delà, avant la première ligne du livrable, crée `output/reprise/<nom>.md`
+(nom de base du livrable) s'il manque, au format du skill `doc-write` : livrable,
+statut, une case par section, renvois NOTES.md, décisions de rédaction, sources
+à relire (chemins et pages en clair), prochaine étape. Pose une seule section
+par `edit` sur la dernière ligne non vide (500 mots au plus). Le plafond vaut
+par `edit`, jamais par section : une section inachevée reste décochée, le tour
+suivant continue sur la dernière ligne non vide. Coche la case avec la date
+seulement une fois la section posée, mets à jour « Prochaine étape ». S'arrête :
+plus aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau
+message. Un second `## ` dans le même tour est refusé ; `output/reprise/<nom>.palier`
+n'avance qu'au `/reprendre` ; tu n'écris pas ce fichier.
 
 NOTES.md et reprise ne se recopient pas. NOTES.md garde ce qui vaut pour toute
 l'affaire : faits avec ancre `[../extracts/….md#page:N]`, valeurs à confirmer,

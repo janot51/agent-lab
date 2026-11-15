@@ -346,10 +346,20 @@ def test_never_writes(tmp_path: Path):
         }
 
     before = snap()
-    for args in (("--list",), ("--select", ""), ("--check", "w")):
+    for args in (("--list",), ("--check", "w")):
         run_reprise(case, *args)
     after = snap()
     assert before == after
+    run_reprise(case, "--select", "")
+    palier = case / "output" / "reprise" / "w.palier"
+    assert palier.is_file()
+    assert palier.read_text(encoding="utf-8").strip() == "4"
+    md_mtime = {
+        p: p.stat().st_mtime_ns
+        for p in case.rglob("*")
+        if p.is_file() and p.suffix == ".md"
+    }
+    assert md_mtime == {p: n for p, n in before.items() if p.suffix == ".md"}
 
 
 def test_bad_root_exits_2(tmp_path: Path):

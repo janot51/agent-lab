@@ -14,6 +14,7 @@ bloquent pas.
 |---|---|---|
 | Mes préférences ne sont pas appliquées | Fichier vide, mauvais profil, ou chemin absent de la config globale | `python scripts\personal_memory_control.py preferences <profil> status` ; le chemin `preferences.md` doit être dans `%USERPROFILE%\.config\kilo\kilo.jsonc` ; `kilo --print-logs --log-level DEBUG` ; vérifier `AGENT_LAB_MEMORY_PROFILE` |
 | Écriture refusée : Brouillon long… | Livrable de plus de trois `## ` sans reprise par note | Créer `output/reprise/<nom>.md` (format doc-write) ou lancer `/reprendre` pour reprendre le fil |
+| Écriture refusée : une seule section ## par tour | Second `## ` du régime long dans le même tour | `/reprendre` : le palier `output/reprise/<nom>.palier` n'avance qu'à ce moment |
 | L'agent perd le fil, aucune compaction | Modèle sans fenêtre déclarée, `compaction.auto` désactivé, résumé envoyé à un modèle injoignable | `python config\detect_kilo.py` ; `LAB_MODEL_CONTEXT` pour les modèles listés ; `LAB_COMPACTION_MODEL=session` si un ancien modèle de résumé traîne ; `install.ps1 -ApplyConfig` ; fermer puis rouvrir VS Code |
 | L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 30 tools ; ouvrir le dossier **affaire** |
 | `code dossier` ouvre un VS Code sans Kilo / mauvaise version | Deux installs : `C:\Program Files\…` avant `%LOCALAPPDATA%\Programs\…` dans le PATH | Ouvrir avec `& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe" <affaire>`. Voir [ACCEPTANCE.md](ACCEPTANCE.md) |

@@ -9,6 +9,12 @@ const CASE_LINE_RE = /^-\s*\[(x| )\]\s*(.+?)(?:\s*\(\d{4}-\d{2}-\d{2}\))?\s*$/i
 export const DRAFT_BLOCK_MESSAGE =
   "Brouillon long : cree output/reprise/<nom>.md (une case par section), pose une seule section (## ), coche dans la reprise, puis arrete-toi."
 
+export const PACE_BLOCK_MESSAGE =
+  "Brouillon long : une seule section ## par tour. Lance /reprendre pour la suivante."
+
+export const PALIER_FILE_BLOCK_MESSAGE =
+  "Fichier palier : /reprendre le met a jour, pas l'agent."
+
 /** Titres de niveau 2 uniquement (ligne commençant par `## `, pas `###`). */
 export function countH2(markdown) {
   let n = 0
@@ -31,13 +37,43 @@ export function isDraftGuardTarget(relPath) {
 }
 
 /** Chemin relatif de la reprise pour un livrable output/….md */
-export function repriseRelFor(relPath) {
+function livrableStem(relPath) {
   const norm = String(relPath ?? "").replace(/\\/g, "/")
   const idx = norm.toLowerCase().lastIndexOf("/output/")
   const rel = idx === -1 ? norm : norm.slice(idx + 1)
   const base = rel.split("/").pop() ?? ""
-  const stem = base.endsWith(".md") ? base.slice(0, -3) : base
-  return `output/reprise/${stem}.md`
+  if (base.endsWith(".palier")) return base.slice(0, -".palier".length)
+  return base.endsWith(".md") ? base.slice(0, -3) : base
+}
+
+export function repriseRelFor(relPath) {
+  return `output/reprise/${livrableStem(relPath)}.md`
+}
+
+export function palierRelFor(relPath) {
+  return `output/reprise/${livrableStem(relPath)}.palier`
+}
+
+export function isPalierFile(relPath) {
+  const norm = String(relPath ?? "").replace(/\\/g, "/")
+  return /(?:^|\/)output\/reprise\/[^/]+\.palier$/i.test(norm)
+}
+
+export function parsePalier(text) {
+  const m = String(text ?? "").trim().match(/^-?\d+/)
+  if (!m) return null
+  const n = Number.parseInt(m[0], 10)
+  return Number.isFinite(n) ? n : null
+}
+
+/** Lignes `+## ` / `-## ` d'un apply_patch (delta de titres de niveau 2). */
+export function countPatchH2Delta(patchText) {
+  let n = 0
+  for (const line of String(patchText ?? "").split(/\r?\n/)) {
+    if (/^\+## /.test(line)) n++
+    else if (/^-## /.test(line)) n--
+  }
+  return n
 }
 
 const LEGACY_LIVRABLE_RE = /output\/([^\s`/]+(?:\/[^\s`]+)*)\.md/gi
@@ -53,16 +89,34 @@ export function legacyRepriseNames(text) {
 }
 
 /**
+ * @param {number|null} [palier]
  * @returns {string|null} message d'erreur si l'écriture doit être refusée
  */
-export function draftWriteBlocked(relPath, before, after, reprisePresent) {
+export function draftWriteBlocked(relPath, before, after, reprisePresent, palier = null) {
   if (!isDraftGuardTarget(relPath)) return null
   const afterCount = countH2(after)
-  if (afterCount <= 3) return null
-  if (!reprisePresent) return DRAFT_BLOCK_MESSAGE
   const added = countAddedH2(before, after)
+  if (!reprisePresent) {
+    if (afterCount <= 3) return null
+    return DRAFT_BLOCK_MESSAGE
+  }
   if (added > 1) return DRAFT_BLOCK_MESSAGE
+  if (added <= 0) return null
+  const cap = palier == null ? countH2(before) : palier
+  if (afterCount > cap + 1) return PACE_BLOCK_MESSAGE
   return null
+}
+
+/**
+ * Valeur à écrire dans le sidecar palier après un ajout autorisé, ou null.
+ * Premier `## ` du régime long : fige le compteur avant écriture.
+ * Les tours suivants : seul reprise.py (--select unique) avance le palier.
+ */
+export function palierToPersist(relPath, before, after, reprisePresent, palier = null) {
+  if (!isDraftGuardTarget(relPath) || !reprisePresent) return null
+  if (countAddedH2(before, after) !== 1) return null
+  if (palier != null) return null
+  return countH2(before)
 }
 
 function pickString(obj, ...keys) {

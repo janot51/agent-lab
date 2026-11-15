@@ -6,10 +6,16 @@ import path from "node:path"
 import {
   compactionContext,
   countH2,
+  countPatchH2Delta,
   DRAFT_BLOCK_MESSAGE,
   draftWriteBlocked,
   isDraftGuardTarget,
+  isPalierFile,
   legacyRepriseNames,
+  palierRelFor,
+  palierToPersist,
+  parsePalier,
+  PACE_BLOCK_MESSAGE,
   repriseRelFor,
   repriseStatutEnCours,
   normalizeLabelLine,
@@ -67,6 +73,64 @@ describe("draftWriteBlocked", () => {
       draftWriteBlocked("output/REPRISE.md", "", "## a\n## b\n## c\n## d\n", false),
       null,
     )
+  })
+
+  it("regime court : trois ## sans reprise", () => {
+    const md = "## a\n\n## b\n\n## c\n"
+    assert.equal(draftWriteBlocked("output/note.md", "", md, false), null)
+  })
+
+  it("regime long : plus d'un ## d'un coup meme sous le plafond 3", () => {
+    const md = "## a\n\n## b\n\n## c\n"
+    assert.equal(
+      draftWriteBlocked("output/note.md", "", md, true),
+      DRAFT_BLOCK_MESSAGE,
+    )
+  })
+
+  it("regime long : un ## puis un second refuse par le palier", () => {
+    const before = "## a\n\n## b\n\n## c\n\n## d\n"
+    const after = before + "\n## e\n"
+    assert.equal(
+      draftWriteBlocked("output/note.md", before, after, true, 3),
+      PACE_BLOCK_MESSAGE,
+    )
+  })
+
+  it("regime long : /reprendre avance le palier, un ## de plus passe", () => {
+    const before = "## a\n\n## b\n\n## c\n\n## d\n"
+    const after = before + "\n## e\n"
+    assert.equal(draftWriteBlocked("output/note.md", before, after, true, 4), null)
+  })
+})
+
+describe("palier", () => {
+  it("palierRelFor", () => {
+    assert.equal(palierRelFor("output/note.md"), "output/reprise/note.palier")
+  })
+
+  it("isPalierFile", () => {
+    assert.equal(isPalierFile("output/reprise/note.palier"), true)
+    assert.equal(isPalierFile("output/note.md"), false)
+  })
+
+  it("parsePalier", () => {
+    assert.equal(parsePalier("3\n"), 3)
+    assert.equal(parsePalier("  "), null)
+  })
+
+  it("countPatchH2Delta", () => {
+    assert.equal(countPatchH2Delta("+## a\n+texte\n"), 1)
+    assert.equal(countPatchH2Delta("+## a\n+## b\n"), 2)
+    assert.equal(countPatchH2Delta("-## a\n+## a\n"), 0)
+  })
+
+  it("persiste le palier au premier ## , pas ensuite", () => {
+    const before = "## a\n"
+    const after = before + "\n## b\n"
+    assert.equal(palierToPersist("output/note.md", before, after, true, null), 1)
+    assert.equal(palierToPersist("output/note.md", before, after, true, 1), null)
+    assert.equal(palierToPersist("output/note.md", "", after, false, null), null)
   })
 })
 

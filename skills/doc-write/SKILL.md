@@ -16,19 +16,24 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 
 ## Procédure
 
-1. **Brouillon long** : une section vaut un titre `## `. Au plus trois `## `
-   dans le livrable : rédige en un tour, sans fichier de reprise. Au-delà,
-   avant la première ligne du livrable, crée `output/reprise/<nom>.md` (nom de
-   base du livrable) s'il manque, au format ci-dessous. Écris la reprise
-   exactement au modèle ci-dessous : une étiquette par ligne (Livrable :,
-   Statut :, …), sans titre ni puce sur les étiquettes.
-   Aucune ligne de la reprise ne commence par `#`.
-   Pose une seule section par `edit` sur la
-   dernière ligne non vide (500 mots au plus). Le plafond vaut par `edit`,
-   jamais par section : une section inachevée reste décochée, le tour suivant
-   continue sur la dernière ligne non vide. Coche la case avec la date seulement
-   une fois la section posée, mets à jour « Prochaine étape ». S'arrête : plus
-   aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau message.
+1. **Brouillon** : une section vaut un titre `## `.
+
+   **Régime court.** Au plus trois `## ` dans le livrable : rédige en un tour,
+   sans fichier de reprise.
+
+   **Régime long.** Dès qu'un quatrième `## ` est prévu : avant la première
+   ligne du livrable, crée `output/reprise/<nom>.md` (nom de base du livrable)
+   s'il manque, au format ci-dessous. Écris la reprise exactement au modèle
+   ci-dessous : une étiquette par ligne (Livrable :, Statut :, …), sans titre
+   ni puce sur les étiquettes. Aucune ligne de la reprise ne commence par `#`.
+   Pose une seule section par `edit` sur la dernière ligne non vide (500 mots
+   au plus). Le plafond vaut par `edit`, jamais par section : une section
+   inachevée reste décochée, le tour suivant continue sur la dernière ligne
+   non vide. Coche la case avec la date seulement une fois la section posée,
+   mets à jour « Prochaine étape ». S'arrête : plus aucun outil dans ce tour ;
+   le suivant est `/reprendre` ou un nouveau message. Un second `## ` dans le
+   même tour est refusé : `output/reprise/<nom>.palier` n'avance qu'au
+   `/reprendre`. Tu n'écris pas ce fichier.
    Promotion : on ne copie dans NOTES.md que trois choses : une contradiction,
    un chiffre issu d'une page `vlm` ou `ocr`, une décision qui vaut au-delà de
    cette note. Une phrase déjà citée dans le brouillon n'est pas recopiée.

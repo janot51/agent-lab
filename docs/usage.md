@@ -640,8 +640,10 @@ Un nombre présent mais marqué `WIKI`, `MAIL` ou `CONCLUSION` ne fait pas
 3. « C’est bon, sors le Word / l’Excel / le PDF. »
 
 Plus de trois titres `## ` : l’agent crée `output/reprise/<nom>.md` (une note,
-un fichier), pose **une** section par tour, coche la reprise, puis s’arrête. Au
-plus trois `## ` : un seul tour, sans fichier de reprise.
+un fichier), pose **une** section par tour, coche la reprise, puis s’arrête. Un
+second `## ` dans le même tour est refusé jusqu’à `/reprendre` (fichier palier
+`output/reprise/<nom>.palier`). Au plus trois `## ` : un seul tour, sans fichier
+de reprise.
 
 Le Markdown reste la source. Le binaire se régénère. Le contrôle des citations
 ne se lance jamais tout seul. Lance `/qa` quand tu veux ce contrôle ; le binaire

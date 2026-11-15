@@ -339,13 +339,14 @@ def test_noter_parite_js(tmp_path: Path):
             "ouverts": sum(1 for c, _ in f.attente if not c),
             "enCours": m.fields_en_cours(f),
         }
+        md = (case / "output" / "reprise" / f"{nom}.md").resolve().as_posix()
         proc = subprocess.run(
             [
                 "node",
                 "--input-type=module",
                 "-e",
                 f"import {{repriseCases,repriseStatutEnCours}} from '{mjs}';"
-                f"const t=await import('node:fs').then(fs=>fs.readFileSync('{case}/output/reprise/{nom}.md','utf8'));"
+                f"const t=await import('node:fs').then(fs=>fs.readFileSync({md!r},'utf8'));"
                 f"const c=repriseCases(t);"
                 f"console.log(JSON.stringify({{k:c.sections.k,n:c.sections.n,ouverts:c.attenteOuverts.length,enCours:repriseStatutEnCours(t)}}));",
             ],
@@ -383,6 +384,15 @@ def test_list_select_check_restent_en_lecture_seule(tmp_path: Path):
 
     before = snap()
     run_reprise(case, "--list")
-    run_reprise(case, "--select", "")
     run_reprise(case, "--check", "toto")
     assert snap() == before
+    run_reprise(case, "--select", "")
+    palier = case / "output" / "reprise" / "toto.palier"
+    assert palier.is_file()
+    assert palier.read_text(encoding="utf-8").strip() == "1"
+    md_mtime = {
+        p: p.stat().st_mtime_ns
+        for p in case.rglob("*")
+        if p.is_file() and p.suffix == ".md"
+    }
+    assert md_mtime == {p: n for p, n in before.items() if p.suffix == ".md"}

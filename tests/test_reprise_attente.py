@@ -167,13 +167,23 @@ def test_never_writes_attente(tmp_path: Path):
     write_reprise_body(
         case,
         "w",
-        "Statut : en cours\n\nSections :\n- [ ] A\n\nEn attente :\n- [ ] p (2026-10-24)\n",
+        "Livrable : output/w.md\nStatut : en cours\n\nSections :\n- [ ] A\n\nEn attente :\n- [ ] p (2026-10-24)\n",
     )
 
     def snap():
         return {p: p.stat().st_mtime_ns for p in case.rglob("*") if p.is_file()}
 
     before = snap()
-    for args in (("--list",), ("--select", ""), ("--check", "w")):
+    for args in (("--list",), ("--check", "w")):
         run_reprise(case, *args)
     assert before == snap()
+    run_reprise(case, "--select", "")
+    palier = case / "output" / "reprise" / "w.palier"
+    assert palier.is_file()
+    assert palier.read_text(encoding="utf-8").strip() == "1"
+    md_mtime = {
+        p: p.stat().st_mtime_ns
+        for p in case.rglob("*")
+        if p.is_file() and p.suffix == ".md"
+    }
+    assert md_mtime == {p: n for p, n in before.items() if p.suffix == ".md"}

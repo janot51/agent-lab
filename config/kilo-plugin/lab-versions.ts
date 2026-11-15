@@ -9,13 +9,19 @@
 // Une erreur git ne bloque jamais l'agent.
 import type { Plugin } from "@kilocode/plugin"
 import { execFile } from "node:child_process"
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { GITIGNORE, MARKER, repairCaseGitignore } from "./case-gitignore.mjs"
 import {
   compactionContext,
+  countPatchH2Delta,
   draftWriteBlocked,
+  isPalierFile,
   legacyRepriseNames,
+  palierRelFor,
+  palierToPersist,
+  PALIER_FILE_BLOCK_MESSAGE,
+  parsePalier,
   projectMarkdownAfterTool,
 } from "./lab-draft-guard.mjs"
 
@@ -44,7 +50,7 @@ function target(abs: string): Target | null {
   let root: string | null = null
   if (path.basename(norm) === "NOTES.md") {
     root = path.dirname(norm)
-  } else if (lower.endsWith(".md")) {
+  } else if (lower.endsWith(".md") || lower.endsWith(".palier")) {
     const idx = lower.lastIndexOf("/output/")
     if (idx !== -1) root = norm.slice(0, idx)
   }
@@ -159,13 +165,47 @@ function reprisePresent(root: string, rel: string): boolean {
   }
 }
 
+function readPalier(root: string, rel: string): number | null {
+  const p = path.join(root, palierRelFor(rel))
+  if (!existsSync(p)) return null
+  try {
+    return parsePalier(readFileSync(p, "utf8"))
+  } catch {
+    return null
+  }
+}
+
+function persistPalier(root: string, rel: string, value: number): void {
+  const p = path.join(root, palierRelFor(rel))
+  mkdirSync(path.dirname(p), { recursive: true })
+  writeFileSync(p, `${value}\n`, "utf8")
+}
+
+function afterFromPatch(before: string, patchText: unknown): string | null {
+  const delta = countPatchH2Delta(patchText)
+  if (delta === 0) return before
+  if (delta < 0) return before
+  return before + "\n" + Array.from({ length: delta }, (_, i) => `## patch-${i}\n`).join("")
+}
+
 function enforceDraftGuard(tool: string, args: any, t: Target): void {
-  if (!FILE_TOOLS.has(tool)) return
+  if (isPalierFile(t.rel)) throw new Error(PALIER_FILE_BLOCK_MESSAGE)
   const before = existsSync(t.abs) ? readFileSync(t.abs, "utf8") : ""
-  const after = projectMarkdownAfterTool(tool, args, before)
+  let after: string | null = null
+  if (FILE_TOOLS.has(tool)) {
+    after = projectMarkdownAfterTool(tool, args, before)
+  } else if (PATCH_TOOLS.has(tool)) {
+    after = afterFromPatch(before, args?.patchText)
+  } else {
+    return
+  }
   if (after === null) return
-  const msg = draftWriteBlocked(t.rel, before, after, reprisePresent(t.root, t.rel))
+  const hasReprise = reprisePresent(t.root, t.rel)
+  const palier = readPalier(t.root, t.rel)
+  const msg = draftWriteBlocked(t.rel, before, after, hasReprise, palier)
   if (msg) throw new Error(msg)
+  const persist = palierToPersist(t.rel, before, after, hasReprise, palier)
+  if (persist !== null) persistPalier(t.root, t.rel, persist)
 }
 
 async function snapshot(root: string, label: string): Promise<void> {

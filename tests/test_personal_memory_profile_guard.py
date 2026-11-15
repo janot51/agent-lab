@@ -87,8 +87,12 @@ def test_C2bis_paraphrase_with_figures_warned_not_refused(profile):
 @pytest.mark.usefixtures("affair_names")
 def test_C2bis_affair_name_without_unit_refused(profile):
     stmt = "Le dossier Orion impose une validation avant livraison"
-    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_AFFAIR_NAME"):
+    with pytest.raises(CodedMemoryError, match="PROFILE_GUARD_AFFAIR_NAME") as caught:
         profile.propose_candidate(_entry("pref-c2c", stmt))
+    msg = str(caught.value)
+    assert "Orion" in msg
+    assert "Vega" not in msg
+    assert "Hélios" not in msg
 
 
 @pytest.mark.usefixtures("affair_names")

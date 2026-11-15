@@ -161,6 +161,10 @@ def _affair_names_in_text(text: str, names: Iterable[str]) -> list[str]:
     return hits
 
 
+def _format_known_affair_hits(hits: Iterable[str]) -> str:
+    return ", ".join(sorted(hits)[:5])
+
+
 def _raise(code: str, message: str) -> None:
     raise CodedMemoryError(code, message)
 
@@ -252,11 +256,13 @@ def check_profile_statement(
                 "contenu sensible détecté ; ne pas mettre au profil global",
             )
     names = known_affair_name_tokens()
-    named = bool(_affair_names_in_text(blob, names))
-    if named:
+    hits = _affair_names_in_text(blob, names)
+    if hits:
         _raise(
             "PROFILE_GUARD_AFFAIR_NAME",
-            "nom d'affaire connu détecté ; consigner dans NOTES.md via agent_lab_doc",
+            "nom d'affaire connu détecté ("
+            + _format_known_affair_hits(hits)
+            + ") ; consigner dans NOTES.md via agent_lab_doc",
         )
     if _MEASURE_WITH_UNIT.search(blob) and (
         strict_measure or _mcp_registry_blind(via_mcp) or _scan_affair_paths(blob)
@@ -593,7 +599,9 @@ def scan_text_warnings(text: str) -> list[str]:
     hits = _affair_names_in_text(blob, known_affair_name_tokens())
     if hits:
         warnings.append(
-            "PROFILE_WARN_AFFAIR_NAME: nom d'affaire connu (" + ", ".join(sorted(hits)[:5]) + ")"
+            "PROFILE_WARN_AFFAIR_NAME: nom d'affaire connu ("
+            + _format_known_affair_hits(hits)
+            + ")"
         )
     for pat in _SECRET_PATTERNS:
         if pat.search(blob):

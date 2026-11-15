@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Reprises ``output/reprise/<nom>.md`` : lecture, plus une seule écriture (--noter).
+"""Reprises ``output/reprise/<nom>.md`` : lecture, plus deux écritures hors livrable.
 
 Rôle : lister les brouillons en cours, proposer un choix sans décider, vérifier
-la cohérence cases / livrable. Seul ``--noter`` écrit, et seulement dans
-``output/reprise/<nom>.md`` (jamais le livrable).
+la cohérence cases / livrable. ``--noter`` écrit dans ``output/reprise/<nom>.md``
+(jamais le livrable). ``--select`` sur un ``CHOIX : unique`` écrit le palier
+``output/reprise/<nom>.palier`` (nombre de ``## `` du livrable) : le plugin
+n'autorise ensuite qu'un seul ``## `` de plus, jusqu'au prochain ``/reprendre``.
 
 Commandes (racine d'affaire, dossier ``output/`` requis) :
 
@@ -338,6 +340,34 @@ def match_query(r: Reprise, q: str) -> bool:
     fq = fold(q)
     return fq in fold(r.nom) or bool(r.livrable and fq in fold(r.livrable))
 
+def count_h2(text: str) -> int:
+    return sum(1 for ln in text.splitlines() if ln.startswith("## "))
+
+def palier_path(root: Path, nom: str) -> Path:
+    return root / "output" / "reprise" / f"{nom}.palier"
+
+def write_palier(root: Path, r: Reprise) -> None:
+    if r.nom in ("", "?"):
+        return
+    n = 0
+    if r.livrable:
+        liv = root / r.livrable.replace("\\", "/")
+        if liv.is_file():
+            try:
+                n = count_h2(liv.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                n = 0
+    path = palier_path(root, r.nom)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, f"{n}\n".encode("utf-8"))
+    except OSError:
+        pass
+
+def emit_choix_unique(root: Path, r: Reprise) -> None:
+    write_palier(root, r)
+    emit(f"CHOIX : unique {r.nom}")
+
 def cmd_select(root: Path, query: str) -> None:
     active = sorted([r for r in collect(root) if in_progress(r)], key=lambda r: -r.mtime)
     if not active:
@@ -347,12 +377,15 @@ def cmd_select(root: Path, query: str) -> None:
     q = (query or "").strip()
     if not q:
         cmd_list(root)
-        emit(f"CHOIX : unique {active[0].nom}" if len(active) == 1 else "CHOIX : question")
+        if len(active) == 1:
+            emit_choix_unique(root, active[0])
+        else:
+            emit("CHOIX : question")
         return
     exact = [r for r in active if fold(r.nom) == fold(q)]
     if len(exact) == 1:
         cmd_list(root)
-        emit(f"CHOIX : unique {exact[0].nom}")
+        emit_choix_unique(root, exact[0])
         return
     hits = [r for r in active if match_query(r, q)]
     if not hits:
@@ -360,7 +393,7 @@ def cmd_select(root: Path, query: str) -> None:
         emit("CHOIX : aucune")
     elif len(hits) == 1:
         cmd_list(root)
-        emit(f"CHOIX : unique {hits[0].nom}")
+        emit_choix_unique(root, hits[0])
     else:
         cmd_list(root)
         emit("CHOIX : question")

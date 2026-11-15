@@ -116,7 +116,9 @@ def test_F01_rejects_business_fact_in_propose(monkeypatch):
         "",
     )
     clear_affair_names_cache()
-    assert "ECHEC" in out and "PROFILE_GUARD" in out
+    assert "ECHEC" in out and "PROFILE_GUARD_AFFAIR_NAME" in out
+    assert "Orion" in out
+    assert "Vega" not in out
 
 
 def test_forget_prepare_rejects_review_id():
