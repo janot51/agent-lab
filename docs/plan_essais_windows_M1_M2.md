@@ -1,6 +1,6 @@
 # Plan d'essais Windows M1/M2 — mémoire personnelle (v3, 10/11/2026)
 
-Données fictives uniquement (profil `person-demo-vivian`, affaires Orion / Vega). Branche `cursor/memoire-m2-eliza-chef-a417` (PR #24). Ni validé ni fusionné.
+Données fictives uniquement (profil `person-demo-vivian`, affaires Orion / Vega). Plan rédigé sur la branche de la PR #24, fusionnée dans `master` le 15/11/2026 avec M1 (#23) et les préférences chargées d'office (#26). Fonctionnement à jour : `docs/memoire-personnelle.md`.
 
 Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil et inter-affaires → D reste.
 

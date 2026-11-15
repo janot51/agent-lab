@@ -11,6 +11,7 @@ Cette doc suit [Diátaxis](https://diataxis.fr/) : un type de page, un travail.
 | Coller le contrat de première session | [premiere-session.md](premiere-session.md) | utilisateur |
 | Réparer un symptôme | [depannage.md](depannage.md) | les deux |
 | Lire un extraits, un format, un tool | [reference.md](reference.md) | les deux |
+| Comprendre la mémoire personnelle et les préférences chargées d'office | [memoire-personnelle.md](memoire-personnelle.md) | les deux |
 | Comprendre `method:native` vs `vlm` | [extraction.md](extraction.md) | les deux |
 | Comprendre pourquoi il n'y a pas de parseur local | [harness.md](harness.md) | architecte |
 | Savoir ce que pèse le premier tour Kilo, et le défaut Zotero | [tokens.md](tokens.md) | architecte |
