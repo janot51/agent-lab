@@ -3630,8 +3630,12 @@ def test_preferences_file_created_empty_if_missing(tmp_path, built, capsys):
     assert path.is_file()
     assert path.stat().st_size == 0
     out = capsys.readouterr().out
-    assert "avertissement : le dossier profil n'existe pas" in out
-    assert "(créé)" in out
+    assert "avertissement : memory.json absent" in out
+    assert "à jour" not in out
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    again = capsys.readouterr().out
+    assert "avertissement : memory.json absent" in again
+    assert "à jour" not in again
 
 
 def test_preferences_file_regenerated_if_stale(tmp_path, built, capsys):

@@ -1711,22 +1711,25 @@ def ensure_preferences_file(pref_path: Path) -> tuple[str, str]:
     from scripts.personal_memory.atomic_io import atomic_write_text
 
     root = pref_path.parent
-    missing_dir = not root.is_dir()
+    memory = root / MEMORY_FILENAME
+    missing_memory = not memory.is_file()
     root.mkdir(parents=True, exist_ok=True)
     existed = pref_path.is_file()
     if not existed:
         atomic_write_text(pref_path, "")
-    state = "créé" if not existed else "à jour"
-    if (root / MEMORY_FILENAME).is_file():
-        origin = refresh_if_stale(root)
-        if origin in {"stale", "missing"}:
-            state = "régénéré" if existed else "créé"
-    warning = ""
-    if missing_dir:
+    if missing_memory:
+        state = "créé" if not existed else "sans memory.json"
         warning = (
-            "avertissement : le dossier profil n'existe pas : " + root.as_posix()
+            "avertissement : memory.json absent de "
+            + root.as_posix()
+            + " (AGENT_LAB_MEMORY_PROFILE ne correspond peut-être pas au profil utilisé)"
         )
-    return state, warning
+        return state, warning
+    state = "créé" if not existed else "à jour"
+    origin = refresh_if_stale(root)
+    if origin in {"stale", "missing"}:
+        state = "régénéré" if existed else "créé"
+    return state, ""
 
 
 def memory_preferences_diag_lines() -> list[str]:
@@ -1779,25 +1782,18 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     system_notes = repair_system_agents(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)
-    pref_path: Path | None
+    pref_path: Path | None = None
+    memory_notes: list[str] = []
+    pref_state = "ignoré"
+    pref_warning = ""
     try:
         pref_path = memory_preferences_path()
     except ValueError as exc:
-        pref_path = None
         memory_notes = [f"profil invalide : {exc}"]
-        pref_state = "ignoré"
-        pref_warning = ""
     else:
         memory_notes = apply_memory_instructions(merged, pref_path)
         if env_value(MEMORY_INSTRUCTIONS_ENV, "") == "0":
             pref_state = "désactivé"
-            pref_warning = ""
-        else:
-            try:
-                pref_state, pref_warning = ensure_preferences_file(pref_path)
-            except Exception as exc:
-                pref_state = "erreur"
-                pref_warning = f"avertissement : preferences.md non régénéré ({exc})"
     repaired = repair_user_commands(merged, config)
     if retire_legacy_mcp_server(merged, "mcp"):
         print(f"serveur MCP retire : {MCP_SERVER_LEGACY} (remplace par {MCP_SERVER})")
@@ -1811,6 +1807,13 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
             print("  -", problem)
         return 1
 
+    if pref_path is not None and pref_state != "désactivé":
+        try:
+            pref_state, pref_warning = ensure_preferences_file(pref_path)
+        except Exception as exc:
+            pref_state = "erreur"
+            pref_warning = f"avertissement : preferences.md non régénéré ({exc})"
+
     saved = backup(target)
     if saved:
         print(f"sauvegarde : {saved}")
@@ -1822,7 +1825,13 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         if line.startswith("instructions :") and pref_state == "désactivé":
             suffix = ""
         print(f"  {line}{suffix}")
-    if pref_state not in {"désactivé", "ignoré", "erreur"} and pref_path is not None:
+    memory_present = (
+        pref_path is not None and (pref_path.parent / "memory.json").is_file()
+    )
+    if (
+        pref_state not in {"désactivé", "ignoré", "erreur"}
+        and memory_present
+    ):
         try:
             from scripts.personal_memory.preferences_view import (
                 format_preferences_status,

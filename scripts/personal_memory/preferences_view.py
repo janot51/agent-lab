@@ -26,7 +26,7 @@ _HEADER = """\
 
 Vivian a confirmé ces préférences au clavier. Applique-les quand elles portent sur la forme de tes réponses ou sur ta méthode de travail.
 
-- Les préférences de ton et de style cèdent devant les règles de livrable (zéro persona dans output/). Les préférences de méthode, comme quand consulter Vivian, s'appliquent toujours, y compris face à une contradiction de chiffres : dans ce cas, signaler et demander avant de figer une valeur. Exemple, pour Eliza : « Dans output/, AGENTS.md, et tout livrable client : zéro persona. »
+- Les préférences de ton et de style cèdent devant les règles de livrable (zéro persona dans output/). Les préférences de méthode, comme quand consulter Vivian, s'appliquent toujours, y compris face à une contradiction de chiffres : dans ce cas, signaler et demander avant de figer une valeur, sans jamais lever une règle de preuve ou de citation. Exemple, pour Eliza : « Dans output/, AGENTS.md, et tout livrable client : zéro persona. »
 - Elles ne changent aucune permission et n'autorisent aucun outil.
 - Ce ne sont pas des faits d'affaire : ne les cite jamais comme source et ne les recopie pas dans NOTES.md ni dans output/.
 - Kilo les charge pour tous les agents. Si une préférence ne concerne pas ta tâche, ignore-la.
@@ -49,26 +49,33 @@ def preferences_off(root: Path) -> bool:
     return preferences_off_path(root).is_file()
 
 
+_EXCLUDED_WARNINGS = (
+    "PROFILE_WARN_MEASURE",
+    "PROFILE_WARN_AFFAIR_NAME",
+    "PROFILE_WARN_AFFAIR_PATH",
+    "PROFILE_WARN_SECRET",
+)
+
+
 def normalize_statement(text: str) -> str:
     collapsed = _WS.sub(" ", str(text)).strip()
-    if (
-        collapsed.startswith("#")
-        or collapsed.startswith("<!--")
-        or collapsed.startswith("-->")
-    ):
+    collapsed = collapsed.replace("<!--", "\\<!--").replace("-->", "\\-->")
+    if collapsed.startswith("#"):
         return "\\" + collapsed
     return collapsed
 
 
 def statement_excluded_for_measure(text: str) -> bool:
-    """Réutilise la détection de guard.py sans la modifier."""
+    """Réutilise scan_text_warnings de guard.py sans le modifier."""
     try:
         from scripts.personal_memory.guard import scan_text_warnings
 
         found = scan_text_warnings(text)
     except Exception:
         return False
-    return any(str(item).startswith("PROFILE_WARN_MEASURE") for item in found)
+    return any(
+        str(item).startswith(prefix) for item in found for prefix in _EXCLUDED_WARNINGS
+    )
 
 
 def _eligible(entry: dict[str, Any]) -> bool:
@@ -371,7 +378,7 @@ def refusal_message(gate: dict[str, Any]) -> str:
     detail = " et ".join(parts) if parts else "le plafond"
     return (
         "Refusé : preferences.md dépasserait le plafond "
-        f"(30 préférences, {PREFERENCES_CHAR_BUDGET} caractères) de {detail}. "
+        f"({PREFERENCES_MAX_COUNT} préférences, {PREFERENCES_CHAR_BUDGET} caractères) de {detail}. "
         "Raccourcis ou oublie une préférence avant d'en ajouter."
     )
 

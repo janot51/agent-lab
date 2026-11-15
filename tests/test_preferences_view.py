@@ -163,6 +163,7 @@ def test_header_mentions_priority_and_scope():
     assert "Les préférences de ton et de style cèdent" in text
     assert "contradiction de chiffres" in text
     assert "demander avant de figer une valeur" in text
+    assert "sans jamais lever une règle de preuve ou de citation" in text
     assert "aucune permission" in text
     assert "pas des faits d'affaire" in text
     assert "tous les agents" in text
@@ -172,6 +173,48 @@ def test_empty_when_no_preference():
     assert render_preferences(_doc([]), source_sha256="aa" * 32) == ""
     only_obs = _doc([_entry("obs-1", "vu", kind="observation")])
     assert render_preferences(only_obs, source_sha256="aa" * 32) == ""
+
+
+def test_affair_path_excluded_from_view():
+    doc = _doc(
+        [
+            _entry("pref-ok", "Réponses courtes."),
+            _entry("pref-path", "voir extracts/note.md"),
+        ]
+    )
+    assert selected_preferences(doc) == ["Réponses courtes."]
+    text = render_preferences(doc, source_sha256="aa" * 32)
+    assert "extracts/note.md" not in text
+
+
+def test_affair_name_excluded_from_view(monkeypatch, tmp_path: Path):
+    from scripts.personal_memory.affair_registry import clear_affair_names_cache
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", "Orion")
+    monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE", raising=False)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(tmp_path))
+    clear_affair_names_cache()
+    doc = _doc(
+        [
+            _entry("pref-ok", "Réponses courtes."),
+            _entry("pref-name", "toujours relire Orion"),
+        ]
+    )
+    assert selected_preferences(doc) == ["Réponses courtes."]
+    text = render_preferences(doc, source_sha256="aa" * 32)
+    assert "Orion" not in text
+
+
+def test_secret_excluded_from_view():
+    doc = _doc(
+        [
+            _entry("pref-ok", "Réponses courtes."),
+            _entry("pref-sec", "mot de passe : nepasdire"),
+        ]
+    )
+    assert selected_preferences(doc) == ["Réponses courtes."]
+    text = render_preferences(doc, source_sha256="aa" * 32)
+    assert "nepasdire" not in text
 
 
 def test_measure_statement_excluded_from_view():
@@ -200,8 +243,13 @@ def test_newlines_collapsed_and_heading_neutralised():
     chosen = selected_preferences(doc)
     assert "ligne une ligne deux" in chosen
     assert "\\# Titre interdit" in chosen
-    assert "\\<!-- cache -->" in chosen
+    assert "\\<!-- cache \\-->" in chosen
     assert "\\--> fin" in chosen
+
+
+def test_comment_marker_escaped_anywhere():
+    chosen = selected_preferences(_doc([_entry("pref-mid", "a <!-- b")]))
+    assert chosen == ["a \\<!-- b"]
 
 
 def test_defensive_cut_at_budget_with_notice():

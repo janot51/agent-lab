@@ -51,7 +51,7 @@ Répondre d'abord avec ces statements. `pending_ignored` compte les revues expir
 ## Écriture (jamais directe)
 
 1. `memory_propose` (candidat volatil). Paramètres utiles :
-   - `origin_mode` : `declared` (Vivian a dit « retiens que… ») ou `observed` (inféré par l'agent, défaut).
+   - `origin_mode` : `observed` (inféré par l'agent, défaut). Une préférence dite par Vivian se tape avec `declare`, pas avec `memory_propose`.
    - `origin_actor` : `eliza`, `chef` ou `user` (défaut : variable `AGENT_LAB_MEMORY_AGENT` ou `eliza`).
    - `source_sentence` : la phrase de Vivian qui motive la proposition. Le moteur l'exige sous un projet `.agent-lab` (`PROFILE_GUARD_LESSON_REQUIRED`) et ne garde qu'une empreinte dans `evidence.source`. Jamais une phrase qui porte un fait d'affaire : dans ce cas, tu ne proposes rien.
 2. `memory_create_review` → noter `review_id` et digest.
