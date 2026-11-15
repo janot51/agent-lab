@@ -13,6 +13,7 @@ if str(_HOME) not in sys.path:
 
 from scripts.personal_memory.engine import PersonalMemoryProfile  # noqa: E402
 from scripts.personal_memory.guard import warnings_for_operations  # noqa: E402
+from scripts.personal_memory.memory_home import resolve_cli_profile_root  # noqa: E402
 from scripts.personal_memory.review import ReviewError, ReviewStore  # noqa: E402
 
 
@@ -105,6 +106,14 @@ def _safe(value: object) -> str:
     return "".join(out)
 
 
+def _resolve_profile_root(raw: Path) -> Path | None:
+    try:
+        return resolve_cli_profile_root(str(raw))
+    except ValueError as exc:
+        print(f"ECHEC : {_safe(exc)}", file=sys.stderr)
+        return None
+
+
 def _phrase_embeds_digest(phrase: str, digest: str) -> bool:
     compact = "".join(phrase.split()).casefold()
     return digest[:8].casefold() in compact
@@ -128,11 +137,18 @@ def _declare_main(argv: list[str]) -> int:
         prog="personal_memory_control.py declare",
         description="Déclarer une préférence tapée au clavier",
     )
-    parser.add_argument("profile_root", type=Path)
+    parser.add_argument(
+        "profile_root",
+        type=Path,
+        help="Chemin du profil ou profile_id (ex. person-demo-vivian)",
+    )
     args = parser.parse_args(argv)
+    profile_root = _resolve_profile_root(args.profile_root)
+    if profile_root is None:
+        return 1
     if not _require_tty():
         return 1
-    ReviewStore(args.profile_root).purge_unapplied_declarations()
+    ReviewStore(profile_root).purge_unapplied_declarations()
     print("Phrase à déclarer (une ligne) :")
     raw = sys.stdin.readline()
     if raw == "":
@@ -149,7 +165,7 @@ def _declare_main(argv: list[str]) -> int:
     if not phrase:
         print("Déclaration refusée : phrase vide.", file=sys.stderr)
         return 1
-    profile = PersonalMemoryProfile(args.profile_root)
+    profile = PersonalMemoryProfile(profile_root)
     profile.activate()
     now = utc_now()
     entry = {
@@ -171,7 +187,7 @@ def _declare_main(argv: list[str]) -> int:
     rid = profile.create_review_from_candidates(origin_channel="declare")
     applied = False
     try:
-        snap = ReviewStore(args.profile_root).resolve(rid)
+        snap = ReviewStore(profile_root).resolve(rid)
         if _phrase_embeds_digest(phrase, snap.digest):
             print(
                 "Déclaration refusée : la phrase contient l'empreinte.",
@@ -189,7 +205,7 @@ def _declare_main(argv: list[str]) -> int:
         if not _confirm_prompt(snap.digest):
             print("Revue refusée.")
             return 2
-        ReviewStore(args.profile_root).mark_human_confirmed(
+        ReviewStore(profile_root).mark_human_confirmed(
             snap.review_id, f"CONFIRMER {snap.digest[:8]}"
         )
         profile.apply_review_replace(snap.review_id, from_declare=True)
@@ -201,14 +217,18 @@ def _declare_main(argv: list[str]) -> int:
         return 1
     finally:
         if not applied:
-            ReviewStore(args.profile_root).delete(rid)
+            ReviewStore(profile_root).delete(rid)
 
 
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "declare":
         return _declare_main(sys.argv[2:])
     parser = argparse.ArgumentParser(description="Contrôleur revue mémoire personnelle")
-    parser.add_argument("profile_root", type=Path, help="Racine profil mémoire")
+    parser.add_argument(
+        "profile_root",
+        type=Path,
+        help="Chemin du profil ou profile_id (ex. person-demo-vivian)",
+    )
     parser.add_argument("review_id", help="Identifiant snapshot")
     parser.add_argument(
         "--apply",
@@ -216,7 +236,10 @@ def main() -> int:
         help="Après confirmation, appliquer au profil",
     )
     args = parser.parse_args()
-    store = ReviewStore(args.profile_root)
+    profile_root = _resolve_profile_root(args.profile_root)
+    if profile_root is None:
+        return 1
+    store = ReviewStore(profile_root)
     if not _require_tty():
         return 1
     removed = store.purge_unapplied_declarations()
@@ -227,7 +250,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    profile = PersonalMemoryProfile(args.profile_root)
+    profile = PersonalMemoryProfile(profile_root)
     profile.activate()
     snap = store.resolve(args.review_id)
     reason = store.block_reason(snap, profile.load())

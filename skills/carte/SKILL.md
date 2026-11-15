@@ -58,7 +58,11 @@ Pas de base vectorielle.
 
 ## Échelle d'outils, dans cet ordre
 
-1. **`carte_search(query="...", focus="")`** — toujours en premier.
+1. **`carte_search(query="...", focus="")`** — en premier, dès qu'une question ou des mots disent quoi chercher.
+   La `query` reprend ces mots. Tu ne la composes pas.
+   Sans question et sans mots : tu demandes ce qu'il cherche dans la carte, et tu n'appelles pas l'outil.
+   Une activation seule, une salutation, un rappel de procédure, un `query=` vide ne comptent pas.
+   Tu ne tires pas la requête d'un marqueur, d'un titre de fichier, ni d'`AGENTS.md`.
    - `focus="sujet"` si la question est le fonctionnement ou l'implémentation.
    - `focus="activite"` si c'est une campagne, une anomalie ou une revue.
    - `focus="pilotage"` seulement si la question est contractuelle.
@@ -125,6 +129,8 @@ déjà entre crochets : copie le jeton tel quel, espaces compris, sans chemin nu
 
 ## Interdits
 
+- `carte_search` sans question ni mots donnés par l'utilisateur
+- Une `query` tirée d'un marqueur, d'un titre ou d'`AGENTS.md`
 - Ancrer un dossier entier
 - Écrire le fichier canonique, la référence, ou le `NOTES.md` d'une activité
 - `carte_stage` ou `carte_get` avant un choix

@@ -12,6 +12,10 @@ import pytest
 
 from scripts.personal_memory.canon import digest_sha256
 from scripts.personal_memory.engine import MemoryError, PersonalMemoryProfile
+from scripts.personal_memory.memory_home import (
+    looks_like_declare_phrase,
+    resolve_cli_profile_root,
+)
 from scripts.personal_memory.paths import assert_profile_root_allowed, repo_home
 from scripts.personal_memory.review import ReviewError, ReviewStore
 from scripts.personal_memory.selection import SelectionError
@@ -177,6 +181,34 @@ def test_A04_reuse_no_epistemic_change(profile):
 def test_P01_repo_root_forbidden(tmp_path):
     with pytest.raises(MemoryError, match="dépôt"):
         assert_profile_root_allowed(repo_home())
+
+
+def test_P01b_phrase_like_path_under_repo_hint(tmp_path, monkeypatch):
+    monkeypatch.chdir(repo_home())
+    bad = repo_home() / "j'aime quand Eliza me parle mal"
+    with pytest.raises(MemoryError, match="phrase"):
+        assert_profile_root_allowed(bad)
+
+
+def test_P01c_looks_like_declare_phrase():
+    assert looks_like_declare_phrase("j'aime quand Eliza me parle mal")
+    assert not looks_like_declare_phrase("person-demo-vivian")
+
+
+def test_P01d_resolve_cli_rejects_phrase_as_profile():
+    phrase = "j'aime quand Eliza me parle mal, voire m'insulte"
+    with pytest.raises(ValueError, match="phrase à déclarer"):
+        resolve_cli_profile_root(phrase)
+
+
+def test_P01e_resolve_cli_accepts_profile_id(tmp_path, monkeypatch):
+    home = tmp_path / "PersonalMemory"
+    home.mkdir()
+    prof = home / "person-demo-vivian"
+    prof.mkdir()
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    root = resolve_cli_profile_root("person-demo-vivian")
+    assert root == prof.resolve()
 
 
 def test_P02_profile_id_from_engine(profile):

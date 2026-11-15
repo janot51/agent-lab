@@ -18,6 +18,12 @@ def assert_profile_root_allowed(root: Path) -> None:
     root = root.resolve()
     home = repo_home().resolve()
     if home in root.parents or root == home:
+        if " " in root.name:
+            raise MemoryError(
+                "racine profil interdite : sous le dépôt agent-lab "
+                "(l'argument ressemble à une phrase : declare <profile_id>, "
+                "ex. person-demo-vivian, puis saisir la phrase au clavier)"
+            )
         raise MemoryError("racine profil interdite : sous le dépôt agent-lab")
     lab_home = os.environ.get("AGENT_LAB_HOME", "").strip()
     if lab_home:
