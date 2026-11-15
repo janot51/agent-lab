@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-lab.local/schemas/personal-memory-v1.schema.json",
+  "title": "Agent-lab personal memory v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "profile_id",
+    "revision",
+    "updated_at",
+    "entries",
+    "deleted_ids"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "profile_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "revision": { "type": "integer", "minimum": 0 },
+    "updated_at": { "type": "string", "minLength": 10, "maxLength": 40 },
+    "entries": {
+      "type": "array",
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "deleted_ids": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/deleted" }
+    }
+  },
+  "$defs": {
+    "deleted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "deleted_at"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "deleted_at": { "type": "string", "minLength": 10, "maxLength": 40 }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "origin",
+        "statement",
+        "retention",
+        "epistemic",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "kind": { "enum": ["preference", "observation"] },
+        "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "actor"],
+          "properties": {
+            "mode": { "enum": ["declared", "observed"] },
+            "actor": { "enum": ["user", "eliza", "chef", "system"] },
+            "event_ref": { "type": "string", "maxLength": 64 }
+          }
+        },
+        "statement": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["authorization"],
+          "properties": {
+            "authorization": { "enum": ["authorized"] },
+            "authorized_at": { "type": "string" },
+            "review_ref": { "type": "string" },
+            "review_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+          }
+        },
+        "epistemic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state"],
+          "properties": {
+            "state": {
+              "enum": ["hypothesis", "documented", "contested", "obsolete"]
+            },
+            "reason": { "type": "string", "maxLength": 500 }
+          }
+        },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" },
+        "domain": { "type": "string", "maxLength": 200 },
+        "context_summary": { "type": "string", "maxLength": 500 },
+        "uncertainty": { "enum": ["low", "medium", "high"] },
+        "evidence": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["summary"],
+            "properties": {
+              "summary": { "type": "string", "maxLength": 500 },
+              "assistance": { "type": "string", "maxLength": 64 },
+              "independent_of_memory_reuse": { "type": "boolean" },
+              "source": { "type": "string", "maxLength": 64 }
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "maxLength": 64 }
+        },
+        "review_after": { "type": "string", "maxLength": 32 },
+        "revisions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "kind"],
+            "properties": {
+              "at": { "type": "string" },
+              "kind": { "enum": ["correction", "contest"] },
+              "review_ref": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
