@@ -16,6 +16,10 @@ VIEW_FILENAME = "memory.md"
 LOCK_FILENAME = ".memory.lock"
 STATE_DIR = ".memory_state"
 REVIEWS_DIR = "reviews"
+PREFERENCES_FILENAME = "preferences.md"
+PREFERENCES_OFF_FILENAME = "preferences.off"
+PREFERENCES_CHAR_BUDGET = 2000
+PREFERENCES_MAX_COUNT = 30
 
 EXPOSED_ENTRY_FIELDS = frozenset(
     {
