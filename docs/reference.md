@@ -245,31 +245,35 @@ dupliqué (`--title ignore` sur stderr).
 
 ## CLI de repli
 
-`$py` = `$AGENT_LAB_HOME/.venv/Scripts/python.exe` (Windows).
+Ingest appelle `doc_extract` et peut lancer `extract.py` une fois si le MCP
+est hors service. Deliver appelle `doc_write_docx`, `doc_write_xlsx` ou
+`doc_write_pdf` et peut lancer `write_office.py` de la même façon. Les autres
+lignes sont pour Vivian. PowerShell, depuis la racine de l'affaire :
 
-```
-$py $AGENT_LAB_HOME/scripts/extract.py --in sources --out extracts --root .
-$py $AGENT_LAB_HOME/scripts/extract.py --inventory-only --in sources --json-report -
-$py $AGENT_LAB_HOME/scripts/extract.py --file sources/a.pdf --in sources --out extracts --root . --force
-$py $AGENT_LAB_HOME/scripts/extract.py --layout on --vlm auto --vlm-verify --vlm-max-pages 20
-$py $AGENT_LAB_HOME/scripts/stage_image.py --dest sources/images/schema.png --root .
-$py $AGENT_LAB_HOME/scripts/stage_image.py --dest schema.png --kind excerpt --from-file sources/spec.pdf --from-page 7 --from-figure 2 --root .
-$py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --pages 4 --root .
-$py $AGENT_LAB_HOME/scripts/render_pages.py --file sources/spec.pdf --figure 2 --root .
-$py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx
-$py $AGENT_LAB_HOME/scripts/write_office.py docx --in pv.md --out output/pv.docx --cite-style chemin
-$py $AGENT_LAB_HOME/scripts/write_office.py xlsx --in data.json --out output/data.xlsx
-$py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf
-$py $AGENT_LAB_HOME/scripts/write_office.py pdf  --in pv.md --out output/pv.pdf --cite-style chemin
-$py $AGENT_LAB_HOME/scripts/case_lint.py
-$py $AGENT_LAB_HOME/scripts/case_lint.py --strict --json
-$py $AGENT_LAB_HOME/scripts/wiki.py diagnose
-$py $AGENT_LAB_HOME/scripts/wiki.py search --query "qualification"
-$py $AGENT_LAB_HOME/scripts/wiki.py get --page-id 123
-$py $AGENT_LAB_HOME/scripts/wiki.py stage --page-id 123 --root .
-$py $AGENT_LAB_HOME/doctor.py
-$py $AGENT_LAB_HOME/config/detect_kilo.py --build
-$py $AGENT_LAB_HOME/config/detect_kilo.py --apply
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --inventory-only --in sources --json-report -
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --file sources/a.pdf --in sources --out extracts --root . --force
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --layout on --vlm auto --vlm-verify --vlm-max-pages 20
+& $py "$env:AGENT_LAB_HOME\scripts\stage_image.py" --dest sources/images/schema.png --root .
+& $py "$env:AGENT_LAB_HOME\scripts\stage_image.py" --dest schema.png --kind excerpt --from-file sources/spec.pdf --from-page 7 --from-figure 2 --root .
+& $py "$env:AGENT_LAB_HOME\scripts\render_pages.py" --file sources/spec.pdf --pages 4 --root .
+& $py "$env:AGENT_LAB_HOME\scripts\render_pages.py" --file sources/spec.pdf --figure 2 --root .
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in pv.md --out output/pv.docx
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in pv.md --out output/pv.docx --cite-style chemin
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" xlsx --in data.json --out output/data.xlsx
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" pdf --in pv.md --out output/pv.pdf
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" pdf --in pv.md --out output/pv.pdf --cite-style chemin
+& $py "$env:AGENT_LAB_HOME\scripts\case_lint.py"
+& $py "$env:AGENT_LAB_HOME\scripts\case_lint.py" --strict --json
+& $py "$env:AGENT_LAB_HOME\scripts\wiki.py" diagnose
+& $py "$env:AGENT_LAB_HOME\scripts\wiki.py" search --query "qualification"
+& $py "$env:AGENT_LAB_HOME\scripts\wiki.py" get --page-id 123
+& $py "$env:AGENT_LAB_HOME\scripts\wiki.py" stage --page-id 123 --root .
+& $py "$env:AGENT_LAB_HOME\doctor.py"
+& $py "$env:AGENT_LAB_HOME\config\detect_kilo.py" --build
+& $py "$env:AGENT_LAB_HOME\config\detect_kilo.py" --apply
 ```
 
 ## Codes de sortie

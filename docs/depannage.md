@@ -12,6 +12,7 @@ bloquent pas.
 
 | Symptôme | Cause probable | Premier geste |
 |---|---|---|
+| Mes préférences ne sont pas appliquées | Fichier vide, mauvais profil, ou chemin absent de la config globale | `python scripts\personal_memory_control.py preferences <profil> status` ; le chemin `preferences.md` doit être dans `%USERPROFILE%\.config\kilo\kilo.jsonc` ; `kilo --print-logs --log-level DEBUG` ; vérifier `AGENT_LAB_MEMORY_PROFILE` |
 | Écriture refusée : Brouillon long… | Livrable de plus de trois `## ` sans reprise par note | Créer `output/reprise/<nom>.md` (format doc-write) ou lancer `/reprendre` pour reprendre le fil |
 | L'agent perd le fil, aucune compaction | Modèle sans fenêtre déclarée, `compaction.auto` désactivé, résumé envoyé à un modèle injoignable | `python config\detect_kilo.py` ; `LAB_MODEL_CONTEXT` pour les modèles listés ; `LAB_COMPACTION_MODEL=session` si un ancien modèle de résumé traîne ; `install.ps1 -ApplyConfig` ; fermer puis rouvrir VS Code |
 | L'agent écrit `parse_pdf.py` / `pip install pdfplumber` | MCP absent, skills non chargées, ou workspace = `agent-lab` | `doctor.py` ; vérifier 30 tools ; ouvrir le dossier **affaire** |
@@ -131,7 +132,10 @@ En cas de blocage : rester dans l'affaire, proposer de continuer le web seul
 
 ## Repli MCP down
 
-Jamais un script dans l'affaire. Depuis la racine de l'affaire :
+Jamais un script dans l'affaire. Ingest lance `extract.py`, deliver lance
+`write_office.py`, une fois, si le MCP est hors service. Le bloc entier,
+donné à Vivian, n'est que le secours si ce repli échoue. Depuis la racine
+de l'affaire :
 
 ```powershell
 $py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"

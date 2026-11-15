@@ -150,8 +150,15 @@ dans `sources/mail/` : ce répertoire est réservé au journal de `/mail`.
 
 ## Contrat d'échec
 
-`doc_extract` indisponible et repli CLI en échec → tu t'arrêtes et tu réponds :
+`doc_extract` indisponible : un seul essai du repli, que tu lances.
+
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+```
+
+Si ce repli échoue aussi, tu t'arrêtes et tu réponds :
 
 `OUTIL MANQUANT: <format> — <message d'erreur> — MCP lab hors service`
 
-Puis tu attends. Tu ne contournes pas.
+La même commande peut alors être donnée à Vivian. Tu ne contournes pas.

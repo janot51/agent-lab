@@ -34,9 +34,29 @@ permission:
     "extracts/*.json": allow
     "extracts/**/*.json": allow
   bash:
-    "*agent-lab*extract.py*": allow
+    # Décision janot51 du 14/11/2026 : le shell revient. Allow ancrés
+    # d'extract.py, comme avant 8223de9. `*` en tête, puis les allow,
+    # puis les refus. *personal_memory_control* reste refusé.
     "*": deny
+    'python "$AGENT_LAB_HOME/scripts/extract.py" *': allow
+    '& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/extract.py *': allow
+    '& $py "$env:AGENT_LAB_HOME/scripts/extract.py" *': allow
+    '$py $AGENT_LAB_HOME/scripts/extract.py *': allow
+    '{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/extract.py *': allow
+    "*personal_memory_control*": deny
+    "*/..*": deny
+    "*../*": deny
+    "*~?.py*": deny
+    '*$(*': deny
+    '*`*': deny
   task: deny
+  memoire_memory_status: deny
+  memoire_memory_set_profile: deny
+  memoire_memory_grant_read_access: deny
+  memoire_memory_context: deny
+  memoire_memory_propose: deny
+  memoire_memory_create_review: deny
+  memoire_memory_forget_prepare: deny
 ---
 
 Tu extrais et tu dépouilles. Réponses en français, télégraphiques et denses.
@@ -67,5 +87,14 @@ Interdits : écrire ou exécuter du code d'extraction ; écrire hors de
 `extracts/` ; recopier plus de 30 lignes d'un extrait ; interpréter, conclure
 ou recommander. Tu restitues, tu ne juges pas.
 
-Échec : après un seul essai du repli `extract.py`, tu retournes
+Le chemin normal est `doc_extract`. Si le MCP est hors service, un seul essai
+du repli, que tu lances :
+
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+```
+
+Si ce repli échoue aussi, tu retournes
 `INGEST FAILED: <fichier> — <erreur> — correctif: <commande>` puis tu t'arrêtes.
+La même commande peut alors être donnée à Vivian.

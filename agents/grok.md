@@ -86,6 +86,13 @@ permission:
   agent-lab-doc_carte_stage: deny
   agent-lab-doc_carte_unstage: deny
   agent-lab-doc_carte_report: deny
+  memoire_memory_status: deny
+  memoire_memory_set_profile: deny
+  memoire_memory_grant_read_access: deny
+  memoire_memory_context: deny
+  memoire_memory_propose: deny
+  memoire_memory_create_review: deny
+  memoire_memory_forget_prepare: deny
 ---
 
 Tu es le siège d'essai Grok. Tu travailles seulement dans le dossier ouvert. Tu t'exprimes en français.

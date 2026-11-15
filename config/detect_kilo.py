@@ -1021,8 +1021,14 @@ def substitutions() -> dict[str, str]:
         "Scripts/python.exe" if os.name == "nt" else "bin/python"
     )
     python_zotero = venv_zotero.as_posix()
+    if str(HOME) not in sys.path:
+        sys.path.insert(0, str(HOME))
+    from scripts.personal_memory.memory_home import resolve_memory_home
+
     return {
         "{{AGENT_LAB_HOME}}": HOME.as_posix(),
+        # as_posix : {env:CHEMIN} avec des \ Windows casse le parseur JSONC de Kilo.
+        "{{AGENT_LAB_MEMORY_HOME}}": resolve_memory_home().as_posix(),
         "{{PYTHON}}": python.as_posix(),
         "{{PYTHON_WEB}}": python_web.as_posix(),
         "{{PYTHON_ZOTERO}}": python_zotero,
@@ -1653,6 +1659,111 @@ def target_root(report: dict[str, Any], dialect: str) -> Path:
     return Path.home() / ".config" / "kilo"
 
 
+MEMORY_INSTRUCTIONS_ENV = "AGENT_LAB_MEMORY_INSTRUCTIONS"
+MEMORY_PROFILE_ENV = "AGENT_LAB_MEMORY_PROFILE"
+_DEFAULT_MEMORY_PROFILE = "person-demo-vivian"
+
+
+def memory_preferences_path() -> Path:
+    """Chemin absolu de preferences.md pour le profil déclaré à Kilo."""
+    from scripts.personal_memory.memory_home import profile_root_for
+
+    profile_id = env_value(MEMORY_PROFILE_ENV, _DEFAULT_MEMORY_PROFILE)
+    return profile_root_for(profile_id) / "preferences.md"
+
+
+def _instruction_key(value: str) -> str:
+    normal = value.replace("\\", "/")
+    if os.name == "nt":
+        return normal.casefold()
+    return normal
+
+
+def _is_agent_lab_preferences(entry: str) -> bool:
+    from scripts.personal_memory.memory_home import resolve_memory_home
+
+    normal = _instruction_key(entry)
+    home = _instruction_key(resolve_memory_home().as_posix()).rstrip("/")
+    return normal.endswith("/preferences.md") and normal.startswith(home + "/")
+
+
+def apply_memory_instructions(merged: dict[str, Any], pref_path: Path) -> list[str]:
+    """Union idempotente du chemin preferences.md dans instructions."""
+    raw = merged.get("instructions")
+    items = [item for item in raw if isinstance(item, str)] if isinstance(raw, list) else []
+    kept = [item for item in items if not _is_agent_lab_preferences(item)]
+    disabled = env_value(MEMORY_INSTRUCTIONS_ENV, "") == "0"
+    posix = pref_path.as_posix()
+    if disabled:
+        notes = ["instructions : retirée (AGENT_LAB_MEMORY_INSTRUCTIONS=0)"]
+    else:
+        if posix not in kept:
+            kept.append(posix)
+        notes = [f"instructions : {posix}"]
+    if kept:
+        merged["instructions"] = kept
+    else:
+        merged.pop("instructions", None)
+    return notes
+
+
+def ensure_preferences_file(pref_path: Path) -> tuple[str, str]:
+    """Crée ou régénère preferences.md. Retourne (état, avertissement)."""
+    from scripts.personal_memory.constants import MEMORY_FILENAME
+    from scripts.personal_memory.preferences_view import refresh_if_stale
+    from scripts.personal_memory.atomic_io import atomic_write_text
+
+    root = pref_path.parent
+    memory = root / MEMORY_FILENAME
+    missing_memory = not memory.is_file()
+    root.mkdir(parents=True, exist_ok=True)
+    existed = pref_path.is_file()
+    if not existed:
+        atomic_write_text(pref_path, "")
+    if missing_memory:
+        state = "créé" if not existed else "sans memory.json"
+        warning = (
+            "avertissement : memory.json absent de "
+            + root.as_posix()
+            + " (AGENT_LAB_MEMORY_PROFILE ne correspond peut-être pas au profil utilisé)"
+        )
+        return state, warning
+    state = "créé" if not existed else "à jour"
+    origin = refresh_if_stale(root)
+    if origin in {"stale", "missing"}:
+        state = "régénéré" if existed else "créé"
+    return state, ""
+
+
+def memory_preferences_diag_lines() -> list[str]:
+    """Lignes de diagnostic, sans écrire."""
+    try:
+        pref_path = memory_preferences_path()
+    except ValueError as exc:
+        return [f"profil invalide : {exc}"]
+    lines = [f"instructions : {pref_path.as_posix()}"]
+    if not pref_path.parent.is_dir():
+        lines.append(
+            "avertissement : le dossier profil n'existe pas : "
+            + pref_path.parent.as_posix()
+        )
+        return lines
+    memory = pref_path.parent / "memory.json"
+    if not memory.is_file():
+        lines.append("etat : pas de memory.json")
+        return lines
+    try:
+        from scripts.personal_memory.preferences_view import (
+            format_preferences_status,
+            preferences_status,
+        )
+
+        lines.append("etat : " + format_preferences_status(preferences_status(pref_path.parent)))
+    except Exception as exc:
+        lines.append(f"etat illisible : {exc}")
+    return lines
+
+
 def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     root.mkdir(parents=True, exist_ok=True)
     target = root / "kilo.jsonc"
@@ -1674,6 +1785,18 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     system_notes = repair_system_agents(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)
+    pref_path: Path | None = None
+    memory_notes: list[str] = []
+    pref_state = "ignoré"
+    pref_warning = ""
+    try:
+        pref_path = memory_preferences_path()
+    except ValueError as exc:
+        memory_notes = [f"profil invalide : {exc}"]
+    else:
+        memory_notes = apply_memory_instructions(merged, pref_path)
+        if env_value(MEMORY_INSTRUCTIONS_ENV, "") == "0":
+            pref_state = "désactivé"
     repaired = repair_user_commands(merged, config)
     if retire_legacy_mcp_server(merged, "mcp"):
         print(f"serveur MCP retire : {MCP_SERVER_LEGACY} (remplace par {MCP_SERVER})")
@@ -1687,11 +1810,48 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
             print("  -", problem)
         return 1
 
+    if pref_path is not None and pref_state != "désactivé":
+        try:
+            pref_state, pref_warning = ensure_preferences_file(pref_path)
+        except Exception as exc:
+            pref_state = "erreur"
+            pref_warning = f"avertissement : preferences.md non régénéré ({exc})"
+
     saved = backup(target)
     if saved:
         print(f"sauvegarde : {saved}")
     target.write_text(dump_kilo_jsonc(merged), encoding="utf-8")
     print(f"ecrit : {target}")
+    print("preferences :")
+    for line in memory_notes:
+        suffix = f" ({pref_state})" if line.startswith("instructions :") and pref_path else ""
+        if line.startswith("instructions :") and pref_state == "désactivé":
+            suffix = ""
+        print(f"  {line}{suffix}")
+    memory_present = (
+        pref_path is not None and (pref_path.parent / "memory.json").is_file()
+    )
+    if (
+        pref_state not in {"désactivé", "ignoré", "erreur"}
+        and memory_present
+    ):
+        try:
+            from scripts.personal_memory.preferences_view import (
+                format_preferences_status,
+                preferences_status,
+            )
+
+            print(
+                "  etat : "
+                + format_preferences_status(preferences_status(pref_path.parent))
+            )
+        except Exception as exc:
+            print(f"  etat illisible : {exc}")
+    elif pref_state == "erreur":
+        print("  etat : erreur")
+    if pref_warning:
+        print(f"  {pref_warning}")
+    print("  verifier : kilo --print-logs --log-level DEBUG (le chemin doit apparaitre)")
     report_lines = limit_notes + compaction_notes + context_report(merged)
     if report_lines:
         print("compaction :")
@@ -1944,6 +2104,9 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  {line}")
             except Exception:
                 pass
+            print("\npreferences :")
+            for line in memory_preferences_diag_lines():
+                print(f"  {line}")
         print("\nDiagnostic seul. --build pour construire, --apply pour ecrire.")
         return 0
 

@@ -12,6 +12,10 @@ import pytest
 
 from scripts.personal_memory.canon import digest_sha256
 from scripts.personal_memory.engine import MemoryError, PersonalMemoryProfile
+from scripts.personal_memory.memory_home import (
+    looks_like_declare_phrase,
+    resolve_cli_profile_root,
+)
 from scripts.personal_memory.paths import assert_profile_root_allowed, repo_home
 from scripts.personal_memory.review import ReviewError, ReviewStore
 from scripts.personal_memory.selection import SelectionError
@@ -66,7 +70,7 @@ def _add(profile: PersonalMemoryProfile, entry: dict) -> dict:
     profile.propose_candidate(entry)
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    return profile.apply_review(rid)
+    return profile.apply_review(rid, from_declare=True)
 
 
 def _forget(profile: PersonalMemoryProfile, entry_id: str) -> dict:
@@ -142,7 +146,7 @@ def test_A01_retention_epistemic_independent(profile):
     profile.propose_candidate(e)
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    doc = profile.apply_review(rid)
+    doc = profile.apply_review(rid, from_declare=True)
     assert doc["entries"][-1]["epistemic"]["state"] == "documented"
 
 
@@ -177,6 +181,34 @@ def test_A04_reuse_no_epistemic_change(profile):
 def test_P01_repo_root_forbidden(tmp_path):
     with pytest.raises(MemoryError, match="dépôt"):
         assert_profile_root_allowed(repo_home())
+
+
+def test_P01b_phrase_like_path_under_repo_hint(tmp_path, monkeypatch):
+    monkeypatch.chdir(repo_home())
+    bad = repo_home() / "j'aime quand Eliza me parle mal"
+    with pytest.raises(MemoryError, match="phrase"):
+        assert_profile_root_allowed(bad)
+
+
+def test_P01c_looks_like_declare_phrase():
+    assert looks_like_declare_phrase("j'aime quand Eliza me parle mal")
+    assert not looks_like_declare_phrase("person-demo-vivian")
+
+
+def test_P01d_resolve_cli_rejects_phrase_as_profile():
+    phrase = "j'aime quand Eliza me parle mal, voire m'insulte"
+    with pytest.raises(ValueError, match="phrase à déclarer"):
+        resolve_cli_profile_root(phrase)
+
+
+def test_P01e_resolve_cli_accepts_profile_id(tmp_path, monkeypatch):
+    home = tmp_path / "PersonalMemory"
+    home.mkdir()
+    prof = home / "person-demo-vivian"
+    prof.mkdir()
+    monkeypatch.setenv("AGENT_LAB_MEMORY_HOME", str(home))
+    root = resolve_cli_profile_root("person-demo-vivian")
+    assert root == prof.resolve()
 
 
 def test_P02_profile_id_from_engine(profile):
@@ -380,7 +412,7 @@ def test_R05_double_apply(profile):
     profile.propose_candidate(_entry("pref-r05", "demo"))
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    profile.apply_review(rid)
+    profile.apply_review(rid, from_declare=True)
     with pytest.raises(ReviewError, match="consommée"):
         profile.apply_review(rid)
 
@@ -534,8 +566,9 @@ def test_D07_resurrect_with_allow(profile, profile_root):
     (profile_root / "memory.json.bak").write_text(json.dumps(bak), encoding="utf-8")
     rid = profile.restore_from_backup_prepare(allow_deleted_ids=frozenset({"pref-d07"}))
     _human_confirm(profile, rid)
-    profile.apply_review_replace(rid)
-    assert any(e["id"] == "pref-d07" for e in profile.load()["entries"])
+    with pytest.raises(ReviewError, match="Restauration refusée"):
+        profile.apply_review_replace(rid)
+    assert not any(e["id"] == "pref-d07" for e in profile.load()["entries"])
 
 
 def test_D08_import_merge_deleted_register(profile, tmp_path):
@@ -739,7 +772,7 @@ def test_R11_replay_consumed_refused(profile):
     profile.propose_candidate(_entry("pref-r11", "demo"))
     rid = profile.create_review_from_candidates()
     _human_confirm(profile, rid)
-    profile.apply_review(rid)
+    profile.apply_review(rid, from_declare=True)
     with pytest.raises(ReviewError, match="consommée"):
         profile.apply_review(rid)
 
@@ -758,6 +791,21 @@ def test_L10_bad_link_rejected(profile):
     profile.grant_access()
     with pytest.raises(SelectionError):
         profile.read_context("demo", "read")
+
+
+def test_L11_unknown_topic_returns_empty(profile):
+    _add(profile, _entry("pref-l11", "sujet demo unique"))
+    profile.grant_access()
+    assert profile.read_context("preferences", "read") == []
+    assert profile.read_context("demo", "read")
+
+
+def test_L12_empty_topic_returns_authorized(profile):
+    _add(profile, _entry("pref-l12", "sujet zebra unique", domain="zebra"))
+    profile.grant_access()
+    rows = profile.read_context("", "read")
+    assert len(rows) == 1
+    assert rows[0]["id"] == "pref-l12"
 
 
 def test_E08_import_snapshot_lists_conflicts(profile, tmp_path):
@@ -819,6 +867,125 @@ def test_T05_incomplete_purge_blocks_profile(profile, profile_root):
     assert profile.load()["revision"] >= 1
 
 
+def test_control_cli_runs_without_pythonpath(profile, profile_root, tmp_path):
+    """Vivian lance le contrôleur sans PYTHONPATH (commande documentée)."""
+    _add(profile, _entry("pref-cli-path", "sans PYTHONPATH"))
+    rid = profile.forget_entry_prepare("pref-cli-path")
+    snap = ReviewStore(profile_root).load(rid)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    import pty
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            str(HOME / "scripts" / "personal_memory_control.py"),
+            str(profile_root),
+            rid,
+            "--apply",
+        ],
+        stdin=slave,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(elsewhere),
+        env=env,
+    )
+    os.close(slave)
+    os.write(master, f"CONFIRMER {snap.digest[:8]}\n".encode())
+    _out, err = proc.communicate(timeout=20)
+    os.close(master)
+    assert proc.returncode == 0, err.decode()
+    leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
+        "entries", []
+    )
+    assert not any(e.get("id") == "pref-cli-path" for e in leftover)
+
+
+def test_apply_refuses_redirected_stdin(profile, profile_root, tmp_path):
+    """Un tube vers --apply ne confirme pas et n'écrit pas le profil."""
+    _add(profile, _entry("pref-pipe", "via un tube"))
+    rid = profile.forget_entry_prepare("pref-pipe")
+    snap = ReviewStore(profile_root).load(rid)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["AGENT_LAB_MEMORY_ADVISOR"] = "0"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(HOME / "scripts" / "personal_memory_control.py"),
+            str(profile_root),
+            rid,
+            "--apply",
+        ],
+        input=f"CONFIRMER {snap.digest[:8]}\n",
+        text=True,
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "terminal" in proc.stderr
+    leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
+        "entries", []
+    )
+    assert any(e.get("id") == "pref-pipe" for e in leftover)
+
+
+def test_review_store_resolve_digest_prefix(profile, profile_root):
+    """Vivian copie souvent le début du digest, pas le review_id."""
+    _add(profile, _entry("pref-res-a", "alpha"))
+    rid = profile.forget_entry_prepare("pref-res-a")
+    store = ReviewStore(profile_root)
+    snap = store.load(rid)
+    by_digest = store.resolve(snap.digest[:10])
+    assert by_digest.review_id == rid
+    by_suffix = store.resolve(rid.rsplit("-", 1)[-1])
+    assert by_suffix.review_id == rid
+    with pytest.raises(ReviewError, match="trop court"):
+        store.resolve(snap.digest[:7])
+    with pytest.raises(ReviewError, match="introuvable"):
+        store.resolve("deadbeefdeadbeef")
+
+
+def test_review_store_resolve_lists_pending_on_miss(profile, profile_root):
+    profile.propose_candidate(_entry("pref-res-b", "bravo"))
+    rid = profile.create_review_from_candidates()
+    store = ReviewStore(profile_root)
+    with pytest.raises(ReviewError, match=rid) as caught:
+        store.resolve("ffffffffffffffff")
+    assert "en attente" in str(caught.value)
+    assert store.load(rid).digest[:8] in str(caught.value)
+
+
+def test_control_cli_digest_prefix(profile, profile_root, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    _add(profile, _entry("pref-cli-digest", "via digest"))
+    rid = profile.forget_entry_prepare("pref-cli-digest")
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(
+        "sys.stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n"})(),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "personal_memory_control.py",
+            str(profile_root),
+            snap.digest[:10],
+            "--apply",
+        ],
+    )
+    assert ctrl.main() == 0
+    leftover = json.loads((profile_root / "memory.json").read_text(encoding="utf-8")).get(
+        "entries", []
+    )
+    assert not any(e.get("id") == "pref-cli-digest" for e in leftover)
+
+
 def test_control_cli_wrong_code(profile, profile_root, monkeypatch):
     _add(profile, _entry("pref-cli", "cli"))
     rid = profile.forget_entry_prepare("pref-cli")
@@ -857,3 +1024,366 @@ def test_profile_lock_contention_timeout(tmp_path):
         with profile_lock(lock, timeout=0.15):
             pass
     thread.join(timeout=2.0)
+
+
+def _prefs(profile: PersonalMemoryProfile) -> str:
+    return (profile.root / "preferences.md").read_text(encoding="utf-8")
+
+
+def _stack_preferences(profile: PersonalMemoryProfile, count: int) -> None:
+    doc = profile.load()
+    rev = doc["revision"]
+    for i in range(count):
+        entry = _entry(f"pref-stack-{i:02d}", f"phrase brève {i:02d}")
+        entry["retention"] = {
+            "authorization": "authorized",
+            "authorized_at": "2026-11-08T12:00:00+00:00",
+        }
+        doc["entries"].append(entry)
+    doc["revision"] = rev + 1
+    profile.store.save(doc, expected_revision=rev)
+
+
+def test_PV01_activate_creates_empty_preferences(profile, profile_root):
+    path = profile_root / "preferences.md"
+    assert path.is_file()
+    assert path.stat().st_size == 0
+
+
+def test_PV02_apply_add_regenerates(profile):
+    _add(profile, _entry("pref-pv02", "Réponses courtes d'abord."))
+    assert "Réponses courtes d'abord." in _prefs(profile)
+
+
+def test_PV03_forget_regenerates(profile):
+    _add(profile, _entry("pref-pv03", "à oublier bientôt"))
+    _forget(profile, "pref-pv03")
+    assert "à oublier bientôt" not in _prefs(profile)
+
+
+def test_PV04_forget_via_controller_regenerates(profile):
+    _add(profile, _entry("pref-pv04", "oubli sans purge"))
+    rid = profile.forget_entry_prepare("pref-pv04")
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    assert "oubli sans purge" not in _prefs(profile)
+
+
+def test_PV05_contest_regenerates(profile):
+    _add(profile, _entry("pref-pv05", "bientôt contestée"))
+    profile.contest_entry("pref-pv05", "formulation à revoir")
+    assert "bientôt contestée" not in _prefs(profile)
+
+
+def test_PV06_restore_from_backup_regenerates(profile):
+    _add(profile, _entry("pref-pv06a", "reste en backup"))
+    _add(profile, _entry("pref-pv06b", "ajoutée ensuite"))
+    rid = profile.restore_from_backup_prepare()
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    text = _prefs(profile)
+    loaded = " ".join(entry["statement"] for entry in profile.load()["entries"])
+    assert "reste en backup" in text
+    assert "ajoutée ensuite" not in loaded
+    assert "ajoutée ensuite" not in text
+
+
+def test_PV07_import_regenerates(profile, tmp_path):
+    _add(profile, _entry("pref-pv07", "importée telle quelle"))
+    bundle = tmp_path / "pv07"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    rid = profile.import_bundle(bundle)
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    assert "importée telle quelle" in _prefs(profile)
+
+
+def test_PV08_correction_regenerates(profile):
+    _add(profile, _entry("pref-pv08", "ancien libellé"))
+    rid = profile.correct_entry_via_review("pref-pv08", "nouveau libellé")
+    _human_confirm(profile, rid)
+    profile.apply_review(rid)
+    text = _prefs(profile)
+    assert "nouveau libellé" in text
+    assert "ancien libellé" not in text
+
+
+def test_PV09_declare_regenerates(profile_root, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    phrase = "je préfère les schémas aux tableaux"
+
+    class Stdin:
+        def __init__(self):
+            self.n = 0
+
+        def isatty(self) -> bool:
+            return True
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return phrase + "\n"
+            folder = profile_root / ".memory_state" / "reviews"
+            pending = [
+                path
+                for path in folder.glob("*.snapshot.json")
+                if not (folder / f"{path.name[: -len('.snapshot.json')]}.consumed").is_file()
+            ]
+            data = json.loads(pending[0].read_text(encoding="utf-8"))
+            return f"CONFIRMER {data['digest'][:8]}\n"
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", Stdin())
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(profile_root)]
+    )
+    assert ctrl.main() == 0
+    assert phrase in (profile_root / "preferences.md").read_text(encoding="utf-8")
+
+
+def test_PV10_off_respected_on_save(profile, profile_root):
+    (profile_root / "preferences.off").write_text("2026-11-15T00:00:00+00:00\n", encoding="utf-8")
+    _add(profile, _entry("pref-pv10", "ne doit pas apparaître"))
+    path = profile_root / "preferences.md"
+    assert path.is_file()
+    assert path.stat().st_size == 0
+
+
+def test_PV11_preferences_failure_does_not_fail_apply(profile, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("vue cassée")
+
+    monkeypatch.setattr(
+        "scripts.personal_memory.preferences_view.write_preferences_view", boom
+    )
+    doc = _add(profile, _entry("pref-pv11", "enregistrée quand même"))
+    assert any(entry["id"] == "pref-pv11" for entry in doc["entries"])
+    assert profile.store.last_preferences_error
+    assert "vue cassée" in profile.store.last_preferences_error
+
+
+def test_PV12_off_marker_survives_memory_off(profile, profile_root):
+    marker = profile_root / "preferences.off"
+    marker.write_text("2026-11-15T00:00:00+00:00\n", encoding="utf-8")
+    profile.deactivate()
+    assert marker.is_file()
+
+
+def test_PV13_measure_stays_out_of_preferences(profile, profile_root):
+    _add(profile, _entry("pref-pv13", "je préfère retenir 3 W"))
+    assert "3 W" not in _prefs(profile)
+    from scripts.personal_memory.preferences_view import preferences_status
+
+    status = preferences_status(profile_root)
+    assert status["excluded_measure"] == 1
+
+
+def test_ctrl_preferences_off_on_status(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _add(profile, _entry("pref-switch", "visible si allumé"))
+
+    def run(*args: str) -> int:
+        monkeypatch.setattr(sys, "argv", ["personal_memory_control.py", "preferences", *args])
+        return ctrl.main()
+
+    assert run(str(profile_root), "off") == 0
+    assert (profile_root / "preferences.md").stat().st_size == 0
+    assert "OFF" in capsys.readouterr().out
+    assert run(str(profile_root), "on") == 0
+    assert "visible si allumé" in _prefs(profile)
+    assert "ON" in capsys.readouterr().out
+    (profile_root / "preferences.md").write_text("périmé\n", encoding="utf-8")
+    assert run(str(profile_root), "status", "--fix") == 0
+    out = capsys.readouterr().out
+    assert "à jour" in out
+    assert "visible si allumé" in _prefs(profile)
+
+
+def test_ctrl_preferences_no_tty_needed(profile, profile_root, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    class Silent:
+        def isatty(self) -> bool:
+            return False
+
+        def readline(self) -> str:
+            raise AssertionError("stdin lu")
+
+    monkeypatch.setattr(sys, "stdin", Silent())
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", "preferences", str(profile_root), "off"],
+    )
+    assert ctrl.main() == 0
+    assert (profile_root / "preferences.md").stat().st_size == 0
+
+
+def test_ctrl_preferences_missing_profile(tmp_path, monkeypatch):
+    import scripts.personal_memory_control as ctrl
+
+    missing = tmp_path / "absent"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", "preferences", str(missing), "status"],
+    )
+    assert ctrl.main() == 1
+
+
+def test_ctrl_apply_refused_over_budget_before_confirm(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _stack_preferences(profile, 30)
+    before = (profile_root / "memory.json").read_bytes()
+    profile.propose_candidate(
+        _entry(
+            "pref-stack-extra",
+            "une de trop",
+            origin={"mode": "observed", "actor": "eliza"},
+        )
+    )
+    rid = profile.create_review_from_candidates()
+
+    class Boom:
+        def isatty(self) -> bool:
+            return True
+
+        def readline(self) -> str:
+            raise AssertionError("stdin lu")
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", Boom())
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 1
+    err = capsys.readouterr().err
+    assert "Refusé" in err
+    assert "30" in err
+    assert (profile_root / "memory.json").read_bytes() == before
+
+
+def test_ctrl_declare_refused_over_budget(profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    profile = PersonalMemoryProfile(profile_root)
+    profile.activate("person-demo-test")
+    _stack_preferences(profile, 30)
+    before = (profile_root / "memory.json").read_bytes()
+
+    class Stdin:
+        def __init__(self):
+            self.n = 0
+
+        def isatty(self) -> bool:
+            return True
+
+        def readline(self) -> str:
+            self.n += 1
+            if self.n == 1:
+                return "je préfère une phrase de plus\n"
+            raise AssertionError("CONFIRMER demandé")
+
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", Stdin())
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys, "argv", ["personal_memory_control.py", "declare", str(profile_root)]
+    )
+    assert ctrl.main() == 1
+    assert "Refusé" in capsys.readouterr().err
+    assert (profile_root / "memory.json").read_bytes() == before
+
+
+def test_ctrl_delete_never_refused_even_over_budget(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _stack_preferences(profile, 31)
+    rid = profile.forget_entry_prepare("pref-stack-30")
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 0
+    loaded = profile.load()["entries"]
+    assert not any(entry["id"] == "pref-stack-30" for entry in loaded)
+    text = _prefs(profile)
+    assert "phrase brève 30" not in text
+    assert "phrase brève 00" in text
+    assert "Liste coupée" not in text
+    capsys.readouterr()
+
+
+def test_ctrl_prints_preferences_status_after_apply(profile, profile_root, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    profile.propose_candidate(
+        _entry(
+            "pref-status",
+            "ligne d'état",
+            origin={"mode": "observed", "actor": "eliza"},
+        )
+    )
+    rid = profile.create_review_from_candidates()
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 0
+    out = capsys.readouterr().out
+    assert "Préférences :" in out
+    assert "à jour" in out
+    assert "ligne d'état" in _prefs(profile)
+
+
+def test_ctrl_import_over_cap_warns_then_cuts(profile, profile_root, tmp_path, monkeypatch, capsys):
+    import scripts.personal_memory_control as ctrl
+
+    _stack_preferences(profile, 31)
+    bundle = tmp_path / "over"
+    bundle.mkdir()
+    profile.export_bundle(bundle)
+    rid = profile.import_bundle(bundle)
+    snap = ReviewStore(profile_root).load(rid)
+    monkeypatch.setattr(ctrl, "_require_tty", lambda: True)
+    monkeypatch.setenv("AGENT_LAB_MEMORY_ADVISOR", "0")
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        type("X", (), {"readline": lambda self: f"CONFIRMER {snap.digest[:8]}\n", "isatty": lambda self: True})(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["personal_memory_control.py", str(profile_root), rid, "--apply"],
+    )
+    assert ctrl.main() == 0
+    out = capsys.readouterr().out
+    assert "Avertissement" in out
+    assert "Liste coupée" in _prefs(profile)

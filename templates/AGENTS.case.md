@@ -31,8 +31,16 @@ Décrire l'image (pièce jointe, `sources/images/`, `extracts/*.png`) : skill
 seulement : le prompt est figé, pas de question, pas de noms de blocs.
 Interdit : `task` agent `vision`. Image du chat : `doc_stage_image` d'abord.
 Repli : `/vision` dans ce chat, image `@`.
-Contrôle d'hygiène : `case_lint`. Repli CLI seulement si le MCP est hors service :
-`python "$AGENT_LAB_HOME/scripts/extract.py" --in sources --out extracts --root .`
+Contrôle d'hygiène : `case_lint`. Extraction : `doc_extract`.
+Livrable : `doc_write_docx`, `doc_write_xlsx` ou `doc_write_pdf`.
+Si le MCP est hors service, ingest ou deliver lance une fois le repli.
+La même commande, donnée à Vivian, n'est que le secours si ce repli échoue :
+
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\extract.py" --in sources --out extracts --root .
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in output\pv.md --out output\pv.docx
+```
 Formats lus : PDF, DOCX, XLSX/XLS/ODS, PPTX, CSV, texte, images, `.msg` (ancre `#mail`). Pas de `.doc` / `.ppt`. Pas de `.eml` : imprimer le mail en PDF ou `/mail`.
 
 ## Confiance dans les extraits

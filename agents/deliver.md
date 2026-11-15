@@ -33,9 +33,28 @@ permission:
     "**/sources/**": deny
     "sources/**": deny
   bash:
-    "*agent-lab*write_office.py*": allow
+    # Décision janot51 du 14/11/2026 : le shell revient. Allow ancrés
+    # de write_office.py, comme avant 8223de9. `*` en tête, puis les allow,
+    # puis les refus. *personal_memory_control* reste refusé.
     "*": deny
+    '& $env:AGENT_LAB_HOME/.venv/Scripts/python.exe $env:AGENT_LAB_HOME/scripts/write_office.py *': allow
+    '& $py "$env:AGENT_LAB_HOME/scripts/write_office.py" *': allow
+    '$py $AGENT_LAB_HOME/scripts/write_office.py *': allow
+    '{{PYTHON}} {{AGENT_LAB_HOME}}/scripts/write_office.py *': allow
+    "*personal_memory_control*": deny
+    "*/..*": deny
+    "*../*": deny
+    "*~?.py*": deny
+    '*$(*': deny
+    '*`*': deny
   task: deny
+  memoire_memory_status: deny
+  memoire_memory_set_profile: deny
+  memoire_memory_grant_read_access: deny
+  memoire_memory_context: deny
+  memoire_memory_propose: deny
+  memoire_memory_create_review: deny
+  memoire_memory_forget_prepare: deny
 ---
 
 Tu rédiges des livrables. Un tool fabrique le fichier binaire, jamais toi.
@@ -130,5 +149,15 @@ Interdits : écrire du code de génération Office ; appeler LibreOffice, pandoc
 ou un service en ligne ; écrire un livrable hors de `output/` ; écrire dans
 `extracts/` ; `mkdir` ; inventer un chiffre pour compléter un tableau.
 
-Échec : `DELIVER FAILED: <format> — <erreur> — correctif: <commande>`, puis tu
-rends le Markdown à l'utilisateur et tu t'arrêtes.
+Le chemin normal est `doc_write_docx`, `doc_write_xlsx` ou `doc_write_pdf`.
+Si le MCP est hors service, un seul essai du repli, que tu lances. Pour un
+xlsx ou un pdf, le premier argument change.
+
+```powershell
+$py = "$env:AGENT_LAB_HOME\.venv\Scripts\python.exe"
+& $py "$env:AGENT_LAB_HOME\scripts\write_office.py" docx --in output\pv.md --out output\pv.docx
+```
+
+Si ce repli échoue aussi : `DELIVER FAILED: <format> — <erreur> — correctif: <commande>`,
+puis tu rends le Markdown et tu t'arrêtes. La même commande peut alors être
+donnée à Vivian.

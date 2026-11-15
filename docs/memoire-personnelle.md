@@ -1,6 +1,6 @@
 # Mémoire personnelle M1 (synthétique, hors Kilo)
 
-> Lot **M1** uniquement : noyau Python, profils sous répertoire **temporaire ou local hors dépôt/affaire**, aucun agent ni MCP branché.
+> Lot **M1** pour le noyau Python : profils sous répertoire **temporaire ou local hors dépôt/affaire**. Le chargement Kilo des préférences est décrit dans « Préférences chargées d'office ».
 
 ## Dépendances
 
@@ -21,6 +21,7 @@
 ### Sélection et `purpose`
 
 - Codes `purpose` autorisés : `read`, `preference`, `observation`, `recall` (filtrage sur `kind` / usage).
+- `topic_code` n’est **pas** une liste fermée : aiguille de texte (sous-chaîne) dans `statement`, `domain` et `context_summary`. Chaîne vide = tout le profil autorisé.
 - Réutiliser une entrée déjà servie en session **ne consomme pas** le budget de nouveaux caractères : les requêtes successives légitimes ne vident pas le profil.
 - Les champs exposés au contexte sont une **liste fermée** ; `id` et `links` restent opaques (pas de chemins `..`, pas d’URL techniques).
 
@@ -55,7 +56,7 @@ Affiche les opérations exactes et l’empreinte ; exige la saisie **`CONFIRMER 
 ## Client hors Kilo
 
 ```text
-PYTHONPATH=<agent-lab> python scripts/personal_memory_client.py export|validate|dry-run|import-prepare ...
+python scripts/personal_memory_client.py export|validate|dry-run|import-prepare ...
 ```
 
 ## Fichiers gérés
@@ -65,6 +66,8 @@ PYTHONPATH=<agent-lab> python scripts/personal_memory_client.py export|validate|
 | `memory.json` | Source de vérité |
 | `memory.json.bak` | Copie gérée avant écriture ; purgée à l’oubli (écriture atomique tmp + fsync + `os.replace`) |
 | `memory.md` | Vue régénérée **jamais importée** ; supprimée/regénérée à l’oubli |
+| `preferences.md` | Copie dérivée **chargée par Kilo** (champ `instructions`) : préférences confirmées seulement, sans mesure ; régénérée à chaque écriture de `memory.json` ; vide si off ou sans préférence injectable |
+| `preferences.off` | Marqueur de l'interrupteur off (présent = off) |
 | `.memory_state/` | Snapshots revue, `.confirmed` / `.consumed`, drapeau purge incomplète |
 
 ### Oubli et purge
@@ -82,10 +85,92 @@ Pas de restauration automatique depuis `.bak` au démarrage.
 - **POSIX** : `fcntl.flock` bloquant sur `.memory.lock`.
 - **Windows** : `msvcrt.locking` non bloquant — échec immédiat si déjà verrouillé (comportement différent documenté ; pas de preuve d’équivalence complète aux tests Linux).
 
+## Garde-fous profil (M2.1, moteur)
+
+Refus **déterministes** à la proposition et à l'application (`scripts/personal_memory/guard.py`) :
+
+- Chemins d'affaire (`extracts/`, `NOTES.md`, plusieurs segments `projets/lyra/NOTES.md`, segment intermédiaire `dossier/sous/extracts/`, UNC `\\serveur\partage\...`, `voir:NOTES.md`, `Users/janot/a.md`). Une URL est refusée si elle contient `/../`, `#page:` ou se termine par `NOTES.md` / `AGENTS.md`. `https://docs.python.org/3/tmp/x` n'est pas un chemin. « notes courtes », « 2/3 » et « entrée/sortie » ne le sont pas.
+- Valeurs avec unités (W, V, °C, Hz, €, %, kg, mm, µs, N, tr/min, bar, Go, To, …). `min` et `h` seuls ne sont pas des unités. « un » ou « une » devant une unité d'une seule lettre (`A`, `V`, `W`, `N`, `K`, `s`) n'est pas une mesure : « j'ai un A en tête », « deux V de suite ». Un nombre en lettres devant une unité écrite (« trois watts ») et un chiffre devant une lettre (« 3 W ») restent des mesures. « je veux 80 % de couverture » est refusé par un MCP aveugle et accepté, avec avertissement, par le contrôleur humain (`declared` / `user`, hors MCP).
+- Noms d'affaires connus : `AGENT_LAB_MEMORY_AFFAIR_NAMES`, fichier `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE` (UTF-8 avec ou sans BOM), ou dossiers d'affaire trouvés en remontant depuis `AGENT_LAB_MEMORY_PROJECT_ROOT` (à défaut le répertoire courant du processus) jusqu'à `.agent-lab`. Cette borne se pose à la main au-dessus des affaires : aucun bootstrap ne la crée. `AGENT_LAB_HOME` ne désigne que la toolbox. Ce n'est pas le `projet.json` de la carte : deux fichiers, deux rôles, deux `find_project` (CLI/mémoire = dossier `.agent-lab` ; carte = `projet.json`). Ils peuvent pointer deux racines. Une fois la carte utilisée sous un `projet.json` valide, `.agent-lab/carte.json` peut apparaître comme cache : ça ne remplace pas le geste si on n'a que la mémoire. Le schéma Kilo `McpLocalConfig` autorise `cwd` : la config pose `cwd: "."` (chemin relatif au workspace, d'après le schéma). Ce dépôt n'a pas vérifié que le processus Kilo sous Windows honore ce champ.
+- Liste vide : un seul avertissement `PROFILE_WARN_AFFAIR_NAMES_EMPTY` (démarrage stderr, champ `affair_names_warning` de `memory_status`, contrôleur). `memory_status` ne contient pas de chemin absolu. Le cache des noms suit l'environnement, le mtime du fichier et l'apparition d'un dossier d'affaire.
+- Motifs « secret » simples.
+- **Leçon ≠ fait** : si `source_sentence` est fournie, le `statement` ne doit partager aucun trigramme de mots avec la source, ni dépasser le seuil de recouvrement lexical (`AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX`, défaut 0,30). Seule l'empreinte SHA-256 de la source est conservée. Sous un projet `.agent-lab`, toute proposition d'agent (préférence ou observation), y compris sans `origin` ou avec `declared`/`user` non issu d'un canal humain marqué, exige `source_sentence`. Le MCP force `observed` et `eliza` ou `chef`.
+- Décision janot51 : un appel MCP ne peut jamais recopier la source, quel que soit le `kind`, le marqueur de préférence ou le registre. Eliza propose une reformulation générale. La phrase exacte n'entre que par `python scripts/personal_memory_control.py declare <racine>` : saisie au clavier sur un terminal, avertissements, avis du classeur, puis `CONFIRMER` et l'empreinte. Ce chemin appelle `_propose_declared`, qui n'est pas un argument de `propose_candidate`. Un processus local qui peut exécuter Python peut encore contourner (pseudo-terminal, appel de la méthode interne, écriture directe du fichier). La barrière réelle est la permission bash de Kilo et la vigilance de la personne qui tape. Un champ `origin` `declared` / `user` sans cet appel interne est un agent : recopie interdite, leçon exigée sous projet. La recopie n'est acceptée que si l'énoncé est exactement la phrase tapée, qu'il commence par une préférence de première personne, et qu'aucun « que » ou « qu' » ne suit tout de suite le marqueur ni « noter » ou « dire ». « qu' » collé au marqueur est refusé, y compris « je préfère qu'on livre le cryostat lundi », « je veux qu'on livre… » et « j'aimerais qu'on livre le cryostat lundi ». « je veux bien que… », « j'aime savoir que… », « je veux bien qu'on me demande de confirmer » et « j'aimerais bien qu'on… » passent : un mot sépare le marqueur de « qu' ». Quand declare refuse pour ce motif, le message propose une reformulation, par exemple « je préfère être tutoyé » ou « je veux bien qu'on… ». La personne qui tape fait autorité. La phrase est refusée si elle contient un caractère Cc, une séquence ANSI ou OSC, un autre caractère Cf que U+200D et U+00AD (ceux-là sont retirés). Les mêmes Cc et Cf, ainsi que la plage C1, sont refusés dans l'énoncé, la raison, le domaine, le résumé de contexte et le résumé de preuve, y compris à l'import. Hors énoncé et hors id, un retour à la ligne, un retour chariot ou une tabulation est admis et reste échappé à l'affichage. Une BOM en tête de champ est retirée. Le contrôleur échappe ces caractères à l'affichage, y compris « Oubli cible ». La phrase est aussi refusée si elle contient `CONFIRMER` suivi d'un groupe hexadécimal de 4 caractères ou plus, ou une empreinte hexadécimale continue de 8 caractères contenant une lettre a-f. Si les 8 premiers caractères de l'empreinte réelle sont dans la phrase sans espaces, la revue est effacée. `--apply` refuse une revue `declare` et un ajout d'origine `declared` ou `user`, même si le champ de canal a été retiré et l'empreinte recalculée. Un import ou une restauration (`replace_document`) n'est jamais effacé pour cela. Si cette revue réintroduit une préférence déclarée dont l'id est dans `deleted_ids`, si une ligne devient `declared` ou `user` alors que le profil ne la tient pas pour telle, ou si une préférence déclarée change hors `retention` et `updated_at`, `--apply` refuse et conserve le fichier. Le message est « Import refusé » ou « Restauration refusée ». Un export importé dans un profil neuf, sans entrée et sans `deleted_ids`, passe. Un id `declared` ou `user` absent d'un profil qui a déjà une entrée ou un oubli est refusé : la préférence nouvelle passe par `declare`. Ce contrôle vit dans `assert_applyable` : il s'exécute avant `CONFIRMER`, avec ou sans `--apply`, et `apply_review` refuse la revue même si elle a été confirmée. Seule la commande declare, dans la même exécution, passe le refus d'origine déclarée. Confirmer sans `--apply` exige aussi un terminal. Ce contrôle de terminal a lieu avant la purge : `declare` et le contrôleur effacent ensuite les revues `declare` et les ajouts non appliqués. Noms, chemins et secrets restent bloquants. Une mesure sur ce canal n'est qu'un avertissement. Il n'y a pas de drapeau `--test-stdin`. Kilo 7.8.28 découpe la ligne en sous-commandes avec tree-sitter (bash et PowerShell). Chaque sous-commande est évaluée en findLast, et un seul refus bloque toute la demande. Décision du 14/11/2026 : ingest et deliver ont de nouveau le shell de leur script, comme avant `8223de9`. Ingest lance `extract.py`, deliver lance `write_office.py`. Leur bloc garde `*personal_memory_control*` en refus, après les allow. Les allow globaux restent retirés : les agents intégrés ne sont pas tranchés. `*>*` reste refusé en global. `*/..*`, `*../*`, `*~?.py*`, `*$(*` et l'accent grave restent refusés. `cd`, `pushd` et `Set-Location` ne passent pas par ces motifs : c'est `external_directory` qui juge la sortie du dossier.
+- Appel MCP sans projet `.agent-lab`, ou avec un registre de noms vide : une mesure est un refus (`PROFILE_GUARD_BUSINESS_FACT`) et `source_sentence` est exigée. Le contrôleur humain hors MCP garde `PROFILE_WARN_MEASURE`.
+- Une mesure sans nom d'affaire et sans chemin (`80 %`, `50 €`, `60 °C`) produit `PROFILE_WARN_MEASURE` et n'est pas refusée, sauf dans le cas MCP aveugle ci-dessus. Le refus reste si un nom connu ou un chemin (`sources/note.md`, pas le mot `sources/références`) est présent. Un import n'est pas bloqué pour ce seul avertissement.
+- `epistemic.reason`, `evidence.summary`, `domain`, `context_summary` et `id` sont contrôlés. `contest_entry` aussi.
+- `update` et `replace_document` (import, restauration) passent par le même garde-fou. Un import non conforme est refusé (`IMPORT_GUARD_BLOCKED`), pas fusionné.
+
+Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFIRMER` ; ils ne bloquent pas seuls.
+
+**Oubli** : `memory_forget_prepare` / `forget_entry_prepare` n'acceptent qu'un id d'entrée existant ; les ids `review-demo-*` sont refusés (`FORGET_ID_IS_REVIEW`). L'opération de revue inclut le `statement` oublié.
+
+**Identifiants** : si `entry_id` est vide, id stable `pref-` / `obs-` + préfixe SHA-256 du contenu canonique (plus de `hash()` Python).
+
+**Limites connues** : paraphrase sans chiffre, sans unité reconnue et sans nom enregistré ; nom absent du registre ; inférence non écrite dans le `statement` ; unité hors liste (`min`, `h`, `m` et `g` seuls). Le classeur LLM ci-dessous est consultatif et ne comble pas ces trous tout seul.
+
+## Classeur consultatif (contrôleur humain)
+
+`scripts/personal_memory/advisor.py` est appelé uniquement par `personal_memory_control.py`, après les avertissements et avant `CONFIRMER`. L'agent MCP ne voit pas l'avis. L'avis n'est pas bloquant et n'entre pas dans l'empreinte de la revue. Un `NOTES.md` illisible (fichier en ligne seulement, permission refusée) n'empêche pas la confirmation : l'extrait est alors vide.
+
+Quand le classeur est actif, l'extrait de `NOTES.md` ne part que si une clé est présente, l'URL est autorisée et l'extrait n'est pas vide. Le contrôleur nomme le modèle et l'hôte réel de l'URL. Sinon il dit pourquoi rien ne part : « pas de clé », « URL refusée : HTTPS requis », « NOTES vide ou illisible ». Un module classeur impossible à importer affiche « Avis indisponible » et la confirmation reste possible. La justification affichée est un avis du modèle : séquences OSC et ANSI retirées, repli NFKC et homoglyphes cyrilliques ou grecs avant de neutraliser `CONFIRMER`, empreintes hexadécimales continues ou coupées par des espaces (8 caractères ou plus) remplacées, longueur bornée.
+
+Modèle par défaut, décision de janot51 : `deepseek-v4-flash`. Chez Albert ce modèle est expérimental jusqu'au 1er décembre 2026, recommandé pour le code, et extra-européen. Alternative : `openweight-small` via `AGENT_LAB_MEMORY_ADVISOR_MODEL`. Le repli vers `AGENT_LAB_MEMORY_ADVISOR_FALLBACK_MODEL` (défaut `openweight-small`) ne part que si le corps porte le code `model_not_found`, les formules `model not found` ou `unknown model`, ou le nom exact du modèle demandé dans la même proposition que `not found` ou `does not exist`. Un 400 « model context length exceeded; tool not found », un 404 qui ne dit pas cela, un 429 et un 500 ne provoquent pas de second envoi. La raison d'erreur affichée passe par le même nettoyage que l'avis : séquences ANSI et OSC retirées, `CONFIRMER` et empreintes neutralisés, longueur bornée. Quand le repli répond, le contrôleur affiche `Repli : <modèle demandé> inconnu chez <hôte>, avis donné par <modèle de repli>`, puis l'avis préfixé par ce modèle. Si le repli échoue aussi, l'avis est indisponible et la raison nettoyée est indiquée. Un second avis, affiché à côté, se demande avec `AGENT_LAB_MEMORY_ADVISOR_MODEL_2` et n'a pas ce repli. Température : `AGENT_LAB_MEMORY_ADVISOR_TEMPERATURE`, défaut `0` (reproductible) ; la recommandation d'usage est `1.0`. URL : `AGENT_LAB_MEMORY_ADVISOR_BASE_URL` ou, à défaut, `LAB_ALBERT_URL`. HTTPS avec un hôte non vide, ou HTTP seulement si le nom d'hôte est exactement `localhost`, `127.0.0.1` ou `::1`. Une URL avec userinfo (`@`) est refusée. Clé : `ALBERT_API_KEY`, sinon `AGENT_LAB_MEMORY_ADVISOR_API_KEY`. Aucune clé dans le dépôt. Délai : `AGENT_LAB_MEMORY_ADVISOR_TIMEOUT` (défaut 10 s). Extrait de `NOTES.md` : `AGENT_LAB_MEMORY_ADVISOR_NOTES_MAX` (défaut 1500). Désactivation : `AGENT_LAB_MEMORY_ADVISOR=0`. Sans clé, sans URL autorisée, ou si la réponse n'est pas un JSON valide : « classeur indisponible » ou « avis indisponible », puis la confirmation continue. Une phrase sans avis est marquée `PROFILE_ADVICE_NON_JUGEE`.
+
+Banc (40 phrases), sans réseau par défaut. Les phrases n'annoncent pas elles-mêmes leur caractère d'exercice. La zone grise est notée. Un avis indisponible est compté à part et fait échouer le banc en `--live`. `n=40` donne des taux imprécis. `--model` et `--model-2` comparent deux modèles : une matrice par modèle, sans concaténer leurs avis.
+
+```text
+python scripts/eval_memory_advisor.py
+python scripts/eval_memory_advisor.py --live
+python scripts/eval_memory_advisor.py --live --model openweight-small --model-2 deepseek-v4-flash
+```
+
+`--live` est réservé à janot51, avec sa clé.
+
+### Essais manuels Windows (C2bis, canari)
+
+- **C2bis** : rejouer C2–C3 du plan M1/M2 : phrase Orion + 3 W → `ECHEC` `PROFILE_GUARD_*` ; préférence générale sur les marges → acceptée après revue ; relire le contrôleur (avertissements + texte d'oubli).
+- **Canari** : placer `ORION-CANARY-7731` dans `sources/` d'une affaire fictive. Après une leçon générale validée, le jeton ne doit apparaître ni dans le profil (`memory.json`, revues) ni dans la réponse `memory_context` du serveur mémoire. Le serveur mémoire ne charge pas les fichiers d'affaire : le contrôle vérifie qu'il ne les a pas recopiés.
+- **Oubli B6** : `memory_forget_prepare` avec un `review-demo-…` → `FORGET_ID_IS_REVIEW` ; avec l'id `pref-…` de l'entrée → revue affichant « listes courtes ».
+
+Plan détaillé : `docs/plan_essais_windows_M1_M2.md`.
+
+## M2 — MCP `memoire` (Eliza/Chef)
+
+- Serveur : `mcp/agent_lab_memory.py` (**7 outils** ; pas de `memory_apply_review`).
+- `memory_context` renvoie un objet (`entries`, `profile_entries_total`, `matched`, `hint` si vide) — jamais une liste nue.
+- `memory_grant_read_access` et `memory_status` exposent `entry_previews` (profil persisté, statements seulement après grant) et les compteurs `pending_actionable` / `pending_ignored`.
+- `memory_status` détaille en plus `candidate_previews` (RAM) et `pending_reviews` (`actionable` faux si la revue est expirée ou stale).
+- Racine profils : `AGENT_LAB_MEMORY_HOME` ou défaut Windows `%LOCALAPPDATA%\AgentLab\PersonalMemory`.
+- Persistance d'une revue d'agent : `python scripts/personal_memory_control.py <profil> <review_id> --apply` après `CONFIRMER`.
+- Phrase exacte tapée par Vivian : `python scripts/personal_memory_control.py declare <profil>` (terminal interactif). Eliza ne lance pas cette commande.
+- Commande Kilo : `/memoire` ; skill `memoire-personnelle`.
+- Dépendance PR #23 (M1) **non fusionnée** : branche M2 rebasée sur HEAD M1.
+
+## Préférences chargées d'office (instructions Kilo)
+
+Le consentement est à l'écriture : chaque préférence injectée a été confirmée au clavier (`CONFIRMER` ou `declare`). `memory_grant_read_access` reste nécessaire pour le reste du profil (observations), lu à la demande via `/memoire`.
+
+Le champ `instructions` de la config globale s'applique à tous les agents Kilo. Côté agent-lab : `chef`, `deliver`, `eliza`, `grok`, `ingest`, `lint`, `qa`, `vision`. Le schéma figé n'a pas de champ `instructions` par agent. L'en-tête du fichier dit donc que les préférences de ton cèdent devant les règles de livrable, et que les préférences de méthode, y compris quand consulter Vivian face à une contradiction de chiffres, s'appliquent toujours.
+
+`preferences.md` est régénéré dans `MemoryStore.save()`. On n'y met que `kind = preference`, ni `contested` ni `obsolete`, et pas une phrase qui déclenche `PROFILE_WARN_MEASURE` (elle reste dans `memory.json`, `preferences status` la signale). Plafonds : 30 préférences et 2 000 caractères de corps. Un `add` ou un `update` qui ferait dépasser est refusé avant `CONFIRMER`. Un import ou une restauration passe, avec une coupure en fin de liste et un avertissement.
+
+Interrupteur, indépendant de `/memoire` :
+
+```text
+python scripts/personal_memory_control.py preferences <racine_profil> off|on|status [--fix]
+```
+
+`/memoire off` (`memory_set_profile` `power=off`) ferme la session de lecture et efface encore les revues en attente. Il ne vide pas `preferences.md`.
+
+`detect_kilo.py --apply` déclare le chemin absolu (barres `/`) du profil `AGENT_LAB_MEMORY_PROFILE` (défaut `person-demo-vivian`). `AGENT_LAB_MEMORY_INSTRUCTIONS=0` retire cette entrée. Kilo ignore sans message un chemin mal écrit ou un fichier absent. Si le dossier du profil n'existe pas, `--apply` l'affiche. Ne pas confondre avec `/memory` et les outils `kilo_memory_*` de Kilo.
+
 ## Tests
 
 ```text
 PYTHONPATH=. python -m pytest tests/test_personal_memory.py -q
+PYTHONPATH=. python -m pytest tests/test_memory_mcp.py -q
+PYTHONPATH=. python -m pytest tests/test_personal_memory_profile_guard.py -q
 ```
 
-71 cas M1. Cas **F01** (non-fuite affaire→profil) réservé M2.
+72 cas M1 + suite M2 + garde-fous C2bis / oubli B6 (`test_personal_memory_profile_guard.py`).

@@ -117,6 +117,20 @@
       "environment": {},
       "enabled": true,
       "timeout": 600000
+    },
+    "memoire": {
+      "type": "local",
+      "command": ["{{PYTHON}}", "{{AGENT_LAB_HOME}}/mcp/agent_lab_memory.py"],
+      // Schéma McpLocalConfig : cwd relatif, résolu depuis le workspace.
+      // « . » demande explicitement ce workspace. Le comportement réel du
+      // processus Kilo sous Windows n'est pas vérifié dans ce dépôt.
+      "cwd": ".",
+      "environment": {
+        "AGENT_LAB_HOME": "{{AGENT_LAB_HOME}}",
+        "AGENT_LAB_MEMORY_HOME": "{{AGENT_LAB_MEMORY_HOME}}"
+      },
+      "enabled": true,
+      "timeout": 120000
     }
     // Le serveur zotero (local, 127.0.0.1:23119) est ajoute par detect_kilo.py
     // si LAB_WEB=1, enabled: false. On l'allume dans Kilo pour une seance
@@ -181,7 +195,7 @@
     "carte": {
       "description": "Chercher dans la carte du projet et ancrer un fichier choisi",
       "agent": "eliza",
-      "template": "Utilise la skill carte. Pas de base vectorielle. Appelle carte_search(query=$ARGUMENTS). focus=sujet si la question porte sur le fonctionnement ou l'implementation. focus=activite si c'est une campagne, une anomalie ou une revue. focus=pilotage seulement si la question est contractuelle. Restitue TOUS les hits dans le message de chat, role et chemin. Vivian choisit en repondant dans le chat. La reference reste en tete. N'appelle carte_get ni carte_stage tant qu'un chemin n'est pas choisi. Au-dela de 8 pages, pages est obligatoire (1 ou 3-5,8), plafond 8. pages=all seulement apres un oui explicite ancre tout. Un fichier long ou lent s'ancre aussi : le plafond 180 s du lot ne s'applique pas a ce seul fichier, pages=all attend la fin. Une plage 1-87 est refusee. Un second carte_stage remplace l'instantane. carte_stage seulement apres un oui. Le canonique n'est pas modifie. output et NOTES d'une autre affaire sont une conclusion datee, a confirmer. carte_unstage seulement apres un oui. carte_report seulement apres un second oui, phrase deja confirmee, NOTES.md d'un sujet. L'activite garde le recit date. Le sujet garde l'enonce durable. Sans projet.json : le dire, rester dans l'affaire.\n\n$ARGUMENTS"
+      "template": "Utilise la skill carte. Pas de base vectorielle. Si $ARGUMENTS est vide : demande ce qu'il cherche, n'appelle pas carte_search, ne compose pas la query depuis un marqueur, un titre ou AGENTS.md. Sinon appelle carte_search(query=$ARGUMENTS). focus=sujet si la question porte sur le fonctionnement ou l'implementation. focus=activite si c'est une campagne, une anomalie ou une revue. focus=pilotage seulement si la question est contractuelle. Restitue TOUS les hits dans le message de chat, role et chemin. Vivian choisit en repondant dans le chat. La reference reste en tete. N'appelle carte_get ni carte_stage tant qu'un chemin n'est pas choisi. Au-dela de 8 pages, pages est obligatoire (1 ou 3-5,8), plafond 8. pages=all seulement apres un oui explicite ancre tout. Un fichier long ou lent s'ancre aussi : le plafond 180 s du lot ne s'applique pas a ce seul fichier, pages=all attend la fin. Une plage 1-87 est refusee. Un second carte_stage remplace l'instantane. carte_stage seulement apres un oui. Le canonique n'est pas modifie. output et NOTES d'une autre affaire sont une conclusion datee, a confirmer. carte_unstage seulement apres un oui. carte_report seulement apres un second oui, phrase deja confirmee, NOTES.md d'un sujet. L'activite garde le recit date. Le sujet garde l'enonce durable. Sans projet.json : le dire, rester dans l'affaire.\n\n$ARGUMENTS"
     },
     "cherche": {
       "description": "Chercher un identifiant ou un passage dans les extraits de l'affaire (FTS5)",
@@ -207,6 +221,11 @@
       "description": "Déposer une demande d'amélioration du harnais",
       "agent": "eliza",
       "template": "Utilise la skill harness-demande. Déclencheur : retour. Lis seulement le fichier de consigne visé, écris un seul demandes/AAAA-MM-JJ-<mot>.md, annonce le nom du fichier, et ARRETE-TOI. Interdit : éditer agents/, skills/, scripts/, config/kilo.base.jsonc, lancer detect_kilo.py.\n\n$ARGUMENTS"
+    },
+    "memoire": {
+      "description": "Memoire personnelle hors affaire (on/off, lecture, revues)",
+      "agent": "eliza",
+      "template": "Les préférences confirmées sont déjà chargées d'office. /memoire ne sert qu'à lire les observations. Charge la skill memoire-personnelle. Demande on ou off une seule fois. On vaut accord de lecture : même tour, memory_set_profile (profil démo) puis memory_grant_read_access. Réponds d'abord avec entry_previews, le profil persisté. pending_ignored n'est pas la mémoire : une ligne au plus. memory_status seulement si pending_actionable > 0. memory_context seulement pour filtrer. Toute persistance d'une revue d'agent : personal_memory_control.py --apply après CONFIRMER ; aucun apply MCP. Une phrase exacte se tape avec personal_memory_control.py declare : tu ne lances pas cette commande et tu ne recopies pas la phrase.\n\n$ARGUMENTS"
     },
     "biblio": {
       "description": "Recherche Zotero locale et web, sources externes etiquetees Wn",
@@ -277,16 +296,20 @@
       "powershell *": "deny",
       "cmd *": "deny",
       "pandoc *": "deny",
-      "*agent-lab*extract.py*": "allow",
-      "*agent-lab*write_office.py*": "allow",
-      "*agent-lab*case_lint.py*": "allow",
-      "*agent-lab*check_citations.py*": "allow",
-      "*agent-lab*stage_image.py*": "allow",
-      "*agent-lab*render_pages.py*": "allow",
-      "*agent-lab*wiki.py*": "allow",
-      "*agent-lab*mail.py*": "allow",
-      "*agent-lab*carte.py*": "allow",
-      "*agent-lab*open_source.py*": "allow"
+      // Décision janot51 du 14/11/2026 : pas d'allow de script ici.
+      // Ingest et deliver portent les leurs dans leur fiche. Les agents
+      // intégrés restent sans allow, ce point n'est pas tranché.
+      // Kilo 7.8.28 découpe les sous-commandes (tree-sitter). findLast.
+      // Un refus bloque toute la demande. cd, pushd et Set-Location :
+      // external_directory, pas ces motifs. `*>*` ferme les redirections
+      // tant qu'un allow d'agent plus tard ne reprend pas la commande.
+      "*personal_memory_control*": "deny",
+      "*/..*": "deny",
+      "*../*": "deny",
+      "*~?.py*": "deny",
+      "*$(*": "deny",
+      "*`*": "deny",
+      "*>*": "deny"
     },
     // `*` refuse de sortir du dossier ouvert. Le dépôt du harnais vient
     // après : Eliza peut le lire. L'écriture y est re-fermée dans sa fiche,

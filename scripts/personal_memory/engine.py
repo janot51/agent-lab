@@ -22,6 +22,13 @@ from scripts.personal_memory.store import (
     utc_now,
     view_path,
 )
+from scripts.personal_memory.forget import prepare_forget_operation
+from scripts.personal_memory.guard import (
+    check_profile_statement,
+    guard_entry,
+    validate_import_document,
+    warnings_for_operations,
+)
 from scripts.personal_memory.validate import validate_document
 
 _FAKE_KILO_INITIAL: dict[str, str] = {"lab_wiki_stage": "ask", "edit": "deny"}
@@ -95,18 +102,84 @@ class PersonalMemoryProfile:
             self._session_seen_ids.add(e["id"])
         return entries
 
-    def propose_candidate(self, entry: dict[str, Any]) -> dict[str, Any]:
+    def propose_candidate(
+        self,
+        entry: dict[str, Any],
+        *,
+        source_sentence: str | None = None,
+        via_mcp: bool = False,
+    ) -> dict[str, Any]:
+        """Proposition d'agent. La confiance humaine n'est pas un argument."""
+        return self._propose(
+            entry,
+            source_sentence=source_sentence,
+            via_mcp=via_mcp,
+            trusted_human=False,
+        )
+
+    def _propose_declared(
+        self,
+        entry: dict[str, Any],
+        *,
+        source_sentence: str,
+    ) -> dict[str, Any]:
+        """Réservé au contrôleur. Un script du même compte peut encore l'appeler."""
+        return self._propose(
+            entry,
+            source_sentence=source_sentence,
+            via_mcp=False,
+            trusted_human=True,
+        )
+
+    def _propose(
+        self,
+        entry: dict[str, Any],
+        *,
+        source_sentence: str | None,
+        via_mcp: bool,
+        trusted_human: bool,
+    ) -> dict[str, Any]:
         self._require_on()
         cand = deepcopy(entry)
         cand.setdefault("retention", {})["authorization"] = "not_authorized"
         if cand.get("kind") not in {"preference", "observation"}:
             raise MemoryError("kind invalide")
-        if len(cand.get("statement", "")) > MAX_STATEMENT_LEN:
+        stmt = cand.get("statement", "")
+        if len(stmt) > MAX_STATEMENT_LEN:
             raise MemoryError("statement trop long")
+        guard_entry(
+            cand,
+            source_sentence=source_sentence,
+            via_mcp=via_mcp,
+            trusted_human=trusted_human,
+            enforce_lesson=True,
+        )
         self._candidates.append(cand)
         return cand
 
-    def create_review_from_candidates(self) -> str:
+    def _guard_operations(self, operations: list[dict[str, Any]]) -> None:
+        doc = self.load()
+        for op in operations:
+            kind = op.get("op")
+            if kind == "add":
+                entry = op.get("entry") or {}
+                if not entry.get("statement"):
+                    continue
+                guard_entry(entry, enforce_lesson=True, trusted_human=False)
+            elif kind == "update":
+                stmt = op.get("statement")
+                if not stmt:
+                    continue
+                ent = next(
+                    (e for e in doc.get("entries", []) if e.get("id") == op.get("id")),
+                    None,
+                )
+                ent_kind = str(ent.get("kind") if ent else "preference")
+                check_profile_statement(stmt, kind=ent_kind, extra_text="")
+            elif kind == "replace_document":
+                validate_import_document(op.get("document") or {})
+
+    def create_review_from_candidates(self, *, origin_channel: str = "") -> str:
         self._require_on()
         doc = self.load()
         ops = []
@@ -120,11 +193,13 @@ class PersonalMemoryProfile:
             profile_id=doc["profile_id"],
             expected_revision=doc["revision"],
             operations=ops,
+            origin_channel=origin_channel,
         )
         return snap.review_id
 
     def create_review(self, operations: list[dict[str, Any]]) -> str:
         self._require_on()
+        self._guard_operations(operations)
         doc = self.load()
         snap = self.reviews.create(
             profile_id=doc["profile_id"],
@@ -136,11 +211,23 @@ class PersonalMemoryProfile:
     def human_confirm_review(self, review_id: str, confirmation: str) -> None:
         self.reviews.mark_human_confirmed(review_id, confirmation)
 
-    def apply_review(self, review_id: str, *, approved: bool | None = None) -> dict[str, Any]:
+    def apply_review(
+        self,
+        review_id: str,
+        *,
+        approved: bool | None = None,
+        from_declare: bool = False,
+    ) -> dict[str, Any]:
         self._require_on()
         doc = self.load()
         snap = self.reviews.load(review_id)
-        self.reviews.assert_applyable(snap, doc, approved_flag=approved, review_id=review_id)
+        self.reviews.assert_applyable(
+            snap,
+            doc,
+            approved_flag=approved,
+            review_id=review_id,
+            from_declare=from_declare,
+        )
         new_doc = apply_operations(
             doc, snap.operations, review_ref=snap.review_id, review_digest=snap.digest
         )
@@ -153,6 +240,7 @@ class PersonalMemoryProfile:
 
     def contest_entry(self, entry_id: str, reason: str) -> None:
         self._require_on()
+        check_profile_statement(reason, kind="observation", strict_measure=True)
         doc = self.load()
         base_rev = doc["revision"]
         for e in doc["entries"]:
@@ -180,7 +268,14 @@ class PersonalMemoryProfile:
 
     def forget_entry_prepare(self, entry_id: str) -> str:
         self._require_on()
-        return self.create_review([{"op": "delete", "id": entry_id}])
+        doc = self.load()
+        op = prepare_forget_operation(entry_id, doc.get("entries", []))
+        return self.create_review([op])
+
+    def review_warnings(self, review_id: str) -> list[str]:
+        self._require_on()
+        snap = self.reviews.load(review_id)
+        return warnings_for_operations(snap.operations)
 
     def complete_forget_after_review(self, review_id: str, entry_id: str) -> dict[str, Any]:
         self._require_on()
@@ -266,6 +361,7 @@ class PersonalMemoryProfile:
         incoming["revision"] = current["revision"]
         for e in incoming.get("entries", []):
             e.pop("retention", None)
+        validate_import_document(incoming)
         ops = [
             {
                 "op": "import_metadata",
@@ -276,8 +372,10 @@ class PersonalMemoryProfile:
         ]
         return self.create_review(ops)
 
-    def apply_review_replace(self, review_id: str, *, approved: bool | None = None) -> dict[str, Any]:
-        return self.apply_review(review_id, approved=approved)
+    def apply_review_replace(
+        self, review_id: str, *, approved: bool | None = None, from_declare: bool = False
+    ) -> dict[str, Any]:
+        return self.apply_review(review_id, approved=approved, from_declare=from_declare)
 
     def import_bundle(self, src_dir: Path, *, allow_resurrect_ids: frozenset[str] | None = None) -> str:
         return self.prepare_import_review(src_dir, allow_resurrect_ids=allow_resurrect_ids)
