@@ -18,6 +18,17 @@ sys.path.insert(0, str(HOME / "config"))
 import detect_kilo  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _isolate_agent_lab_memory_home(monkeypatch, tmp_path_factory):
+    """apply_v7 ne doit pas écrire dans le vrai dossier mémoire."""
+    monkeypatch.setenv(
+        "AGENT_LAB_MEMORY_HOME",
+        str(tmp_path_factory.mktemp("memhome")),
+    )
+    monkeypatch.setenv("AGENT_LAB_MEMORY_INSTRUCTIONS", "1")
+    monkeypatch.delenv("AGENT_LAB_MEMORY_PROFILE", raising=False)
+
+
 def _load_jsonc(path: Path) -> dict:
     return json.loads(detect_kilo.strip_jsonc(path.read_text(encoding="utf-8")))
 
@@ -3531,3 +3542,113 @@ def test_qa_prompts_list_local_and_invalid_url():
 def test_harness_demande_refuses_zotero_content():
     text = (HOME / "skills" / "harness-demande" / "SKILL.md").read_text(encoding="utf-8")
     assert "Zotero" in text or "zotero" in text
+
+
+def _valid_memory_doc() -> dict:
+    now = "2026-11-15T12:00:00+00:00"
+    return {
+        "schema_version": 1,
+        "profile_id": "person-demo-vivian",
+        "revision": 1,
+        "updated_at": now,
+        "deleted_ids": [],
+        "entries": [
+            {
+                "id": "pref-kilo",
+                "kind": "preference",
+                "origin": {"mode": "declared", "actor": "user"},
+                "statement": "Tableaux en fin de note.",
+                "retention": {"authorization": "authorized"},
+                "epistemic": {"state": "hypothesis"},
+                "created_at": now,
+                "updated_at": now,
+            }
+        ],
+    }
+
+
+def test_memory_instructions_added_to_global_config(tmp_path, built):
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    path = detect_kilo.memory_preferences_path().as_posix()
+    assert path in written["instructions"]
+
+
+def test_memory_instructions_union_keeps_user_entries(tmp_path, built):
+    existing = {"instructions": ["~/notes/perso.md"]}
+    (tmp_path / "kilo.jsonc").write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    path = detect_kilo.memory_preferences_path().as_posix()
+    assert written["instructions"] == ["~/notes/perso.md", path]
+
+
+def test_memory_instructions_idempotent(tmp_path, built):
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    path = detect_kilo.memory_preferences_path().as_posix()
+    assert written["instructions"].count(path) == 1
+
+
+def test_memory_instructions_replaces_old_profile_path(tmp_path, built, monkeypatch):
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROFILE", "profil-aaa")
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    monkeypatch.setenv("AGENT_LAB_MEMORY_PROFILE", "profil-bbb")
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    ours = [item for item in written["instructions"] if item.endswith("/preferences.md")]
+    assert ours == [detect_kilo.memory_preferences_path().as_posix()]
+    assert ours[0].endswith("/profil-bbb/preferences.md")
+
+
+def test_memory_instructions_env_zero_removes_entry(tmp_path, built, monkeypatch):
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    path = detect_kilo.memory_preferences_path().as_posix()
+    monkeypatch.setenv("AGENT_LAB_MEMORY_INSTRUCTIONS", "0")
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    assert path not in written.get("instructions", [])
+
+
+def test_memory_instructions_path_is_posix_absolute(tmp_path, built):
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    path = detect_kilo.memory_preferences_path().as_posix()
+    assert path in written["instructions"]
+    assert "\\" not in path
+    assert "{env:" not in path
+    assert Path(path).is_absolute()
+
+
+def test_preferences_file_created_empty_if_missing(tmp_path, built, capsys):
+    path = detect_kilo.memory_preferences_path()
+    assert not path.exists()
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    assert path.is_file()
+    assert path.stat().st_size == 0
+    out = capsys.readouterr().out
+    assert "avertissement : le dossier profil n'existe pas" in out
+    assert "(créé)" in out
+
+
+def test_preferences_file_regenerated_if_stale(tmp_path, built, capsys):
+    root = detect_kilo.memory_preferences_path().parent
+    root.mkdir(parents=True)
+    blob = (json.dumps(_valid_memory_doc(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    (root / "memory.json").write_bytes(blob)
+    (root / "preferences.md").write_text("périmé\n", encoding="utf-8")
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    text = (root / "preferences.md").read_text(encoding="utf-8")
+    assert "Tableaux en fin de note." in text
+    assert "périmé" not in text
+    assert "(régénéré)" in capsys.readouterr().out
+
+
+def test_merged_config_with_instructions_validates(tmp_path, built):
+    assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
+    written = _load_jsonc(tmp_path / "kilo.jsonc")
+    blocking, _tolerated = detect_kilo.validate(written, unknown="tolerate")
+    assert blocking == []
