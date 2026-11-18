@@ -1328,6 +1328,79 @@ def _parse_model_values(raw: str) -> tuple[dict[tuple[str, str], int], list[str]
     return values, notes
 
 
+def _model_uses_effort_none(model: str) -> bool:
+    ident = (model or "").casefold()
+    return "deepseek" in ident or "glm" in ident
+
+
+def apply_reasoning_policy(merged: dict[str, Any]) -> list[str]:
+    """Sidonie DeepSeek : reasoning true. DeepSeek et GLM : effort none.
+
+    Le catalogue utilisateur gagne au merge : un `reasoning: false` pose par
+    Kilo/models.dev survivrait. On le corrige ici, apres deep_merge.
+    `variant: none` des fiches agents est deja dans le patch ; on l'aligne
+    aussi sur un agent perso dont le modele est DeepSeek ou GLM, et sur les
+    sous-agents via `subagent_variant_overrides`.
+    """
+    notes: list[str] = []
+    providers = merged.get("provider")
+    qualified: set[str] = set()
+    if isinstance(providers, dict):
+        for pname, block in providers.items():
+            if not isinstance(block, dict):
+                continue
+            models = block.get("models")
+            if not isinstance(models, dict):
+                continue
+            for mid, entry in models.items():
+                qid = f"{pname}/{mid}"
+                if _model_uses_effort_none(qid):
+                    qualified.add(qid)
+                if not isinstance(entry, dict):
+                    continue
+                if "deepseek" not in str(mid).casefold():
+                    continue
+                if entry.get("reasoning") is True:
+                    continue
+                entry["reasoning"] = True
+                notes.append(f"{pname}/{mid} : reasoning = true")
+
+    agents = merged.get("agent")
+    if isinstance(agents, dict):
+        for name, spec in agents.items():
+            if not isinstance(spec, dict) or spec.get("disable") is True:
+                continue
+            model = str(spec.get("model") or "")
+            if _model_uses_effort_none(model):
+                qualified.add(model)
+            if not _model_uses_effort_none(model):
+                continue
+            if spec.get("variant") == "none":
+                continue
+            spec["variant"] = "none"
+            notes.append(f"agent/{name} : variant = none")
+
+    sub_model = str(merged.get("subagent_model") or "")
+    if _model_uses_effort_none(sub_model):
+        qualified.add(sub_model)
+        if merged.get("subagent_variant") != "none":
+            merged["subagent_variant"] = "none"
+            notes.append("subagent_variant = none")
+
+    if not qualified:
+        return notes
+    overrides = merged.get("subagent_variant_overrides")
+    if not isinstance(overrides, dict):
+        overrides = {}
+        merged["subagent_variant_overrides"] = overrides
+    for qid in sorted(qualified):
+        if overrides.get(qid) == "none":
+            continue
+        overrides[qid] = "none"
+        notes.append(f"subagent_variant_overrides[{qid}] = none")
+    return notes
+
+
 def apply_context_limits(merged: dict[str, Any]) -> list[str]:
     notes: list[str] = []
     ctx, notes_ctx = _parse_model_values(env_value("LAB_MODEL_CONTEXT", ""))
@@ -1783,6 +1856,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     for note in apply_zotero_read_guards(merged):
         print(f"permission corrigee : read.{note}")
     system_notes = repair_system_agents(merged)
+    reasoning_notes = apply_reasoning_policy(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)
     pref_path: Path | None = None
@@ -1852,7 +1926,9 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     if pref_warning:
         print(f"  {pref_warning}")
     print("  verifier : kilo --print-logs --log-level DEBUG (le chemin doit apparaitre)")
-    report_lines = limit_notes + compaction_notes + context_report(merged)
+    report_lines = (
+        reasoning_notes + limit_notes + compaction_notes + context_report(merged)
+    )
     if report_lines:
         print("compaction :")
         for line in report_lines:
