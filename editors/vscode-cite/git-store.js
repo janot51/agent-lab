@@ -31,11 +31,15 @@ const MSG_PACKS =
   "agent-lab : historique compressé (fichier pack) illisible par le store JS ; .git non renommé."
 const MSG_LOCK =
   "agent-lab : verrou refs/heads/master.lock déjà pris ; commit abandonné."
+const MSG_BUSY =
+  "agent-lab : .git verrouillé par un autre programme ; renommage reporté, pas de photo tant que .git reste."
 
 const LOCK_RETRIES = 8
 const LOCK_WAIT_MS = 150
 const RENAME_RETRIES = 8
+const BUSY_MS = 60_000
 const MASTER_REF = "refs/heads/master"
+const busyUntil = new Map()
 
 function sleepSync(ms) {
   if (ms <= 0) return
@@ -54,18 +58,49 @@ function isBusyError(err) {
   return err && (err.code === "EPERM" || err.code === "EBUSY" || err.code === "EACCES")
 }
 
-function renameOver(src, dest) {
-  try {
-    fs.renameSync(src, dest)
-    return
-  } catch (err) {
-    if (err && (err.code === "EEXIST" || isBusyError(err)) && fs.existsSync(dest)) {
-      fs.unlinkSync(dest)
-      fs.renameSync(src, dest)
+function clockNow(opts) {
+  if (opts && typeof opts.clock === "function") return opts.clock()
+  if (opts && typeof opts.now === "function") return opts.now()
+  return Date.now()
+}
+
+function rootKey(root) {
+  return path.resolve(root)
+}
+
+function stillBusy(root, opts) {
+  const until = busyUntil.get(rootKey(root))
+  if (until == null) return false
+  return clockNow(opts) < until
+}
+
+function markBusy(root, opts) {
+  busyUntil.set(rootKey(root), clockNow(opts) + BUSY_MS)
+}
+
+function clearBusy(root) {
+  busyUntil.delete(rootKey(root))
+}
+
+function renameOver(src, dest, opts) {
+  const rename = opts && typeof opts.renameOver === "function" ? opts.renameOver : fs.renameSync
+  const retries = opts && opts.renameRetries != null ? opts.renameRetries : RENAME_RETRIES
+  const sleep = opts && opts.sleep ? opts.sleep : sleepSync
+  let lastErr = null
+  for (let i = 0; i <= retries; i++) {
+    try {
+      rename(src, dest)
       return
+    } catch (err) {
+      lastErr = err
+      if (isBusyError(err) && i < retries) {
+        sleep(LOCK_WAIT_MS)
+        continue
+      }
+      throw err
     }
-    throw err
   }
+  throw lastErr
 }
 
 function gitDir(root) {
@@ -325,7 +360,7 @@ function be32(n) {
   return b
 }
 
-function writeIndex(root, files) {
+function writeIndex(root, files, opts) {
   const entries = files.slice().sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   const parts = [Buffer.from("DIRC"), be32(2), be32(entries.length)]
   for (const f of entries) {
@@ -349,7 +384,25 @@ function writeIndex(root, files) {
   }
   const body = Buffer.concat(parts)
   const index = Buffer.concat([body, crypto.createHash("sha1").update(body).digest()])
-  fs.writeFileSync(path.join(gitDir(root), "index"), index)
+  const dest = path.join(gitDir(root), "index")
+  const tmp = path.join(
+    gitDir(root),
+    `.index-${process.pid}-${crypto.randomBytes(8).toString("hex")}`,
+  )
+  fs.writeFileSync(tmp, index)
+  try {
+    renameOver(tmp, dest, {
+      sleep: opts && opts.sleep,
+      renameRetries: opts && opts.renameRetries,
+    })
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp)
+    } catch {
+      /* tmp déjà parti */
+    }
+    throw err
+  }
 }
 
 function asBuffer(buf) {
@@ -472,6 +525,7 @@ function headAuthorIsOurs(dir) {
 function isOurGit(root, dir) {
   if (!hasMarker(root) && !hasMirror(dir)) return false
   if (configHasRemote(dir)) return false
+  if (hasPacks(dir)) return true
   const author = headAuthorIsOurs(dir)
   if (author === null) return true
   return author === true
@@ -502,6 +556,10 @@ function migrateGitToAgentlab(root, opts) {
     warn(opts, MSG_PACKS)
     return result(false, "packs", MSG_PACKS)
   }
+  if (stillBusy(root, opts)) {
+    warn(opts, MSG_BUSY)
+    return result(false, "busy", MSG_BUSY)
+  }
   const retries = opts && opts.retries != null ? opts.retries : RENAME_RETRIES
   const sleep = opts && opts.sleep ? opts.sleep : sleepSync
   const rename = opts && opts.rename ? opts.rename : fs.renameSync
@@ -511,12 +569,14 @@ function migrateGitToAgentlab(root, opts) {
       rename(src, dest)
       ensureGcAuto(path.join(dest, "config"))
       writeIgnoreFiles(root, dest)
+      clearBusy(root)
       return result(true, "migrated")
     } catch (err) {
       lastErr = err
       if (!fs.existsSync(src) && fs.existsSync(dest)) {
         ensureGcAuto(path.join(dest, "config"))
         writeIgnoreFiles(root, dest)
+        clearBusy(root)
         return result(true, "raced")
       }
       if (isBusyError(err) && i < retries) {
@@ -526,7 +586,11 @@ function migrateGitToAgentlab(root, opts) {
       break
     }
   }
-  if (lastErr && isBusyError(lastErr)) return result(false, "busy")
+  if (lastErr && isBusyError(lastErr)) {
+    warn(opts, MSG_BUSY)
+    markBusy(root, opts)
+    return result(false, "busy", MSG_BUSY)
+  }
   throw lastErr
 }
 
@@ -560,6 +624,7 @@ function commitFiles(root, files, message, opts) {
   const now = opts && opts.now != null ? opts.now : Math.floor(Date.now() / 1000)
   const author = (opts && opts.author) || AUTHOR
   if (!acquireLock(root, opts)) return null
+  let lockHeld = true
   try {
     const parent = readHead(root)
     if (parent) {
@@ -583,15 +648,16 @@ function commitFiles(root, files, message, opts) {
     fs.writeFileSync(lock, `${sha}\n`, "utf8")
     const ref = path.join(gitDir(root), headRef(root))
     fs.mkdirSync(path.dirname(ref), { recursive: true })
-    renameOver(lock, ref)
     try {
-      writeIndex(root, indexFilesFor(root, flat))
+      writeIndex(root, indexFilesFor(root, flat), opts)
     } catch {
       /* l'index est un confort pour l'explorateur Git */
     }
+    renameOver(lock, ref, opts)
+    lockHeld = false
     return sha
   } finally {
-    releaseOurLock(root)
+    if (lockHeld) releaseOurLock(root)
   }
 }
 
@@ -647,6 +713,7 @@ module.exports = {
   MSG_COEXIST,
   MSG_PACKS,
   MSG_LOCK,
+  MSG_BUSY,
   gitDir,
   readHead,
   readObject,
