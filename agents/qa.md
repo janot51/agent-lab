@@ -5,7 +5,6 @@ description: >-
   pour relire, vérifier ou croiser des sources extraites.
 mode: all
 model: albert/deepseek-v4-flash
-variant: none
 permission:
   read:
     "sources/**/*.pdf": deny

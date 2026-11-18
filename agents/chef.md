@@ -7,7 +7,6 @@ options:
   displayName: Chef
 mode: primary
 model: albert/deepseek-v4-flash
-variant: none
 permission:
   read:
     "sources/**/*.pdf": deny

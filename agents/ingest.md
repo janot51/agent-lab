@@ -5,7 +5,6 @@ description: >-
   dépouiller des PDF, DOCX, XLSX, XLS, PPTX, CSV, MSG.
 mode: all
 model: albert/deepseek-v4-flash
-variant: none
 permission:
   read:
     "sources/**/*.pdf": deny

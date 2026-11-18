@@ -4,7 +4,6 @@ description: >-
   réflexion ni lecture de fichiers.
 mode: all
 model: albert/deepseek-v4-flash
-variant: none
 options:
   displayName: Lint
 permission:

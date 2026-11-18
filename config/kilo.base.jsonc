@@ -26,10 +26,7 @@
         "apiKey": "{{LAB_LLM_API_KEY}}"
       },
       "models": {
-        "{{MODEL_FLASH}}": {
-          "name": "Flash - ingestion et generation",
-          "reasoning": true
-        },
+        "{{MODEL_FLASH}}": { "name": "Flash - ingestion et generation" },
         "{{MODEL_QWEN}}": { "name": "Qwen - vision et Q&A" },
         // La variante thinking doit etre un Model ID DISTINCT cote gateway :
         // sur vLLM ou SGLang, enable_thinking se regle dans le template de chat
@@ -49,10 +46,7 @@
         "apiKey": "{env:ALBERT_API_KEY}"
       },
       "models": {
-        "deepseek-v4-flash": {
-          "name": "DeepSeek V4 Flash - agents texte",
-          "reasoning": true
-        },
+        "deepseek-v4-flash": { "name": "DeepSeek V4 Flash - agents texte" },
         "gemma-4-31b-it": {
           "name": "Gemma 4 31B - agent vision",
           "modalities": {

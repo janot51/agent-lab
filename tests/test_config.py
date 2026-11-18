@@ -1635,41 +1635,6 @@ def test_merged_with_limits_validates(tmp_path, monkeypatch):
     assert blocking == []
 
 
-def test_built_deepseek_agents_default_to_variant_none(built: dict):
-    for name in ("eliza", "chef", "ingest", "deliver", "qa", "lint"):
-        assert built["agent"][name]["variant"] == "none"
-    assert "variant" not in built["agent"]["vision"]
-    assert built["provider"]["albert"]["models"]["deepseek-v4-flash"]["reasoning"] is True
-
-
-def test_apply_enables_sidonie_deepseek_reasoning_and_effort_none(tmp_path, monkeypatch):
-    _c0_env_neutral(monkeypatch)
-    existing = _c0_existing()
-    existing["provider"]["sidonie"]["models"]["DeepSeek-V4-Flash"] = {
-        "name": "DeepSeek-V4-Flash",
-        "reasoning": False,
-    }
-    existing["provider"]["sidonie"]["models"]["GLM-5.3-Flash"]["reasoning"] = True
-    existing["subagent_model"] = "albert/deepseek-v4-flash"
-    existing["subagent_variant"] = "low"
-    existing["subagent_variant_overrides"] = {
-        "albert/gemma-4-31b-it": "low",
-        "albert/deepseek-v4-flash": "low",
-        "sidonie/GLM-5.3-Flash": "medium",
-    }
-    code, written = _c0_apply(tmp_path, existing)
-    assert code == 0
-    sidonie_ds = written["provider"]["sidonie"]["models"]["DeepSeek-V4-Flash"]
-    assert sidonie_ds["reasoning"] is True
-    assert written["agent"]["eliza"]["variant"] == "none"
-    assert written["subagent_variant"] == "none"
-    overrides = written["subagent_variant_overrides"]
-    assert overrides["albert/deepseek-v4-flash"] == "none"
-    assert overrides["sidonie/GLM-5.3-Flash"] == "none"
-    assert overrides["sidonie/DeepSeek-V4-Flash"] == "none"
-    assert overrides["albert/gemma-4-31b-it"] == "low"
-
-
 def test_apply_installs_versioning_plugin(tmp_path, built):
     """--apply pose le plugin de versionnage dans <racine Kilo>/plugin/."""
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
