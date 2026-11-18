@@ -10,6 +10,7 @@ import { GITIGNORE, MARKER, repairCaseGitignore } from "./case-gitignore.mjs"
 import {
   AUTHOR,
   CASE_IGNORE,
+  MSG_BUSY,
   MSG_COEXIST,
   MSG_LOCK,
   MSG_PACKS,
@@ -563,5 +564,227 @@ describe("recherche Kilo", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+function eperm() {
+  const err = new Error("EPERM")
+  err.code = "EPERM"
+  return err
+}
+
+function lockFile(root) {
+  return path.join(root, ".agentlab", "refs", "heads", "master.lock")
+}
+
+describe("verrou et rename de ref", () => {
+  for (const [name, mod] of [
+    ["esm", { commitFiles, readHead }],
+    ["cjs", cjs],
+  ]) {
+    it(`${name} : rename de ref EPERM 2 fois puis succès`, () => {
+      const root = tmpCase()
+      try {
+        seedWorktree(root)
+        ensureStore(root)
+        commitFiles(root, filesV1(root), "base", { now: 1 })
+        let n = 0
+        const sha = mod.commitFiles(
+          root,
+          { ...filesV1(root), "NOTES.md": Buffer.from(`# ${name}\n`) },
+          "retry",
+          {
+            now: 2,
+            sleep() {},
+            renameOver(src, dest) {
+              n += 1
+              if (n <= 2) throw eperm()
+              renameSync(src, dest)
+            },
+          },
+        )
+        assert.match(sha, /^[0-9a-f]{40}$/)
+        assert.equal(mod.readHead(root), sha)
+        assert.equal(existsSync(lockFile(root)), false)
+        assert.equal(n, 3)
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it(`${name} : rename de ref toujours EPERM, ref inchangée, verrou libéré`, () => {
+      const root = tmpCase()
+      try {
+        seedWorktree(root)
+        ensureStore(root)
+        const before = commitFiles(root, filesV1(root), "base", { now: 3 })
+        assert.throws(
+          () =>
+            mod.commitFiles(
+              root,
+              { ...filesV1(root), "NOTES.md": Buffer.from("# fail\n") },
+              "nope",
+              {
+                now: 4,
+                sleep() {},
+                renameRetries: 2,
+                renameOver() {
+                  throw eperm()
+                },
+              },
+            ),
+        )
+        assert.equal(mod.readHead(root), before)
+        assert.equal(existsSync(lockFile(root)), false)
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+  }
+})
+
+describe("stress concurrence", () => {
+  it("4 processus ESM/CJS × 20 commits : historique complet, pas de lock restant", async () => {
+    const root = tmpCase()
+    try {
+      seedWorktree(root)
+      ensureStore(root)
+      commitFiles(root, filesV1(root), "base", { now: 1 })
+      const worker = `
+        import { createRequire } from "node:module";
+        const kind = process.argv[2];
+        const root = process.argv[3];
+        const tag = process.argv[4];
+        const esmUrl = process.argv[5];
+        const cjsPath = process.argv[6];
+        const count = Number(process.argv[7]);
+        let commitFiles;
+        if (kind === "esm") {
+          ({ commitFiles } = await import(esmUrl));
+        } else {
+          commitFiles = createRequire(esmUrl)(cjsPath).commitFiles;
+        }
+        const shas = [];
+        for (let i = 0; i < count; i++) {
+          const sha = commitFiles(root, { "NOTES.md": Buffer.from(tag + "-" + i + "\\n") }, "commit " + tag + " " + i, {
+            now: 2000 + i,
+            lockRetries: 40,
+            lockWaitMs: 20,
+          });
+          if (!sha) process.exit(2);
+          shas.push(sha);
+        }
+        process.stdout.write(JSON.stringify(shas));
+      `
+      const workerFile = path.join(root, "_stress.mjs")
+      writeFileSync(workerFile, worker)
+      const run = (kind, tag) =>
+        new Promise((resolve) => {
+          const child = spawn(
+            process.execPath,
+            [workerFile, kind, root, tag, esmUrl, cjsPath, "20"],
+            { windowsHide: true },
+          )
+          let stdout = ""
+          let stderr = ""
+          child.stdout.on("data", (d) => {
+            stdout += d
+          })
+          child.stderr.on("data", (d) => {
+            stderr += d
+          })
+          child.on("close", (status) => resolve({ status, stdout, stderr }))
+        })
+      const results = await Promise.all([
+        run("esm", "e0"),
+        run("esm", "e1"),
+        run("cjs", "c0"),
+        run("cjs", "c1"),
+      ])
+      const failed = results.filter((r) => r.status !== 0)
+      if (failed.length) {
+        assert.fail(failed.map((r) => `${r.status} ${r.stderr}`).join("\n"))
+      }
+      const returned = results.flatMap((r) => JSON.parse(r.stdout))
+      assert.equal(returned.length, 80)
+      const shas = history({ readHead, readObject, parseCommit }, root)
+      for (const sha of returned) {
+        assert.ok(shas.includes(sha), `manque ${sha}`)
+      }
+      assert.match(readHead(root), /^[0-9a-f]{40}$/)
+      assert.equal(existsSync(lockFile(root)), false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration busy et packs", () => {
+  it("busy : MSG_BUSY, aucun nouvel essai avant 60 s", () => {
+    const root = tmpCase()
+    try {
+      oursGitFromStore(root)
+      let calls = 0
+      let t = 0
+      const warnings = []
+      const opts = {
+        retries: 0,
+        sleep() {},
+        clock: () => t,
+        rename() {
+          calls += 1
+          throw eperm()
+        },
+        onWarn: (m) => warnings.push(m),
+      }
+      const first = migrateGitToAgentlab(root, opts)
+      assert.equal(first.status, "busy")
+      assert.ok(warnings.includes(MSG_BUSY))
+      assert.equal(calls, 1)
+      warnings.length = 0
+      t = 30_000
+      const second = migrateGitToAgentlab(root, opts)
+      assert.equal(second.status, "busy")
+      assert.equal(calls, 1)
+      t = 60_000
+      const third = migrateGitToAgentlab(root, opts)
+      assert.equal(third.status, "busy")
+      assert.equal(calls, 2)
+      assert.ok(warnings.includes(MSG_BUSY))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("HEAD empaqueté : statut packs", () => {
+    const root = tmpCase()
+    try {
+      mkdirSync(path.join(root, ".git", "objects", "pack"), { recursive: true })
+      mkdirSync(path.join(root, ".git", "refs", "heads"), { recursive: true })
+      writeFileSync(path.join(root, ".git", "objects", "pack", "x.pack"), "pack")
+      writeFileSync(path.join(root, ".git", "HEAD"), "ref: refs/heads/master\n")
+      writeFileSync(path.join(root, ".git", "refs", "heads", "master"), `${"a".repeat(40)}\n`)
+      writeFileSync(path.join(root, ".gitignore"), `${MARKER}\n`)
+      writeFileSync(path.join(root, ".git", "config"), "[core]\n\tbare = false\n")
+      const warnings = []
+      const mig = migrateGitToAgentlab(root, { onWarn: (m) => warnings.push(m) })
+      assert.equal(mig.status, "packs")
+      assert.ok(warnings.includes(MSG_PACKS))
+      assert.equal(existsSync(path.join(root, ".git")), true)
+      assert.equal(existsSync(gitDir(root)), false)
+      const viaCjs = cjs.migrateGitToAgentlab(root, { onWarn() {} })
+      assert.equal(viaCjs.status, "packs")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it("versionedDoc limite les réessais, snapshot et ensureRepo gardent le défaut", () => {
+    const versions = readFileSync(versionsJs, "utf8")
+    assert.match(versions, /retries:\s*1/)
+    assert.match(versions, /store\.migrateGitToAgentlab\(root, \{ onWarn:/)
+    const plugin = readFileSync(labVersionsTs, "utf8")
+    assert.match(plugin, /migrateGitToAgentlab\(root, \{\s*onWarn:/)
+    assert.equal(/migrateGitToAgentlab\(root, \{[^}]*retries/.test(plugin), false)
   })
 })

@@ -53,7 +53,7 @@ function versionedDoc(docPath) {
     return null;
   }
   try {
-    store.migrateGitToAgentlab(root, { onWarn: (msg) => warnCite(root, msg) });
+    store.migrateGitToAgentlab(root, { retries: 1, onWarn: (msg) => warnCite(root, msg) });
     if (!fs.existsSync(path.join(root, '.agentlab'))) {
       return null;
     }
