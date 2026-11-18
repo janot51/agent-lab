@@ -31,4 +31,4 @@ chaque sonde (colonne 2 = `diag`).
 | Modèle du chef (`MODEL_QWEN_THINK`) | Latence de raisonnement | Hors lot | Décision utilisateur |
 | Descriptions de tools trop longues | Contexte MCP plus lourd | `agentlab_diag.py --tools` | Raccourcir si la somme `description=` est anormale |
 | Antivirus sur `.venv` et `%LOCALAPPDATA%\agent-lab` | Ralentissements I/O | Politique DSI | Hypothèse à valider avec la DSI |
-| Plugin git (`lab-versions.ts`) | Commit avant chaque écriture | Sonde `git-status` du diag | Mesurer puis arbitrer |
+| Plugin versions (`lab-versions.ts`) | Photo avant écriture dans `.agentlab`, sans `git.exe` | [Chronos 18 nov.](2026-11-18-ouverture-kilo-temps.md) | Au bureau : `GET /config` d'une affaire sans `.git` devrait coller au dossier vide (1,3–1,8 s le 10 nov.), plus aux 5–6,5 s |

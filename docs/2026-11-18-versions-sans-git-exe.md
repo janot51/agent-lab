@@ -1,6 +1,9 @@
 # Plan : versions d’affaire sans git.exe
 
-Proposition à valider, pas encore implémentée. 18 novembre 2026.
+Implémenté et fusionné dans `master` le 18 novembre 2026 (`87d93d8`,
+correctif de verrou `31f71f5`). Chronos avant / après sur le PC perso, et
+protocole à rejouer au bureau :
+[2026-11-18-ouverture-kilo-temps.md](2026-11-18-ouverture-kilo-temps.md).
 
 > **Révision après relecture (18/11/2026).** Second avis intégré. Marques :
 > **[V]** vérifié (code du dépôt, code Kilo 7.8.27, doc ou essai git 2.47.3 /
