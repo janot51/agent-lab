@@ -62,9 +62,10 @@
   "small_model": "albert/deepseek-v4-flash",
   "default_agent": "eliza",
 
-  // Le plugin lab-versions fait de chaque affaire un depot git limite aux
-  // Markdown. Sans ceci, Kilo y construit en plus ses propres snapshots
-  // (lents a l'initialisation, question posee a chaque nouvelle affaire).
+  // Le plugin lab-versions versionne les Markdown d'affaire dans .agentlab
+  // (pas de depot git). snapshot:false reste un filet si un vrai .git existe
+  // encore (Kilo y construirait sinon ses propres snapshots, lents a
+  // l'initialisation, question posee a chaque nouvelle affaire).
   "snapshot": false,
 
   // Compaction automatique : Kilo ne la declenche que pour un modele qui

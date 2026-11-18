@@ -56,7 +56,7 @@ function defaultReadCommitted(root) {
 }
 
 function defaultHasMirror(root) {
-  return fs.existsSync(path.join(root, '.git', 'agentlab-valide', '.ok'));
+  return fs.existsSync(path.join(root, '.agentlab', 'agentlab-valide', '.ok'));
 }
 
 /**
@@ -72,7 +72,7 @@ function repairCaseGitignore(root, io) {
   if (current !== null && hasMarker(current)) {
     return true;
   }
-  if (!fs.existsSync(path.join(root, '.git'))) {
+  if (!fs.existsSync(path.join(root, '.agentlab'))) {
     return false;
   }
   const readCommitted = (io && io.readCommitted) || defaultReadCommitted;

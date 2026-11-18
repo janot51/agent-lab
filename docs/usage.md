@@ -98,8 +98,10 @@ Un dossier de travail, jetable. Dedans :
 | `analysis/` | Calcul numérique seulement. Dans un livrable, la valeur imprimée se cite `../analysis/<script>.py#calcul`. |
 | `NOTES.md` | Question, décisions datées, contradictions, valeurs à confirmer. |
 | `AGENTS.md` | Contrat du dossier. Posé au démarrage. Ne pas le vider. |
+| `.agentlab/` | Historique des Markdown (surlignage, valider, refuser, restaurer). Pas un dépôt `.git`. |
 
 Un PDF à la racine n’existe pas pour l’inventaire. Range-le dans `sources/`.
+Pour consulter l’historique à la main : `git --git-dir=.agentlab log`.
 
 ### Le projet, au-dessus
 

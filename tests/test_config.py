@@ -1638,7 +1638,7 @@ def test_merged_with_limits_validates(tmp_path, monkeypatch):
 def test_apply_installs_versioning_plugin(tmp_path, built):
     """--apply pose le plugin de versionnage dans <racine Kilo>/plugin/."""
     assert detect_kilo.apply_v7(built, tmp_path, force=False) == 0
-    for name in ("lab-versions.ts", "lab-draft-guard.mjs"):
+    for name in ("lab-versions.ts", "lab-draft-guard.mjs", "lab-store.mjs"):
         source = detect_kilo.PLUGINS_DIR / name
         dest = tmp_path / "plugin" / name
         assert dest.read_bytes() == source.read_bytes()
