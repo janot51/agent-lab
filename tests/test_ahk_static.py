@@ -166,6 +166,8 @@ def test_install_ps1_pymupdf_check_does_not_redirect_stderr():
     assert "foreach ($attempt in 1, 2, 3)" in text
     assert "onnxruntime" in text
     assert "Descripteur non valide" in text
+    assert "venv_sitecustomize.py" in text
+    assert "sitecustomize.py" in text
 
 
 def test_install_ps1_declares_ahk_switches():

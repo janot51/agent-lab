@@ -3,11 +3,14 @@ silencieuse en production, pas la simple absence d'exception."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import struct
 import subprocess
 import unicodedata
 from pathlib import Path
+
+import pytest
 
 from conftest import run_script
 
@@ -162,6 +165,116 @@ def test_subprocess_text_replace_accepts_console_bytes(tmp_path: Path):
     )
     assert completed.returncode == 0
     assert completed.stdout == "\ufffd\ufffd"
+
+
+@pytest.mark.parametrize(
+    "raiser",
+    [
+        "raise ImportError('DLL load failed while importing onnxruntime_pybind11_state: "
+        "Descripteur non valide')\n",
+        "raise OSError(1114, 'DLL load failed while importing onnxruntime_pybind11_state')\n",
+        "raise RuntimeError('onnxruntime DLL load failed')\n",
+    ],
+)
+def test_pdf_sans_onnxruntime(tmp_path: Path, raiser: str):
+    """DLL onnxruntime cassee (ImportError, OSError ou RuntimeError) : natif."""
+    import os
+
+    import pymupdf
+
+    (tmp_path / "sources").mkdir()
+    pdf = tmp_path / "sources" / "sans-onnx.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(pymupdf.Point(72, 72), "TEXTE-SANS-ONNX pour extraction")
+    doc.save(pdf)
+    doc.close()
+
+    blocker = tmp_path / "blocker"
+    for name in ("pymupdf4llm", "onnxruntime"):
+        package = blocker / name
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text(raiser, encoding="utf-8")
+    previous = os.environ.get("PYTHONPATH", "")
+    pythonpath = str(blocker) if not previous else str(blocker) + os.pathsep + previous
+
+    proc = run_script(
+        "extract.py",
+        [
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--file",
+            "sources/sans-onnx.pdf",
+            "--layout",
+            "auto",
+            "--force",
+        ],
+        tmp_path,
+        env={"PYTHONPATH": pythonpath},
+    )
+    assert proc.returncode == 0, proc.stderr
+    meta = json.loads(
+        (tmp_path / "extracts" / "sans-onnx.pdf.meta.json").read_text(encoding="utf-8")
+    )
+    assert "onnxruntime" in " ".join(meta.get("warnings", [])).casefold()
+    text = (tmp_path / "extracts" / "sans-onnx.pdf.md").read_text(encoding="utf-8")
+    assert "TEXTE-SANS-ONNX" in text
+    assert methods_of(text) == {1: "native"}
+
+
+def test_onnx_runtime_broken_accepte_oserror_et_runtimeerror():
+    extract = _load_extract()
+    assert extract._onnx_runtime_broken(
+        OSError("DLL load failed while importing onnxruntime_pybind11_state")
+    )
+    assert extract._onnx_runtime_broken(RuntimeError("onnxruntime DLL load failed"))
+    assert not extract._onnx_runtime_broken(ValueError("page vide"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="DLL search Windows")
+def test_pdf_extract_sans_anaconda_sur_path(tmp_path: Path):
+    """Kilo / VS Code : PATH sans Anaconda Library/bin, avec un faux dossier IDE."""
+    import pymupdf
+
+    (tmp_path / "sources").mkdir()
+    pdf = tmp_path / "sources" / "ide-path.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(pymupdf.Point(72, 72), "TEXTE-IDE-PATH pour extraction native")
+    doc.save(pdf)
+    doc.close()
+    cleaned = [
+        part
+        for part in os.environ.get("PATH", "").split(os.pathsep)
+        if "anaconda" not in part.casefold()
+        and "conda" not in part.casefold()
+        and "onnxruntime" not in part.casefold()
+    ]
+    fake = tmp_path / "Microsoft VS Code" / "bin"
+    fake.mkdir(parents=True)
+    proc = run_script(
+        "extract.py",
+        [
+            "--in",
+            "sources",
+            "--out",
+            "extracts",
+            "--root",
+            ".",
+            "--file",
+            "sources/ide-path.pdf",
+            "--force",
+        ],
+        tmp_path,
+        env={"PATH": os.pathsep.join([str(fake), *cleaned])},
+    )
+    assert proc.returncode == 0, proc.stderr
+    text = (tmp_path / "extracts" / "ide-path.pdf.md").read_text(encoding="utf-8")
+    assert "TEXTE-IDE-PATH pour extraction native" in text
 
 
 def test_toggle_is_bidirectional():

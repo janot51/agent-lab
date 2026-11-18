@@ -55,6 +55,11 @@ HOME = Path(os.environ.get("AGENT_LAB_HOME") or Path(__file__).resolve().parent.
 SCRIPTS = HOME / "scripts"
 TEMPLATES = HOME / "templates"
 PYTHON = sys.executable
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from lab_env import prepare_native_dll_search  # noqa: E402
+
+prepare_native_dll_search()
 
 server = MCPServer(
     name="lab",
@@ -217,6 +222,11 @@ def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
     if not script.is_file():
         return 4, "", f"script absent : {script}"
     started = time.perf_counter()
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    if name == "extract.py":
+        from lab_env import prepare_native_dll_search
+
+        prepare_native_dll_search(env)
     proc = subprocess.run(
         [PYTHON, str(script), *args],
         cwd=str(cwd),
@@ -225,7 +235,7 @@ def run_script(name: str, args: list[str], cwd: Path) -> tuple[int, str, str]:
         encoding="utf-8",
         errors="replace",
         timeout=3600,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
+        env=env,
     )
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     _trace_write(name, proc.returncode, elapsed_ms, cwd)

@@ -119,6 +119,10 @@ Les deux moteurs de pymupdf4llm échouent à des endroits **différents** :
 Donc : géométrique partout, ONNX **seulement** sur les pages à filets détectés
 ou à densité numérique élevée (seuil `--table-digit-ratio`, défaut 0,15).
 
+Si `onnxruntime` refuse de se charger (DLL VS Code / Kilo, venv Anaconda),
+l'extrait continue en `method:native` : un avertissement est posé dans le
+`.meta.json`. Ce n'est pas un `ECHEC` du fichier.
+
 Escalade ciblée, jamais une affaire entière :
 
 - tableau cassé → `layout="on"` sur **ce** fichier

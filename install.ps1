@@ -107,6 +107,14 @@ if (Test-Path $VenvPy) {
     if (-not (Test-Path $VenvPy)) { Die "creation du venv impossible" "verifier les droits d'ecriture sur $Home_" }
     Ok "cree : $Venv"
 }
+# Python 3.8+ / Anaconda : onnxruntime ne trouve Library/bin que via
+# add_dll_directory, pose au demarrage par sitecustomize (chaque python.exe
+# du venv, y compris le MCP Kilo).
+$SiteCustomizeSrc = Join-Path $Home_ 'scripts\venv_sitecustomize.py'
+$SiteCustomizeDst = Join-Path $Venv 'Lib\site-packages\sitecustomize.py'
+if (Test-Path $SiteCustomizeSrc) {
+    Copy-Item $SiteCustomizeSrc $SiteCustomizeDst -Force
+}
 
 # --------------------------------------------------------------------------- #
 Step 3 "Dependances Python"

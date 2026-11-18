@@ -69,6 +69,11 @@ Les rejouer après tout changement de permissions, de skills ou de MCP.
   partiel casse l'import. `doctor.py` le contrôle. `install.ps1` aussi.
   `pymupdf_layout` tire `onnxruntime` : un `pip install` pendant que le MCP
   tient la DLL échoue en `Descripteur non valide`. L'installeur retente 3 fois.
+  Le venv est souvent Anaconda (`py -3.12` le choisit). pip onnxruntime a
+  besoin de `Library/bin` : Python 3.8+ exige `os.add_dll_directory` dès le
+  démarrage. Source : `scripts/venv_sitecustomize.py`, copie venv
+  `Lib/site-packages/sitecustomize.py`. Ne pas « réparer » en se passant
+  d'ONNX. Le repli natif d'`extract.py` n'est qu'un filet.
 - **`pymupdf4llm.use_layout()` est un état global**, sans `deactivate()`.
   `test_toggle_is_bidirectional` casse si on casse la bascule. Un extracteur
   qui laisse le moteur ONNX allumé vide les pages `native` suivantes.

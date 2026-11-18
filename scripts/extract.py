@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-lab :: extract.py  v2.0.1
+agent-lab :: extract.py  v2.0.2
 
 Extraction documentaire globale, idempotente, tracable. Un seul moteur PDF :
 PyMuPDF. Tout format binaire d'une affaire passe par ici, et par ici seulement.
@@ -83,10 +83,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
-from lab_env import env_value
+from lab_env import env_value, prepare_native_dll_search
 
 EXTRACTOR = "agent-lab/extract.py"
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 
 # Sous ce nombre de caracteres extraits, une page est consideree sans texte natif.
 MIN_CHARS_PER_PAGE = 24
@@ -322,6 +322,87 @@ class MissingDependency(RuntimeError):
 # Moteurs PDF
 # --------------------------------------------------------------------------- #
 _LAYOUT_STATE: bool | None = None
+_PYMUPDF4LLM = None
+_PYMUPDF4LLM_TRIED = False
+ONNX_FALLBACK_WARN = (
+    "moteur pymupdf4llm indisponible (souvent onnxruntime / DLL de VS Code ou "
+    "Kilo) : texte natif PyMuPDF pour toutes les pages, sans tableaux layout. "
+    "Correctif : fermer Kilo et Cursor, puis "
+    "python -m pip install --force-reinstall onnxruntime"
+)
+
+
+def _onnx_runtime_broken(exc: BaseException) -> bool:
+    msg = str(exc).casefold()
+    tokens = (
+        "onnxruntime",
+        "onnx",
+        "dll load",
+        "pybind11_state",
+        "descripteur non valide",
+        "invalid handle",
+    )
+    return any(token in msg for token in tokens)
+
+
+def _disable_pymupdf4llm(exc: BaseException) -> None:
+    global _PYMUPDF4LLM, _PYMUPDF4LLM_TRIED, _LAYOUT_STATE
+    log.warning("pymupdf4llm non charge : %s", exc)
+    _PYMUPDF4LLM = None
+    _PYMUPDF4LLM_TRIED = True
+    _LAYOUT_STATE = None
+
+
+def _pymupdf4llm_module():
+    """Import pymupdf4llm une fois. Echec onnxruntime => None, pas d'exception.
+
+    pymupdf4llm n'attrape que ImportError autour de pymupdf.layout.activate(),
+    qui charge onnxruntime. Sous Kilo / VS Code l'echec DLL est souvent un
+    OSError ou RuntimeError : sans ce filet, chaque PDF sortait en ECHEC.
+    """
+    global _PYMUPDF4LLM, _PYMUPDF4LLM_TRIED
+    if _PYMUPDF4LLM_TRIED:
+        return _PYMUPDF4LLM
+    _PYMUPDF4LLM_TRIED = True
+    prepare_native_dll_search()
+    try:
+        import pymupdf4llm
+    except MissingDependency:
+        raise
+    except Exception as exc:
+        if "Requires PyMuPDF" in str(exc):
+            raise MissingDependency(
+                f"pymupdf et pymupdf4llm desapparies : {exc}"
+            ) from exc
+        if _onnx_runtime_broken(exc):
+            _disable_pymupdf4llm(exc)
+            return None
+        raise
+    else:
+        _PYMUPDF4LLM = pymupdf4llm
+        return pymupdf4llm
+
+
+def _to_markdown_native(path: Path, pages: list[int] | None) -> dict[int, str]:
+    """Repli geometrique sans pymupdf4llm (meme strategie que read_cover)."""
+    import pymupdf
+
+    doc = pymupdf.open(path)
+    try:
+        if pages is None:
+            indices = list(range(doc.page_count))
+        else:
+            indices = pages
+        out: dict[int, str] = {}
+        for index in indices:
+            if index < 0 or index >= doc.page_count:
+                continue
+            page = index + 1
+            text = (doc[index].get_text("text") or "").strip()
+            out[page] = text
+        return out
+    finally:
+        doc.close()
 
 
 def _set_layout(enabled: bool) -> None:
@@ -329,7 +410,9 @@ def _set_layout(enabled: bool) -> None:
     pymupdf4llm.use_layout() reste fiable dans les deux sens : verifie sur
     fixtures (cf. tests/test_extract.py::test_toggle_is_bidirectional)."""
     global _LAYOUT_STATE
-    import pymupdf4llm
+    pymupdf4llm = _pymupdf4llm_module()
+    if pymupdf4llm is None:
+        return
 
     if _LAYOUT_STATE is enabled:
         return
@@ -345,12 +428,22 @@ def _to_markdown(path: Path, pages: list[int] | None, layout: bool) -> dict[int,
     chunks reviennent dans l'ordre de la liste `pages` demandee. metadata.page
     ne sert que de garde-fou si le compte ne correspond pas.
     """
-    import pymupdf4llm
+    pymupdf4llm = _pymupdf4llm_module()
+    if pymupdf4llm is None:
+        if layout:
+            log.warning("%s : layout demande, repli geometrique", path.name)
+        return _to_markdown_native(path, pages)
 
-    _set_layout(layout)
-    chunks = pymupdf4llm.to_markdown(
-        str(path), page_chunks=True, pages=pages, show_progress=False
-    )
+    try:
+        _set_layout(layout)
+        chunks = pymupdf4llm.to_markdown(
+            str(path), page_chunks=True, pages=pages, show_progress=False
+        )
+    except Exception as exc:
+        if not _onnx_runtime_broken(exc):
+            raise
+        _disable_pymupdf4llm(exc)
+        return _to_markdown_native(path, pages)
     expected = [p + 1 for p in pages] if pages is not None else None
     if expected is not None and len(chunks) != len(expected):
         log.warning(
@@ -607,6 +700,11 @@ def extract_pdf(path: Path, opts: argparse.Namespace, res: Result) -> str:
 
     layout_pages = pick_layout_pages(probe, opts.layout, opts.table_digit_ratio)
     native_pages = [p for p in text_pages if p not in layout_pages]
+    if _pymupdf4llm_module() is None:
+        if ONNX_FALLBACK_WARN not in res.warnings:
+            res.warnings.append(ONNX_FALLBACK_WARN)
+        native_pages = sorted(text_pages)
+        layout_pages = []
 
     rendered: dict[int, tuple[str, str, list[str]]] = {}
     if native_pages:
@@ -615,8 +713,12 @@ def extract_pdf(path: Path, opts: argparse.Namespace, res: Result) -> str:
             rendered[page] = (got.get(page, ""), "native", [])
     if layout_pages:
         got = _to_markdown(path, [p - 1 for p in sorted(layout_pages)], layout=True)
+        layout_ok = _pymupdf4llm_module() is not None
+        if not layout_ok and ONNX_FALLBACK_WARN not in res.warnings:
+            res.warnings.append(ONNX_FALLBACK_WARN)
+        method = "layout" if layout_ok else "native"
         for page in sorted(layout_pages):
-            rendered[page] = (got.get(page, ""), "layout", [])
+            rendered[page] = (got.get(page, ""), method, [])
 
     # Pages sans texte natif : tier VLM si demande, sinon signalement honnete.
     client: VlmClient | None = None
@@ -1988,6 +2090,7 @@ def _spawn(cmd: list[str]) -> subprocess.Popen[str]:
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    prepare_native_dll_search(env)
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
@@ -2243,6 +2346,7 @@ def run_inventory_worker() -> int:
 
 
 def run_extract_worker(opts: argparse.Namespace) -> int:
+    prepare_native_dll_search()
     install_subprocess_text_replace()
     root = Path(opts.root).resolve()
     # Le parent passe des chemins deja resolus, donc absolus, et deja sous root.
@@ -2360,6 +2464,7 @@ def _finish_inventory(
 def main(argv: Sequence[str] | None = None) -> int:
     opts = build_parser().parse_args(argv)
     setup_logging(opts.verbose)
+    prepare_native_dll_search()
     if opts.cover:
         return run_cover(opts.cover)
     if opts.inventory_worker:

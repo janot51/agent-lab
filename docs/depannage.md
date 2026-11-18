@@ -94,6 +94,7 @@ bloquent pas.
 | `chef` ne raisonne pas | Un seul ID Qwen côté gateway | Demander `MODEL_QWEN_THINK` distinct à l'admin |
 | `pymupdf4llm` refuse de s'importer | Versions désappariées | `pip install --force-reinstall pymupdf pymupdf4llm` |
 | `install.ps1` étape 3 : `onnxruntime` / `Descripteur non valide` | pip a réécrit la DLL pendant qu'un Python du venv (MCP Kilo/Cursor) la tenait | Fermer Kilo et Cursor, `python -m pip install --force-reinstall onnxruntime`, relancer `.\install.ps1 -ApplyConfig` |
+| Tous les PDF en `ECHEC` / `onnxruntime DLL load failed` | Venv Anaconda + pip `onnxruntime` : Python 3.8+ ne voit pas `Library/bin` quand Kilo lance le MCP sans conda. `import pymupdf4llm` tire onnxruntime tout de suite | `sitecustomize.py` du venv (posé par `install.ps1` / `doctor.py`) appelle `add_dll_directory` au démarrage. Relancer `/ingest`. Si ça persiste : fermer Kilo, `python doctor.py`. Le repli natif n'est qu'un filet (avertissement dans le `.meta.json`) |
 | `install.ps1 -InstallWeb` : `npm.ps1` n'est pas signé / `PSSecurityException` | PowerShell charge le wrapper `npm.ps1` (ExecutionPolicy Restricted ou AllSigned) | `git pull` : l'installeur appelle `npm.cmd`. Ne pas baisser ExecutionPolicy |
 | `install.ps1 -InstallWeb` : `pip check` FileNotFoundError `Common AppData` | pywin32 vient d'être posé, platformdirs tombe sur le registre HKCU | Relancer `.\install.ps1 -InstallWeb` : l'installeur retente `pip check` trois fois |
 | `install.ps1` meurt sur `py -3.13` | Ancien installeur | `git pull` : le stderr de `py.exe` n'est plus fatal |

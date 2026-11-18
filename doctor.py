@@ -36,7 +36,7 @@ HOME = Path(__file__).resolve().parent
 _SCRIPTS = HOME / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
-from lab_env import env_value  # noqa: E402
+from lab_env import env_value, prepare_native_dll_search  # noqa: E402
 VERSION = "2.0.0"
 
 
@@ -155,11 +155,59 @@ def check_dependencies(doc: Doctor) -> None:
     )
 
 
+def venv_sitecustomize_path() -> Path:
+    return Path(sys.prefix) / "Lib" / "site-packages" / "sitecustomize.py"
+
+
+def install_venv_sitecustomize() -> Path | None:
+    """Pose sitecustomize dans le venv. Sans ca, Kilo charge onnxruntime trop tot."""
+    src = HOME / "scripts" / "venv_sitecustomize.py"
+    dest = venv_sitecustomize_path()
+    if not src.is_file() or not dest.parent.is_dir():
+        return None
+    text = src.read_text(encoding="utf-8")
+    if dest.is_file() and dest.read_text(encoding="utf-8") == text:
+        return dest
+    dest.write_text(text, encoding="utf-8")
+    return dest
+
+
+def check_sitecustomize(doc: Doctor) -> None:
+    """Anaconda + pip onnxruntime : les DLL doivent etre visibles des le demarrage."""
+    if os.name != "nt":
+        return
+    src = HOME / "scripts" / "venv_sitecustomize.py"
+    dest = venv_sitecustomize_path()
+    try:
+        installed = install_venv_sitecustomize()
+    except OSError as exc:
+        doc.add(
+            "sitecustomize DLL Anaconda/onnxruntime",
+            False,
+            str(exc),
+            fix=f'copy "{src}" "{dest}"',
+            critical=False,
+        )
+        return
+    conda = Path(getattr(sys, "base_prefix", sys.prefix) or sys.prefix)
+    detail = str(installed or dest)
+    if conda != Path(sys.prefix).resolve() and "conda" in str(conda).casefold():
+        detail += f" ; base {conda}"
+    doc.add(
+        "sitecustomize DLL Anaconda/onnxruntime",
+        installed is not None,
+        detail,
+        fix=f'copy "{src}" "{dest}"',
+        critical=False,
+    )
+
+
 def check_pymupdf_pairing(doc: Doctor) -> None:
     """pymupdf4llm refuse de s'importer si sa version ne correspond pas
     EXACTEMENT a celle de pymupdf. C'est le piege d'installation le plus
     probable : un pip install --upgrade partiel suffit a tout casser."""
     try:
+        prepare_native_dll_search()
         import pymupdf
         import pymupdf4llm
 
@@ -1405,6 +1453,7 @@ def main(argv: list[str] | None = None) -> int:
     doc = Doctor()
     check_python(doc)
     check_dependencies(doc)
+    check_sitecustomize(doc)
     check_pymupdf_pairing(doc)
     check_onnx_models(doc)
     check_mermaid(doc)
