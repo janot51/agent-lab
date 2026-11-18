@@ -10,9 +10,9 @@ const repair = require('./case-ignore');
 
 function tempCase() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentlab-ignore-js-'));
-  fs.mkdirSync(path.join(root, '.git', 'objects'), { recursive: true });
-  fs.mkdirSync(path.join(root, '.git', 'refs', 'heads'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/master\n');
+  fs.mkdirSync(path.join(root, '.agentlab', 'objects'), { recursive: true });
+  fs.mkdirSync(path.join(root, '.agentlab', 'refs', 'heads'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.agentlab', 'HEAD'), 'ref: refs/heads/master\n');
   return root;
 }
 
@@ -38,7 +38,7 @@ describe('case-ignore', () => {
   it('écrit le gabarit quand seul le miroir reste', () => {
     const root = tempCase();
     try {
-      const mirror = path.join(root, '.git', 'agentlab-valide');
+      const mirror = path.join(root, '.agentlab', 'agentlab-valide');
       fs.mkdirSync(mirror, { recursive: true });
       fs.writeFileSync(path.join(mirror, '.ok'), 'ok');
       assert.equal(repair.repairCaseGitignore(root), true);

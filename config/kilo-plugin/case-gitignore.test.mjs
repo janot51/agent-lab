@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { GITIGNORE, MARKER, repairCaseGitignore } from "./case-gitignore.mjs"
+import { CASE_IGNORE } from "./lab-store.mjs"
 
 const require = createRequire(import.meta.url)
 const js = require("../../editors/vscode-cite/case-ignore.js")
@@ -18,13 +19,17 @@ describe("gabarit", () => {
     assert.equal(js.MARKER, MARKER)
     assert.equal(js.GITIGNORE, GITIGNORE)
   })
+
+  it(".ignore racine reprend les exclusions du .gitignore marqué", () => {
+    assert.equal(CASE_IGNORE, GITIGNORE)
+  })
 })
 
 describe("repairCaseGitignore", () => {
   it("recrée le fichier depuis le commit quand il a disparu", async () => {
     const root = tempCase()
     try {
-      mkdirSync(path.join(root, ".git"))
+      mkdirSync(path.join(root, ".agentlab"))
       const committed = `${MARKER}\n/*\n!/.gitignore\n`
       assert.equal(
         await repairCaseGitignore(root, {
@@ -42,7 +47,7 @@ describe("repairCaseGitignore", () => {
   it("utilise le gabarit si seul le miroir de validation reste", async () => {
     const root = tempCase()
     try {
-      mkdirSync(path.join(root, ".git"))
+      mkdirSync(path.join(root, ".agentlab"))
       assert.equal(
         await repairCaseGitignore(root, {
           readCommitted: () => null,
@@ -59,7 +64,7 @@ describe("repairCaseGitignore", () => {
   it("laisse un dépôt étranger intact", async () => {
     const root = tempCase()
     try {
-      mkdirSync(path.join(root, ".git"))
+      mkdirSync(path.join(root, ".agentlab"))
       const file = path.join(root, ".gitignore")
       writeFileSync(file, "node_modules/\n")
       assert.equal(
@@ -94,7 +99,7 @@ describe("repairCaseGitignore", () => {
   it("remet seulement le marqueur si les règles sont encore là", async () => {
     const root = tempCase()
     try {
-      mkdirSync(path.join(root, ".git"))
+      mkdirSync(path.join(root, ".agentlab"))
       const file = path.join(root, ".gitignore")
       const rules = "/*\n!/.gitignore\n!/NOTES.md\n!/output/\n/output/**\n!/output/**/\n!/output/**/*.md\n"
       writeFileSync(file, rules)

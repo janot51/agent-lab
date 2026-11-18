@@ -348,3 +348,10 @@ config a été coupée au bout d'environ une minute, avec l'erreur
 `Failed to fetch config`. Un appel équivalent, fait à part, réussit en
 quelques secondes. Cette coupure-là n'a pas été reproduite, et aucun
 réglage du harnais ne la corrige.
+
+## Suite (18/11/2026)
+
+L'historique d'affaire vit dans `.agentlab`, plus dans un `.git`. Le
+plugin et l'extension cite n'appellent plus `git.exe` pour ces fonctions.
+`git --git-dir=.agentlab log` reste possible à la main. Voir
+`docs/2026-11-18-versions-sans-git-exe.md`.

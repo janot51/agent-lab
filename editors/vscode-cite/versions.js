@@ -1,10 +1,9 @@
 'use strict';
 
 // Versionnage des Markdown d'affaire (NOTES.md, output/**/*.md) : surlignage
-// dans l'aperçu, valider, refuser, restaurer. Le dépôt git est créé par le
-// plugin Kilo. Si le .gitignore de l'affaire a disparu, il est remis ici.
-// git.exe met ~1 s à démarrer ici (antivirus) : aucune action
-// utilisateur ne le lance. Lecture / commit via git-store.js.
+// dans l'aperçu, valider, refuser, restaurer. L'historique vit dans
+// `.agentlab` (plugin Kilo + git-store.js, sans git.exe). Si le .gitignore
+// de l'affaire a disparu, il est remis ici.
 
 const vscode = require('vscode');
 const fs = require('fs');
@@ -24,6 +23,16 @@ const diffPending = new Map();
 /** @type {Map<string, Buffer | null>} */
 const baselineCache = new Map();
 const busyRoots = new Set();
+const warnedRoots = new Set();
+
+function warnCite(root, msg) {
+  const k = `${key(root)}|${msg}`;
+  if (warnedRoots.has(k)) {
+    return;
+  }
+  warnedRoots.add(k);
+  vscode.window.showWarningMessage(msg);
+}
 
 function key(p) {
   return path.resolve(p).toLowerCase();
@@ -44,7 +53,8 @@ function versionedDoc(docPath) {
     return null;
   }
   try {
-    if (!fs.existsSync(path.join(root, '.git'))) {
+    store.migrateGitToAgentlab(root, { onWarn: (msg) => warnCite(root, msg) });
+    if (!fs.existsSync(path.join(root, '.agentlab'))) {
       return null;
     }
     // Fichier effacé : on le remet tout de suite, le surlignage continue.
@@ -58,11 +68,11 @@ function versionedDoc(docPath) {
 }
 
 function mirrorPath(root, rel) {
-  return path.join(root, '.git', MIRROR_DIR, ...rel.split('/'));
+  return path.join(root, '.agentlab', MIRROR_DIR, ...rel.split('/'));
 }
 
 function hasMirror(root) {
-  return fs.existsSync(path.join(root, '.git', MIRROR_DIR, MIRROR_OK));
+  return fs.existsSync(path.join(root, '.agentlab', MIRROR_DIR, MIRROR_OK));
 }
 
 function caseMarkdown(root) {
@@ -103,7 +113,7 @@ function worktreeFiles(root) {
 }
 
 function disableGc(root) {
-  const p = path.join(root, '.git', 'config');
+  const p = path.join(root, '.agentlab', 'config');
   let text = '';
   try {
     text = fs.readFileSync(p, 'utf8');
@@ -118,8 +128,15 @@ function disableGc(root) {
 
 function snapshot(root, message) {
   try {
+    store.migrateGitToAgentlab(root, { onWarn: (msg) => warnCite(root, msg) });
+    if (!fs.existsSync(path.join(root, '.agentlab'))) {
+      return null;
+    }
+    store.ensureStore(root);
     disableGc(root);
-    return store.commitFiles(root, worktreeFiles(root), message);
+    return store.commitFiles(root, worktreeFiles(root), message, {
+      onWarn: (msg) => warnCite(root, msg),
+    });
   } catch {
     return null;
   }
@@ -256,7 +273,7 @@ function acceptChanges(resource) {
   }
   exclusive(doc.root, () => {
     const files = caseMarkdown(doc.root);
-    const mirror = path.join(doc.root, '.git', MIRROR_DIR);
+    const mirror = path.join(doc.root, '.agentlab', MIRROR_DIR);
     const same = hasMirror(doc.root)
       && files.every((rel) => {
         const p = mirrorPath(doc.root, rel);

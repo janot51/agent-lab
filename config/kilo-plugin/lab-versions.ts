@@ -2,16 +2,24 @@
 //
 // Copie par `config/detect_kilo.py --apply` dans `~/.config/kilo/plugin/`.
 // Avant chaque ecriture d'agent sur NOTES.md ou output/**/*.md, l'etat
-// courant de l'affaire est enregistre dans un depot git local, limite a ces
-// fichiers par le .gitignore. S'il disparait, il est remis sans demander.
+// courant de l'affaire est enregistre dans `.agentlab` (format git, sans
+// git.exe), limite a ces fichiers par le .gitignore. S'il disparait, il
+// est remis sans demander.
 // Une reecriture complete (`write`)
 // d'un fichier existant est refusee : l'agent doit passer par `edit`.
-// Une erreur git ne bloque jamais l'agent.
+// Une erreur de versionnage ne bloque jamais l'agent.
 import type { Plugin } from "@kilocode/plugin"
-import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { GITIGNORE, MARKER, repairCaseGitignore } from "./case-gitignore.mjs"
+import {
+  commitFiles,
+  ensureStore,
+  migrateGitToAgentlab,
+  readFileAt,
+  readHead,
+  worktreeFiles,
+} from "./lab-store.mjs"
 import {
   compactionContext,
   countPatchH2Delta,
@@ -73,76 +81,46 @@ function targetsOf(tool: string, args: any, directory: string): Target[] {
   return out
 }
 
-const LOCK_RETRIES = 8
-
-function gitOnce(root: string, args: string[]): Promise<{ code: number; stderr: string }> {
-  return new Promise((resolve) => {
-    execFile(
-      "git",
-      ["--no-optional-locks", "-C", root, "-c", "user.name=agent-lab", "-c", "user.email=agent-lab@local", ...args],
-      { windowsHide: true },
-      (err, _stdout, stderr) =>
-        resolve({
-          code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0,
-          stderr: String(stderr ?? ""),
-        }),
-    )
-  })
-}
-
-function gitOutput(root: string, args: string[]): Promise<{ code: number; stdout: string }> {
-  return new Promise((resolve) => {
-    execFile(
-      "git",
-      ["--no-optional-locks", "-C", root, ...args],
-      { windowsHide: true, maxBuffer: 1024 * 1024 },
-      (err, stdout) =>
-        resolve({
-          code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0,
-          stdout: String(stdout ?? ""),
-        }),
-    )
-  })
-}
-
-// L'extension Git de VS Code tient parfois index.lock : on reessaie.
-async function git(root: string, args: string[]): Promise<number> {
-  let out = await gitOnce(root, args)
-  for (let i = 0; i < LOCK_RETRIES && out.code !== 0 && /index\.lock/.test(out.stderr); i++) {
-    await new Promise((r) => setTimeout(r, 150 * (i + 1)))
-    out = await gitOnce(root, args)
+function ours(root: string): boolean {
+  try {
+    const ignore = path.join(root, ".gitignore")
+    return existsSync(ignore) && readFileSync(ignore, "utf8").includes(MARKER)
+  } catch {
+    return false
   }
-  return out.code
+}
+
+function writeNewGitignore(root: string): void {
+  const ignore = path.join(root, ".gitignore")
+  if (!existsSync(ignore)) {
+    writeFileSync(ignore, GITIGNORE, "utf8")
+  } else if (!ours(root)) {
+    writeFileSync(ignore, readFileSync(ignore, "utf8") + "\n" + GITIGNORE, "utf8")
+  }
 }
 
 async function ensureRepo(root: string): Promise<boolean> {
-  const ignore = path.join(root, ".gitignore")
-  const ours = () => {
-    try {
-      return existsSync(ignore) && readFileSync(ignore, "utf8").includes(MARKER)
-    } catch {
-      return false
-    }
-  }
-  if (!existsSync(path.join(root, ".git"))) {
-    if ((await git(root, ["init", "-q"])) !== 0) return false
-    await git(root, ["config", "gc.auto", "0"])
-    if (!existsSync(ignore)) {
-      writeFileSync(ignore, GITIGNORE, "utf8")
-    } else if (!ours()) {
-      writeFileSync(ignore, readFileSync(ignore, "utf8") + "\n" + GITIGNORE, "utf8")
-    }
+  migrateGitToAgentlab(root, {
+    onWarn: (msg: string) => console.warn(msg),
+  })
+  const store = path.join(root, ".agentlab")
+  if (!existsSync(store)) {
+    if (existsSync(path.join(root, ".git"))) return false
+    ensureStore(root)
+    writeNewGitignore(root)
     return true
   }
-  if (ours()) return true
-  // .gitignore effacé ou amputé : on le remet, sans demander.
+  ensureStore(root)
+  if (ours(root)) return true
   try {
     return await repairCaseGitignore(root, {
-      readCommitted: async () => {
-        const out = await gitOutput(root, ["show", "HEAD:.gitignore"])
-        return out.code === 0 ? out.stdout : null
+      readCommitted: () => {
+        const head = readHead(root)
+        if (!head) return null
+        const buf = readFileAt(root, head, ".gitignore")
+        return buf ? buf.toString("utf8") : null
       },
-      hasMirror: () => existsSync(path.join(root, ".git", "agentlab-valide", ".ok")),
+      hasMirror: () => existsSync(path.join(root, ".agentlab", "agentlab-valide", ".ok")),
     })
   } catch {
     return false
@@ -211,9 +189,9 @@ function enforceDraftGuard(tool: string, args: any, t: Target): void {
 async function snapshot(root: string, label: string): Promise<void> {
   try {
     if (!(await ensureRepo(root))) return
-    if ((await git(root, ["add", "--", "NOTES.md", "output", ".gitignore"])) !== 0) return
-    // Sans changement, commit echoue : c'est voulu, un appel git de moins.
-    await git(root, ["commit", "-q", "--no-verify", "-m", label])
+    commitFiles(root, worktreeFiles(root), label, {
+      onWarn: (msg: string) => console.warn(msg),
+    })
   } catch {
     // Le versionnage ne doit jamais empecher le travail.
   }

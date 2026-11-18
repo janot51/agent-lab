@@ -51,7 +51,7 @@ function withNewline(text) {
 export async function repairCaseGitignore(root, io) {
   const current = readIgnore(root)
   if (current !== null && hasMarker(current)) return true
-  if (!existsSync(path.join(root, ".git"))) return false
+  if (!existsSync(path.join(root, ".agentlab"))) return false
   let restored = null
   try {
     const committed = await io.readCommitted(root)
