@@ -146,3 +146,6 @@ Lecture rapide :
 Journaux utiles : `%USERPROFILE%\.local\share\kilo\log\` (naissance de
 `kilo.exe`, `session.turn.open`, marketplace) et le `exthost.log` de VS Code
 (`doActivateExtension kilocode.kilo-code`).
+
+Réglages VS Code mesurés le 19 novembre sur ce poste, hors protocole
+`GET /config` : [2026-11-19-demarrage-vscode.md](2026-11-19-demarrage-vscode.md).
