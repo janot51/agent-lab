@@ -4,7 +4,11 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import {
+  COMPACTION_REX_MAX_CHARS,
+  COMPACTION_REX_OPEN,
+  COMPACTION_REX_PREUVES,
   compactionContext,
+  compactionRexBlock,
   countH2,
   countPatchH2Delta,
   DRAFT_BLOCK_MESSAGE,
@@ -247,6 +251,40 @@ Suite.
     assert.equal(out.length, 1)
     assert.ok(out[0].includes("output/reprise/a.md"))
     assert.ok(out[0].includes("output/reprise/b.md"))
+  })
+
+  it("bloc REX : trois consignes, taille, contenu antérieur conservé", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-rex-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(
+      path.join(rep, "solo.md"),
+      "Statut : en cours\n- [ ] s\n",
+    )
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    const msg = out[0]
+    assert.ok(msg.includes("Reprises en cours"))
+    assert.ok(msg.includes("relis NOTES.md"))
+    assert.ok(msg.includes(COMPACTION_REX_OPEN.trim().slice(0, 40)))
+    assert.ok(msg.includes("résultats déjà acquis"))
+    assert.ok(msg.includes("output/reprise/solo.md"))
+    assert.ok(msg.includes("avant d'écrire quoi que ce soit dans le livrable"))
+    assert.ok(msg.includes(COMPACTION_REX_PREUVES))
+    const rexOnly = compactionRexBlock([{ rel: "output/reprise/solo.md" }])
+    assert.ok(rexOnly.length <= COMPACTION_REX_MAX_CHARS)
+    const words = rexOnly.split(/\s+/).filter(Boolean).length
+    assert.ok(words <= 150, `mots REX=${words}`)
+  })
+
+  it("chemin reprise multiple : gabarit <livrable>", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-rex2-"))
+    const rep = path.join(dir, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(path.join(rep, "a.md"), "Statut : en cours\n- [ ] s\n")
+    fs.writeFileSync(path.join(rep, "b.md"), "Statut : en cours\n- [ ] s\n")
+    const out = compactionContext(dir)
+    assert.ok(out[0].includes("output/reprise/<livrable>.md"))
   })
 
   it("compaction cite output/reprise/note_srr.md quand Statut en cours", () => {

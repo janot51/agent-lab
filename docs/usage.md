@@ -198,10 +198,13 @@ le récit daté : plan, configuration du jour, ce qui a été mesuré.
 ### Compaction
 
 Quand la fenêtre de contexte est pleine, Kilo résume la séance et efface les
-vieux résultats d'outils. L'agent doit alors relire `NOTES.md` et
-`output/reprise/<nom>.md` avant de continuer. Avant une longue lecture, tu peux lancer `/compact`
-pour anticiper. Fenêtres des modèles personnalisés et réglages :
-[install.md](install.md).
+vieux résultats d'outils. Le plugin Kilo `lab-versions` (hook
+`experimental.session.compacting`) ajoute alors la liste des reprises en cours et
+des consignes CompAct : ne pas conclure les points ouverts ni les « En attente »,
+relire `NOTES.md` puis `output/reprise/<nom>.md` avant tout edit dans le livrable,
+et terminer le résumé par « Preuves consultées » (chemins `#page:N` déjà cités).
+Avant une longue lecture, tu peux lancer `/compact` pour anticiper. Fenêtres des
+modèles personnalisés et réglages : [install.md](install.md).
 
 ### Captures et pages
 
