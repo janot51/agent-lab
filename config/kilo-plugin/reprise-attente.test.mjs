@@ -23,9 +23,15 @@ describe("reprise attente — cas partagés", () => {
   }
 })
 
+function mkAffaire(dir) {
+  fs.mkdirSync(path.join(dir, "sources"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "NOTES.md"), "# Notes\n")
+}
+
 describe("compactionContext — en attente", () => {
   it("affiche k/n et m en attente", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-att-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(
@@ -44,6 +50,7 @@ describe("compactionContext — en attente", () => {
 
   it("mentionne En attente et relis NOTES.md", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-att-b-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(

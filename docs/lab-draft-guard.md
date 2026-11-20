@@ -31,15 +31,13 @@ La garde imagine le fichier tel qu'il serait après la modification, puis compte
 Au même moment, et indépendamment de la garde, le plugin enregistre l'état de l'affaire dans `.agentlab` avant l'écriture, et refuse qu'un fichier existant soit réécrit en entier (l'agent doit le modifier par retouches).
 
 **2. Quand Kilo compacte la conversation.**
-Quand la conversation devient trop longue, Kilo la remplace par un résumé. Ce résumé peut déformer l'état du travail : un point « à confirmer » devient une conclusion, un résultat acquis est oublié. La garde ajoute donc au résumé un court rappel :
-- la liste des reprises en cours, avec l'avancement (par exemple `3/7, 2 en attente`) ;
-- la consigne de relire `NOTES.md` puis la reprise de la note avant toute modification ;
-- la règle qu'un point « En attente » ne se traite que sur ton choix.
+Quand la conversation devient trop longue, Kilo la remplace par un résumé. Ce résumé peut déformer l'état du travail : un point « à confirmer » devient une conclusion, un résultat acquis est oublié. Dans une **affaire** (`NOTES.md` et dossier `sources/`), la garde injecte toujours un court bloc CompAct (points ouverts recopiés tels quels, résultats acquis, section finale « Preuves consultées »). S'il y a des **reprises en cours**, le même rappel ajoute aussi la liste avec l'avancement, la consigne de relire `NOTES.md` et `output/reprise/<nom>.md` avant d'écrire dans le livrable, et la règle qu'un point « En attente » ne se traite que sur ton choix.
 
 ### Ses limites
 
 - Elle ne compte que les titres `## ` (les `###` ne comptent pas).
-- Une erreur interne de la garde ne bloque jamais l'agent : c'est un garde-fou, pas un verrou.
+- Sur une note qui a une reprise, si l'agent propose un `edit` ou `multiedit` dont la garde ne peut pas prévoir le résultat (texte à remplacer introuvable), l'écriture est **refusée** : il doit découper la modification. Sans reprise, ce cas passe comme avant.
+- Une erreur interne de la garde ne bloque jamais l'agent : c'est un garde-fou, pas un verrou (sauf refus volontaire ci-dessus).
 - Elle ne surveille que les outils d'écriture de fichiers de Kilo (`write`, `edit`, `multiedit`, `apply_patch`). Le shell est en refus par défaut, ce qui ferme l'autre voie.
 
 ---
@@ -73,7 +71,7 @@ Les deux hooks sont dans des `try/catch` ou ne lèvent d'erreur que volontaireme
 
 Pour `apply_patch`, le plugin utilise `countPatchH2Delta()` (lignes `+## ` moins lignes `-## `) et fabrique un contenu approché (`afterFromPatch`).
 
-Si la projection vaut `null`, la garde ne décide pas et l'écriture passe (voir « Évolutions »).
+Si la projection vaut `null` : sur une cible `isDraftGuardTarget` **avec** reprise, `draftUnverifiableBlocked()` renvoie `UNVERIFIABLE_BLOCK_MESSAGE` et le plugin refuse l'outil ; sans reprise ou hors cible, l'écriture passe comme avant. `apply_patch` utilise `afterFromPatch`, qui ne produit pas `null` (seulement un delta de `## `).
 
 ### Décision
 
@@ -97,16 +95,12 @@ Si la projection vaut `null`, la garde ne décide pas et l'écriture passe (voir
 
 ### Contexte de compaction
 
-`compactionContext(directory)` parcourt `output/reprise/*.md`, garde les reprises en cours, les trie, et renvoie un tableau d'une chaîne :
+`isCaseDirectory(directory)` exige `NOTES.md` et un dossier `sources/`. Hors affaire : `[]`.
 
-> Reprises en cours dans cette affaire : output/reprise/a.md (3/7, 2 en attente). Après ce résumé, relis NOTES.md puis la reprise de la note en cours (sinon demande laquelle à l'utilisateur) avant tout edit. Un point « En attente » ne se traite que sur choix de l'utilisateur.
+Dans une affaire, `compactionContext(directory)` renvoie toujours au moins `compactionRexGeneralBlock()` (consignes CompAct, ~70 mots). S'il existe des reprises en cours sous `output/reprise/*.md`, une chaîne unique ajoute la liste triée, les consignes de relecture et `compactionRexBlock(active)` (chemin explicite si une seule reprise, sinon `output/reprise/<livrable>.md`). Toute erreur renvoie `[]` sans lever d'exception.
 
-Toute erreur renvoie `[]`.
+### État actuel (PR #29, brouillon)
 
-### Évolutions en cours (PR #29)
-
-- Ajout au contexte de compaction des consignes issues de CompAct-Bench (arXiv 2611.25673) : recopier tels quels les points ouverts et valeurs à confirmer, relire la reprise avant d'écrire, section « Preuves consultées » au format `chemin#page:N`.
-- Refus d'une modification non vérifiable (projection `null`) sur une note qui a une reprise.
-- Injection des consignes générales de compaction même sans reprise en cours.
-
-Les sections ci-dessus seront mises à jour quand ces évolutions seront fusionnées.
+- Consignes CompAct injectées à chaque compaction dans une affaire, avec ou sans reprise en cours.
+- Refus `UNVERIFIABLE_BLOCK_MESSAGE` quand la projection est `null` sur un livrable `output/` qui a sa reprise.
+- Référence utilisateur : section Compaction dans [usage.md](usage.md).

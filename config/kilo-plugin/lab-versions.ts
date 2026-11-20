@@ -23,6 +23,7 @@ import {
 import {
   compactionContext,
   countPatchH2Delta,
+  draftUnverifiableBlocked,
   draftWriteBlocked,
   isPalierFile,
   legacyRepriseNames,
@@ -177,8 +178,12 @@ function enforceDraftGuard(tool: string, args: any, t: Target): void {
   } else {
     return
   }
-  if (after === null) return
   const hasReprise = reprisePresent(t.root, t.rel)
+  if (after === null) {
+    const unverifiable = draftUnverifiableBlocked(t.rel, after, hasReprise)
+    if (unverifiable) throw new Error(unverifiable)
+    return
+  }
   const palier = readPalier(t.root, t.rel)
   const msg = draftWriteBlocked(t.rel, before, after, hasReprise, palier)
   if (msg) throw new Error(msg)

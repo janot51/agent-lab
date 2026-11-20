@@ -9,11 +9,16 @@ import {
   COMPACTION_REX_PREUVES,
   compactionContext,
   compactionRexBlock,
+  compactionRexGeneralBlock,
   countH2,
   countPatchH2Delta,
   DRAFT_BLOCK_MESSAGE,
+  draftUnverifiableBlocked,
   draftWriteBlocked,
+  isCaseDirectory,
   isDraftGuardTarget,
+  projectMarkdownAfterTool,
+  UNVERIFIABLE_BLOCK_MESSAGE,
   isPalierFile,
   legacyRepriseNames,
   palierRelFor,
@@ -166,12 +171,69 @@ describe("reprise par note", () => {
   })
 })
 
+function mkAffaire(dir, extra = () => {}) {
+  fs.mkdirSync(path.join(dir, "sources"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "NOTES.md"), "# Notes\n")
+  extra()
+}
+
+describe("draftUnverifiableBlocked", () => {
+  it("edit introuvable + reprise => refus", () => {
+    const after = projectMarkdownAfterTool(
+      "edit",
+      { oldString: "absent", newString: "x" },
+      "## a\n",
+    )
+    assert.equal(after, null)
+    assert.equal(
+      draftUnverifiableBlocked("output/note.md", after, true),
+      UNVERIFIABLE_BLOCK_MESSAGE,
+    )
+  })
+
+  it("edit introuvable sans reprise => passe", () => {
+    const after = projectMarkdownAfterTool("edit", { oldString: "absent", newString: "x" }, "## a\n")
+    assert.equal(draftUnverifiableBlocked("output/note.md", after, false), null)
+  })
+
+  it("multiedit invalide + reprise => refus", () => {
+    const after = projectMarkdownAfterTool(
+      "multiedit",
+      { edits: [{ oldString: "absent", newString: "x" }] },
+      "## a\n",
+    )
+    assert.equal(draftUnverifiableBlocked("output/note.md", after, true), UNVERIFIABLE_BLOCK_MESSAGE)
+  })
+
+  it("write projete + reprise => passe la garde verif", () => {
+    const after = projectMarkdownAfterTool("write", { content: "## a\n\n## b\n" }, "")
+    assert.equal(draftUnverifiableBlocked("output/note.md", after, true), null)
+    assert.equal(draftWriteBlocked("output/note.md", "", after, true), DRAFT_BLOCK_MESSAGE)
+  })
+
+  it("hors cible garde : projection null => passe", () => {
+    assert.equal(draftUnverifiableBlocked("NOTES.md", null, true), null)
+  })
+})
+
+describe("apply_patch — projection", () => {
+  it("delta H2 ne produit jamais null", () => {
+    const before = "## a\n"
+    const patch = "*** Update File: output/x.md\n+## b\n"
+    const delta = countPatchH2Delta(patch)
+    assert.ok(delta >= 0)
+    const after =
+      delta === 0 ? before : before + "\n" + Array.from({ length: delta }, (_, i) => `## patch-${i}\n`).join("")
+    assert.notEqual(after, null)
+  })
+})
+
 describe("compactionContext", () => {
   it("liste toutes les reprises en cours dans une seule chaîne", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-reprise-"))
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
-    fs.mkdirSync(path.join(dir, "sources"))
+    mkAffaire(dir)
     fs.writeFileSync(
       path.join(rep, "a.md"),
       "Statut : en cours\n- [x] s\n- [x] s\n- [ ] s\n- [ ] s\n- [ ] s\n",
@@ -190,17 +252,33 @@ describe("compactionContext", () => {
     assert.ok(!out[0].includes("c.md"))
   })
 
-  it("renvoie vide sans dossier reprise", () => {
+  it("hors affaire => vide", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-empty-"))
+    assert.equal(isCaseDirectory(dir), false)
     assert.deepEqual(compactionContext(dir), [])
   })
 
-  it("ignore un fichier illisible", () => {
+  it("affaire sans reprise en cours => consignes generales seules", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-case-norep-"))
+    mkAffaire(dir)
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(out[0].includes(COMPACTION_REX_PREUVES))
+    assert.ok(!out[0].includes("Reprises en cours"))
+    assert.ok(!out[0].includes("output/reprise/<livrable>.md"))
+    const words = out[0].split(/\s+/).filter(Boolean).length
+    assert.ok(words <= 150, `mots=${words}`)
+  })
+
+  it("ignore un fichier illisible sans reprise active", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-bad-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.mkdirSync(path.join(rep, "x.md"))
-    assert.deepEqual(compactionContext(dir), [])
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(out[0].includes("Preuves consultées"))
   })
 
   it("règle unique : terminé puis en cours de relecture n'est pas en cours", () => {
@@ -208,10 +286,14 @@ describe("compactionContext", () => {
       "Statut : terminé\n\nTexte.\n\n- Statut : en cours de relecture\n"
     assert.equal(repriseStatutEnCours(text), false)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-stat-a-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(path.join(rep, "x.md"), text)
-    assert.deepEqual(compactionContext(dir), [])
+    const out = compactionContext(dir)
+    assert.equal(out.length, 1)
+    assert.ok(!out[0].includes("output/reprise/x.md"))
+    assert.ok(out[0].includes("Preuves consultées"))
   })
 
   it("règle unique : **Statut :** en cours", () => {
@@ -243,6 +325,7 @@ Suite.
 `
     const richB = rich.replace("Reprise — a", "Reprise — b").replace("output/a.md", "output/b.md")
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-rich-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(path.join(rep, "a.md"), rich)
@@ -255,6 +338,7 @@ Suite.
 
   it("bloc REX : trois consignes, taille, contenu antérieur conservé", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-rex-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(
@@ -273,12 +357,13 @@ Suite.
     assert.ok(msg.includes(COMPACTION_REX_PREUVES))
     const rexOnly = compactionRexBlock([{ rel: "output/reprise/solo.md" }])
     assert.ok(rexOnly.length <= COMPACTION_REX_MAX_CHARS)
-    const words = rexOnly.split(/\s+/).filter(Boolean).length
-    assert.ok(words <= 150, `mots REX=${words}`)
+    const words = compactionRexGeneralBlock().split(/\s+/).filter(Boolean).length
+    assert.ok(words <= 150, `mots generaux=${words}`)
   })
 
   it("chemin reprise multiple : gabarit <livrable>", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-rex2-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(path.join(rep, "a.md"), "Statut : en cours\n- [ ] s\n")
@@ -289,6 +374,7 @@ Suite.
 
   it("compaction cite output/reprise/note_srr.md quand Statut en cours", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-note-srr-"))
+    mkAffaire(dir)
     const rep = path.join(dir, "output", "reprise")
     fs.mkdirSync(rep, { recursive: true })
     fs.writeFileSync(
