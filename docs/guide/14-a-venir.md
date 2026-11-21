@@ -61,3 +61,4 @@ Quand l'une de ces PR sera fusionnée : mettre à jour
 | 6 | Installation du plugin Zotero `plugins/zotero-find-file/` | [Sources externes](10-sources-externes.md#zotero-désactivé-par-défaut) |
 | 7 | Nombre exact de tests pytest (plus de 700 fonctions `test_` ; `maintainer.md` dit 542) | [Scripts et tests](13-scripts-et-tests.md#tests) |
 | 8 | PR #19 à remettre à jour sur `master` (29 → 30 outils) | ci-dessus |
+| 9 | `write_office.py pdf` échoue (`IndexError: no such group`) sur une citation de mail `[…msg.md#mail]` : constaté en générant l'export de cette doc le 21 novembre ; `export_docs.py` neutralise les exemples, le moteur des livrables n'est pas corrigé | [Scripts et tests](13-scripts-et-tests.md#exporter-la-documentation) |
