@@ -13,3 +13,4 @@ config/build/
 films/
 /demandes/
 .cursor/hooks/demandes-annonces.json
+docs/_export/

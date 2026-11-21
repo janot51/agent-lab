@@ -52,7 +52,7 @@ administratifs et sans persona.
   commande `declare`, jamais la lancer).
 - Avant de clore une affaire : `case_lint`.
 
-## Le « coach »
+## Le coach
 
 **À vérifier.** Aucun agent, commande, skill ni consigne nommé « coach »
 n'existe sur `master` (recherche sur `agents/`, `skills/`, `config/`,
