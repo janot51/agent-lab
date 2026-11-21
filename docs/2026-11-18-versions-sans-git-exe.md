@@ -35,7 +35,7 @@ avant écriture d’agent. Supprimer l’inconvénient `git.exe` / antivirus du
 poste de bureau : Kilo ne doit plus voir de `.git` dans l’affaire ni dans un
 de ses dossiers parents.
 
-**Contexte.** Mesures du 10 novembre (`docs/2026-11-10-ouverture-kilo.md`) et
+**Contexte.** Mesures du 10 novembre (`docs/archive/2026-11-10-ouverture-kilo.md`) et
 comparaison du 18 novembre sur le PC perso. Le `GET /config` du panneau Kilo
 prend 5 à 6 s au bureau parce que Kilo lance plusieurs `git.exe` (~1 s chacun,
 887 à 1 339 ms dans le tableau du 10/11) dès qu’il trouve un `.git` dans
@@ -274,7 +274,7 @@ Après migration, plus de `.git` dans l’affaire : Kilo ne lance plus
 - `editors/vscode-cite/case-ignore.js` : même chemin `.agentlab`.
 - Commentaire `snapshot: false` dans `config/kilo.base.jsonc` : le plugin ne
   fait plus de dépôt git ; le drapeau reste contre un `.git` étranger.
-- Doc courte dans `docs/2026-11-10-ouverture-kilo.md` ou `docs/usage.md` :
+- Doc courte dans `docs/archive/2026-11-10-ouverture-kilo.md` ou `docs/usage.md` :
   historique dans `.agentlab`, plus de `git.exe` pour ces fonctions,
   `git --git-dir=.agentlab log` pour consulter à la main. Pas de roman.
 
