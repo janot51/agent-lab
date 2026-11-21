@@ -2,8 +2,8 @@
 
 Pour qui : tu modifies permissions, skills, agents, ou tu te demandes pourquoi
 un modèle « intelligent » réécrit `parse_pdf.py`. File des évolutions
-(poste, un fil, preuve) : [evolutions.md](evolutions.md). Le code gagne si
-cette page et [evolutions.md](evolutions.md) divergent — cette page décrit
+(poste, un fil, preuve) : [evolutions.md](archive/evolutions.md). Le code gagne si
+cette page et [evolutions.md](archive/evolutions.md) divergent — cette page décrit
 l’état **actuel** du harness, pas la cible 90 jours. Pour voir, sur une
 vraie séance Kilo, si un verrou a tenu : [film.md](film.md).
 
@@ -48,7 +48,7 @@ flowchart TB
 
 Une consigne a un seul texte. On ne la recopie pas d'un fichier à l'autre.
 Cette page gagne si un futur correctif recolle un mode d'emploi dans la carte.
-Le poids mesuré de ce tableau, MCP coupés ou non, est dans [tokens.md](tokens.md).
+Le poids mesuré de ce tableau, MCP coupés ou non, est dans [tokens.md](guide/12-budget-tokens.md).
 Le 10 novembre y recadre la leçon : Zotero éteint par défaut, `lab` reste
 visible, un préfixe qui bouge coûte plus qu'un préfixe un peu plus long.
 
@@ -202,7 +202,7 @@ Interrupteur `LAB_SINGLE_AGENT` (défaut `1`, lu par `detect_kilo.py` au `--appl
 Dans les deux cas : agents natifs Kilo (`general`, `explore`, `ask`, `debug`, …)
 en `disable: true`, y compris `code` et `build` (ancien nom de `code`) : éviter
 qu’un mode code intégré repropose un parser maison (trou n°4,
-[evolutions.md](evolutions.md)). `default_agent` = `eliza`, `vision` reste
+[evolutions.md](archive/evolutions.md)). `default_agent` = `eliza`, `vision` reste
 `mode: all`. `chef` est le doublon sans persona, même carte, pour une démo
 collègue : on le sélectionne dans le menu, on ne le cache pas.
 

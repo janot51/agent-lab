@@ -2,7 +2,7 @@
 
 Pour qui : tu changes `scripts/`, le MCP, le schéma Kilo, ou tu prépares une
 release. Utilisateur : [usage.md](usage.md). Décisions de verrou :
-[harness.md](harness.md). File des 90 jours : [evolutions.md](evolutions.md).
+[harness.md](harness.md). File des 90 jours : [evolutions.md](archive/evolutions.md).
 
 ## Arborescence utile
 
