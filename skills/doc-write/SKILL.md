@@ -109,8 +109,9 @@ Tu rédiges le contenu. Un tool fabrique le fichier.
 4. Le contrôle des citations n'est pas lancé de toi-même ; il se fait sur demande explicite (`/qa`). Montre le Markdown et attends la validation de l'utilisateur.
 5. Génère, **après** cette validation :
    - `doc_write_docx(out_path="output/x.docx")`,
-   - `doc_write_xlsx(data_path, out_path)` pour un classeur, depuis un `.json`
-     ou un `.csv` déjà dans `output/`,
+   - `doc_write_xlsx(data_path, out_path)` pour un classeur. Écris d'abord
+     le `.json` ou le `.csv` dans `output/` avec edit, puis passe ce chemin
+     en `data_path`. `out_path` sous `output/`.
    - `doc_write_pdf(out_path="output/x.pdf")`.
    Le choix entre `markdown_path` et `markdown=` est dans le schéma de ces tools.
 6. Écris toujours dans `output/`. Jamais dans `sources/`, jamais à la racine.

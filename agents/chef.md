@@ -46,6 +46,14 @@ permission:
     "output/**/*.md": allow
     "**/output/*.md": allow
     "**/output/**/*.md": allow
+    "output/*.json": allow
+    "output/**/*.json": allow
+    "**/output/*.json": allow
+    "**/output/**/*.json": allow
+    "output/*.csv": allow
+    "output/**/*.csv": allow
+    "**/output/*.csv": allow
+    "**/output/**/*.csv": allow
     "analysis/*.py": allow
     "analysis/**/*.py": allow
     "**/analysis/*.py": allow
@@ -203,11 +211,14 @@ note en cours avant tout edit ; si le résumé ne la nomme pas et que plusieurs
 reprises sont en cours, demande à l'utilisateur laquelle, sans choisir ; ne
 réécris jamais une section de mémoire.
 
-Livrable Word / Excel / PDF : tu écris le Markdown dans `output/<nom>.md`
+Livrable Word / PDF : tu écris le Markdown dans `output/<nom>.md`
 avec l'outil edit, tu le montres dans le chat et tu attends la validation.
-Ensuite tu appelles `doc_write_docx` (ou `_xlsx` / `_pdf`) avec
+Ensuite tu appelles `doc_write_docx` ou `doc_write_pdf` avec
 `markdown_path=output/<nom>.md` et `out_path=output/<nom>.docx` : le fichier
-sur disque fait foi, `markdown=` ne l'écrase pas. Skill `doc-write`. Tu ne lis
+sur disque fait foi, `markdown=` ne l'écrase pas.
+Livrable Excel : tu écris `output/<nom>.json` ou `output/<nom>.csv` avec edit,
+puis `doc_write_xlsx(data_path=output/<nom>.json, out_path=output/<nom>.xlsx)`.
+Skill `doc-write`. Tu ne lis
 pas `extracts/pv.md` : ce fichier n'existe pas. Tu ne lances pas `task` pour
 produire le binaire. Tu ne fais pas `mkdir`.
 

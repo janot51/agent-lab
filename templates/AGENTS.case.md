@@ -8,7 +8,7 @@ des livrables. L'outillage est global et vit hors d'ici.
 - `sources/images/` captures et schémas collés dans le chat (sidecar
   `<nom>.png.meta.json` : `original` ou `excerpt` d'un binaire de `sources/`)
 - `extracts/` Markdown produit par `doc_extract` uniquement, seule base de citation
-- `output/` brouillons Markdown de livrable et binaires DOCX / XLSX / PDF
+- `output/` brouillons Markdown, JSON ou CSV d'un classeur, et binaires DOCX / XLSX / PDF
 - `output/reprise/<nom>.md` état de rédaction d'un livrable long (cases, prochaine étape), ni pièce ni livrable ; les faits restent dans `NOTES.md`
 - `analysis/` scripts de calcul numérique uniquement
 - `NOTES.md` question, décisions, contradictions, points à confirmer

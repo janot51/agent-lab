@@ -271,6 +271,14 @@ DELIVER_EDIT_ALLOWS = frozenset(
         "**/output/**/*.md",
         "output/*.md",
         "output/**/*.md",
+        "**/output/*.json",
+        "**/output/**/*.json",
+        "output/*.json",
+        "output/**/*.json",
+        "**/output/*.csv",
+        "**/output/**/*.csv",
+        "output/*.csv",
+        "output/**/*.csv",
     }
 )
 
@@ -315,6 +323,12 @@ def test_deliver_edit_patterns_are_worktree_safe():
     assert not any("sources" in pattern for pattern in allows)
     assert last_edit("Users/x/affaire/output/x.md", edit) == "allow"
     assert last_edit("output/x.md", edit) == "allow"
+    assert last_edit("Users/x/affaire/output/RID_columns.json", edit) == "allow"
+    assert last_edit("output/RID_columns.json", edit) == "allow"
+    assert last_edit("output/mesures.csv", edit) == "allow"
+    assert last_edit("Users/x/affaire/output/reprise/mesures.csv", edit) == "allow"
+    assert last_edit("Users/x/affaire/sources/output/x.json", edit) == "deny"
+    assert last_edit("Users/x/affaire/analysis/output/x.csv", edit) == "deny"
     assert last_edit("Users/x/affaire/output/brouillon.md", edit) == "allow"
     assert last_edit("output/brouillon.md", edit) == "allow"
     assert last_edit(
@@ -691,6 +705,8 @@ def test_grok_enabled_stays_inside_the_open_case(monkeypatch):
     assert not any("demandes" in key for key in edit)
     assert last_edit("Users/x/affaire/NOTES.md", edit) == "allow"
     assert last_edit("Users/x/affaire/output/note.md", edit) == "allow"
+    assert last_edit("Users/x/affaire/output/RID_columns.json", edit) == "deny"
+    assert last_edit("Users/x/affaire/output/mesures.csv", edit) == "deny"
     assert last_edit("Users/x/affaire/analysis/fit.py", edit) == "allow"
     assert last_edit("Users/x/affaire/extracts/a.md", edit) == "deny"
     home = detect_kilo.HOME.as_posix()
@@ -725,6 +741,8 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert edit_keys.index("*") < edit_keys.index("output/**/*.md")
     assert edit_keys.index("*") < edit_keys.index("**/output/*.md")
     assert edit_keys.index("*") < edit_keys.index("**/output/**/*.md")
+    assert edit_keys.index("*") < edit_keys.index("output/*.json")
+    assert edit_keys.index("*") < edit_keys.index("**/output/*.csv")
     assert edit_keys[-1] != "*"
     assert kilo_glob("output/Note_Expertises_EP_XIFU.md", "output/*.md")
     assert kilo_glob("output/sous/note.md", "output/**/*.md")
@@ -743,6 +761,10 @@ def test_plan_cannot_run_commands_but_can_delegate(primary: str, built: dict):
     assert last_edit("Users/exampleuser/Documents/affaire/AGENTS.md", edit) == "allow"
     assert last_edit("Users/exampleuser/Documents/affaire/parse_pdf.py", edit) == "deny"
     assert last_edit("output/sous/note.md", edit) == "allow"
+    assert last_edit("output/RID_columns.json", edit) == "allow"
+    assert last_edit(nested.replace(".md", ".json"), edit) == "allow"
+    assert last_edit("output/mesures.csv", edit) == "allow"
+    assert last_edit("Users/x/affaire/extracts/table.json", edit) == "deny"
     assert task_keys.index("*") < task_keys.index("ingest")
     assert task_keys[-1] != "*"
     assert permission["background_process"] == {"*": "deny"}

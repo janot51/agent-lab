@@ -29,6 +29,14 @@ permission:
     "**/output/**/*.md": allow
     "output/*.md": allow
     "output/**/*.md": allow
+    "**/output/*.json": allow
+    "**/output/**/*.json": allow
+    "output/*.json": allow
+    "output/**/*.json": allow
+    "**/output/*.csv": allow
+    "**/output/**/*.csv": allow
+    "output/*.csv": allow
+    "output/**/*.csv": allow
     "**/analysis/**": deny
     "analysis/**": deny
     "**/sources/**": deny
@@ -109,7 +117,9 @@ réécris jamais une section de mémoire.
 
 Procédure : rédige le contenu en Markdown dans `output/` (jamais `extracts/`).
 Un `output/*.md` qui existe déjà se modifie avec edit ; write sur ce fichier
-est refusé. Pour le binaire, passe alors `markdown_path=output/<nom>.md`.
+est refusé. Pour le binaire Word ou PDF, passe alors `markdown_path=output/<nom>.md`.
+Pour un classeur, écris d'abord `output/<nom>.json` ou `output/<nom>.csv`,
+puis `doc_write_xlsx(data_path=output/<nom>.json, out_path=output/<nom>.xlsx)`.
 Chaque nombre imprimé est suivi de `[extracts/….md#page:N]` (depuis `output/`,
 `../extracts/….md#page:N`). Copie le jeton entre crochets tel que `carte_fts` le
 rend ; un espace dans le nom de fichier reste dans le crochet, jamais de chemin

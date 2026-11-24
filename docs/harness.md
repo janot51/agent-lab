@@ -208,10 +208,10 @@ collègue : on le sélectionne dans le menu, on ne le cache pas.
 
 | Agent | Mode (repli `0`) | Modèle | Écrit | Exécute |
 |---|---|---|---|---|
-| `eliza` | primary | Albert DeepSeek V4 Flash | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py` | Siège quotidien. Persona. `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
+| `eliza` | primary | Albert DeepSeek V4 Flash | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `output/**/*.json`, `output/**/*.csv`, `analysis/**/*.py` | Siège quotidien. Persona. `task` vers `ingest` / `deliver` / `qa`. Image : `doc_describe_image`, pas `task` `vision` |
 | `chef` | primary | Albert DeepSeek V4 Flash | idem | Doublon de démo, sans persona. Mêmes droits et même carte |
 | `ingest` | all | Albert DeepSeek V4 Flash | `extracts/` seulement | `doc_extract`. Repli `extract.py` lancé une fois |
-| `deliver` | all | Albert DeepSeek V4 Flash | `output/` seulement (pas `extracts/**`) | `doc_write_docx` / `_xlsx` / `_pdf`. Repli `write_office.py` lancé une fois |
+| `deliver` | all | Albert DeepSeek V4 Flash | `output/**/*.md`, `output/**/*.json`, `output/**/*.csv` (pas `extracts/**`) | `doc_write_docx` / `_xlsx` / `_pdf`. Repli `write_office.py` lancé une fois |
 | `qa` | all | Albert DeepSeek V4 Flash | **rien** | **rien** |
 | `vision` | all | Albert Gemma 4 31B (entrée image) | **rien** | **rien** ; lit un PNG déjà là |
 | `grok` | primary | `MODEL_GROK` (`xai/…`), absent si vide | `NOTES.md`, `AGENTS.md`, `output/**/*.md`, `analysis/**/*.py`. Lit le dépôt du harnais, ne l'écrit pas | Siège d'essai dans le dossier ouvert. Pas de `task`. Mail, wiki et autres affaires refusés |
