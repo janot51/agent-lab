@@ -79,6 +79,13 @@ MODEL_VISION=albert/gemma-4-31b-it
 
 `MODEL_QWEN_THINK` n'est pas un drapeau Kilo. Sur vLLM / SGLang, `enable_thinking`
 se règle dans le template de chat. Demande à l'administrateur **deux Model IDs**.
+Puis `.\install.ps1 -ApplyConfig`. `LAB_ALBERT_URL` et `LAB_GATEWAY_URL`
+remplacent un `A-RENSEIGNER` ou le seed Albert que Kilo a posé au premier
+lancement (`albert.api.etalab.gouv.fr`). Une URL déjà choisie dans `kilo.jsonc`
+n'est pas écrasée : le rapport `--apply` le dit. Ce n'est pas une substitution
+live : Kilo ne relit pas le `.env` pour ces URL (contrairement à
+`ALBERT_API_KEY`).
+
 `LAB_GATEWAY_URL` et `LAB_LLM_API_KEY` restent requis pour l'extraction VLM et
 `doc_describe_image` sur un `MODEL_VISION` nu. `MODEL_*` Sidonie peuvent rester
 vides : `doctor` affiche alors « à renseigner » (non bloquant). Changer le modèle

@@ -181,9 +181,9 @@ pas chargée. Ne pas l'adoucir.
 | Variable | Rôle | Lue par |
 |---|---|---|
 | `AGENT_LAB_HOME` | Racine de la toolbox | installeur (setx), MCP `environment`, scripts de repli |
-| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo`, `extract.py` VLM (env puis `.env`), `doc_describe_image` (ID nu) |
+| `LAB_GATEWAY_URL` | Base OpenAI-compatible, ex. `https://host/v1` | `detect_kilo --apply` → `provider.sidonie.options.baseURL` si placeholder (sinon kilo gagne) ; `extract.py` VLM (env puis `.env`), `doc_describe_image` (ID nu) |
 | `LAB_LLM_API_KEY` | Clé Sidonie | idem |
-| `LAB_ALBERT_URL` | Base OpenAI-compatible Albert, ex. `https://host/v1` | `detect_kilo` → `provider.albert.options.baseURL` |
+| `LAB_ALBERT_URL` | Base OpenAI-compatible Albert, ex. `https://host/v1` | `detect_kilo --apply` → `provider.albert.options.baseURL` si placeholder ou seed Kilo ; une URL perso dans `kilo.jsonc` gagne |
 | `ALBERT_API_KEY` | Clé Albert (variable Windows, jamais dans le dépôt) | Kilo via `{env:ALBERT_API_KEY}`, `doc_describe_image` pour un ID `albert/…` |
 | `LAB_MODEL_VISION` | Model ID multimodal pour les pages scannées (tier VLM) | `extract.py` (env puis `.env`) |
 | `MODEL_FLASH` | ID Flash catalogue `sidonie` | `detect_kilo` → catalogue `sidonie` |

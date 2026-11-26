@@ -20,6 +20,8 @@ Ce qu'il fait, dans l'ordre
      le schema fige (indexing, flags experimental, etc.) sont conservees :
      elles ne bloquent pas l'ecriture. Une commande perso sans `template`
      (raccourci /vision avec seulement `model`) recoit un stub `$ARGUMENTS`.
+     LAB_ALBERT_URL / LAB_GATEWAY_URL remplacent un placeholder ou le seed
+     Albert de Kilo ; une URL deja choisie dans kilo.jsonc n'est pas ecrasee.
 
 Usage
 -----
@@ -53,6 +55,11 @@ SCHEMA = HOME / "config" / "kilo.schema.json"
 BASE = HOME / "config" / "kilo.base.jsonc"
 AGENTS_DIR = HOME / "agents"
 PLUGINS_DIR = HOME / "config" / "kilo-plugin"
+
+ALBERT_URL_FALLBACK = "https://A-RENSEIGNER-albert/v1"
+GATEWAY_URL_FALLBACK = "https://A-RENSEIGNER/v1"
+# Seed que Kilo pose au premier lancement si Albert marketplace est connu.
+ALBERT_KILO_MARKETPLACE_URL = "https://albert.api.etalab.gouv.fr/v1"
 
 # Agents natifs Kilo desactives par le harness.
 # Doc : https://kilo.ai/docs/customize/custom-modes
@@ -1032,10 +1039,8 @@ def substitutions() -> dict[str, str]:
         "{{PYTHON}}": python.as_posix(),
         "{{PYTHON_WEB}}": python_web.as_posix(),
         "{{PYTHON_ZOTERO}}": python_zotero,
-        "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", "https://A-RENSEIGNER/v1"),
-        "{{ALBERT_URL}}": env_value(
-            "LAB_ALBERT_URL", "https://A-RENSEIGNER-albert/v1"
-        ),
+        "{{GATEWAY_URL}}": env_value("LAB_GATEWAY_URL", GATEWAY_URL_FALLBACK),
+        "{{ALBERT_URL}}": env_value("LAB_ALBERT_URL", ALBERT_URL_FALLBACK),
         "{{LAB_LLM_API_KEY}}": env_value("LAB_LLM_API_KEY", "A-RENSEIGNER"),
         "{{MODEL_FLASH}}": env_value("MODEL_FLASH", "A-RENSEIGNER-flash"),
         "{{MODEL_QWEN}}": env_value("MODEL_QWEN", "A-RENSEIGNER-qwen"),
@@ -1465,6 +1470,94 @@ def apply_context_limits(merged: dict[str, Any]) -> list[str]:
     return notes
 
 
+def _norm_provider_url(raw: str) -> str:
+    return str(raw or "").strip().rstrip("/")
+
+
+def _env_url_is_real(raw: str) -> bool:
+    value = str(raw or "").strip()
+    return bool(value) and "A-RENSEIGNER" not in value
+
+
+def _url_is_replaceable(current: str, seeds: tuple[str, ...]) -> bool:
+    """Placeholder, fallback, ou seed Kilo : --apply a le droit d'ecrire .env."""
+    normalized = _norm_provider_url(current)
+    if not normalized or "A-RENSEIGNER" in normalized:
+        return True
+    current_fold = normalized.casefold()
+    return any(_norm_provider_url(seed).casefold() == current_fold for seed in seeds)
+
+
+def _set_provider_base_url(merged: dict[str, Any], provider: str, url: str) -> None:
+    providers = merged.setdefault("provider", {})
+    block = providers.get(provider)
+    if not isinstance(block, dict):
+        block = {}
+        providers[provider] = block
+    options = block.get("options")
+    if not isinstance(options, dict):
+        options = {}
+        block["options"] = options
+    options["baseURL"] = url
+
+
+def _provider_base_url(merged: dict[str, Any], provider: str) -> str:
+    providers = merged.get("provider")
+    if not isinstance(providers, dict):
+        return ""
+    block = providers.get(provider)
+    if not isinstance(block, dict):
+        return ""
+    options = block.get("options")
+    if not isinstance(options, dict):
+        return ""
+    return str(options.get("baseURL") or "")
+
+
+def apply_lab_provider_urls(merged: dict[str, Any]) -> list[str]:
+    """Pose LAB_ALBERT_URL / LAB_GATEWAY_URL si kilo.jsonc n'a qu'un trou.
+
+    Une URL deja choisie (hote de labo, proxy) n'est pas ecrasee. Un .env
+    vide ne remplace jamais une URL qui marche par un placeholder.
+    """
+    notes: list[str] = []
+    specs = (
+        (
+            "albert",
+            "LAB_ALBERT_URL",
+            env_value("LAB_ALBERT_URL", ""),
+            (ALBERT_URL_FALLBACK, ALBERT_KILO_MARKETPLACE_URL),
+        ),
+        (
+            "sidonie",
+            "LAB_GATEWAY_URL",
+            env_value("LAB_GATEWAY_URL", ""),
+            (GATEWAY_URL_FALLBACK,),
+        ),
+    )
+    for provider, env_name, env_raw, seeds in specs:
+        env_url = str(env_raw or "").strip()
+        current = _provider_base_url(merged, provider)
+        if not _env_url_is_real(env_url):
+            continue
+        if _norm_provider_url(current) == _norm_provider_url(env_url):
+            continue
+        if _url_is_replaceable(current, seeds):
+            _set_provider_base_url(merged, provider, env_url)
+            if current and "A-RENSEIGNER" not in current:
+                notes.append(
+                    f"{provider} baseURL : {current} -> {env_url} "
+                    f"(defaut Kilo remplace par {env_name})"
+                )
+            else:
+                notes.append(f"{provider} baseURL pose depuis {env_name}")
+            continue
+        notes.append(
+            f"{env_name} ignore : baseURL kilo.jsonc conserve ({current})"
+        )
+    return notes
+
+
 def apply_compaction_model(merged: dict[str, Any]) -> list[str]:
     notes: list[str] = []
     v = env_value("LAB_COMPACTION_MODEL", "").strip().strip("\"'")
@@ -1859,6 +1952,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
     reasoning_notes = apply_reasoning_policy(merged)
     limit_notes = apply_context_limits(merged)
     compaction_notes = apply_compaction_model(merged)
+    url_notes = apply_lab_provider_urls(merged)
     pref_path: Path | None = None
     memory_notes: list[str] = []
     pref_state = "ignoré"
@@ -1933,7 +2027,7 @@ def apply_v7(config: dict[str, Any], root: Path, force: bool) -> int:
         print("compaction :")
         for line in report_lines:
             print(f"  {line}")
-    prov_lines = provider_report(merged)
+    prov_lines = url_notes + provider_report(merged)
     if prov_lines:
         print("providers :")
         for line in prov_lines:

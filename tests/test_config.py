@@ -1406,6 +1406,8 @@ def _c0_env_neutral(monkeypatch):
         "LAB_MODEL_OUTPUT",
         "LAB_COMPACTION_MODEL",
         "KILO_DISABLE_AUTOCOMPACT",
+        "LAB_ALBERT_URL",
+        "LAB_GATEWAY_URL",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -2345,6 +2347,106 @@ def test_merge_keeps_user_disabled_providers():
         {"provider": {}, "enabled_providers": ["sidonie", "albert"]},
     )
     assert merged["disabled_providers"] == ["sidonie"]
+
+
+def test_apply_replaces_albert_placeholder_url_from_env(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_ALBERT_URL", "https://albert.lab.example/v1")
+    existing = _c0_existing()
+    existing["provider"]["albert"]["options"]["baseURL"] = (
+        detect_kilo.ALBERT_URL_FALLBACK
+    )
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["albert"]["options"]["baseURL"]
+        == "https://albert.lab.example/v1"
+    )
+    assert "albert baseURL pose depuis LAB_ALBERT_URL" in capsys.readouterr().out
+
+
+def test_apply_replaces_kilo_marketplace_albert_url_from_env(
+    tmp_path, monkeypatch, capsys
+):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_ALBERT_URL", "https://albert.lab.example/v1")
+    existing = _c0_existing()
+    existing["provider"]["albert"]["options"]["baseURL"] = (
+        detect_kilo.ALBERT_KILO_MARKETPLACE_URL
+    )
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["albert"]["options"]["baseURL"]
+        == "https://albert.lab.example/v1"
+    )
+    out = capsys.readouterr().out
+    assert "defaut Kilo remplace par LAB_ALBERT_URL" in out
+    assert detect_kilo.ALBERT_KILO_MARKETPLACE_URL in out
+
+
+def test_apply_keeps_custom_albert_url_when_env_differs(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_ALBERT_URL", "https://albert.other.example/v1")
+    existing = _c0_existing()
+    existing["provider"]["albert"]["options"]["baseURL"] = (
+        "https://albert.custom.example/v1"
+    )
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["albert"]["options"]["baseURL"]
+        == "https://albert.custom.example/v1"
+    )
+    out = capsys.readouterr().out
+    assert "LAB_ALBERT_URL ignore" in out
+    assert "https://albert.custom.example/v1" in out
+
+
+def test_apply_does_not_blank_albert_url_when_env_empty(tmp_path, monkeypatch):
+    _c0_env_neutral(monkeypatch)
+    existing = _c0_existing()
+    existing["provider"]["albert"]["options"]["baseURL"] = (
+        "https://albert.custom.example/v1"
+    )
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["albert"]["options"]["baseURL"]
+        == "https://albert.custom.example/v1"
+    )
+
+
+def test_apply_replaces_sidonie_placeholder_url_from_env(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_GATEWAY_URL", "https://gateway.lab.example/v1")
+    existing = _c0_existing()
+    existing["provider"]["sidonie"]["options"]["baseURL"] = (
+        detect_kilo.GATEWAY_URL_FALLBACK
+    )
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["sidonie"]["options"]["baseURL"]
+        == "https://gateway.lab.example/v1"
+    )
+    assert "sidonie baseURL pose depuis LAB_GATEWAY_URL" in capsys.readouterr().out
+
+
+def test_apply_keeps_custom_sidonie_url_when_env_differs(tmp_path, monkeypatch, capsys):
+    _c0_env_neutral(monkeypatch)
+    monkeypatch.setenv("LAB_GATEWAY_URL", "https://gateway.other.example/v1")
+    existing = _c0_existing()
+    existing["provider"]["sidonie"]["options"]["baseURL"] = (
+        "https://gateway.custom.example/v1"
+    )
+    code, written = _c0_apply(tmp_path, existing)
+    assert code == 0
+    assert (
+        written["provider"]["sidonie"]["options"]["baseURL"]
+        == "https://gateway.custom.example/v1"
+    )
+    assert "LAB_GATEWAY_URL ignore" in capsys.readouterr().out
 
 
 def test_merge_keeps_user_albert_options_and_limits(built: dict):

@@ -40,7 +40,8 @@
     // cle jamais ecrite ici : Kilo lit la variable ALBERT_API_KEY
     // pas de limit : la fenetre se pose par LAB_MODEL_CONTEXT
     // sans modalities image, Kilo remplace l'image par une erreur
-    // ton bloc albert existant garde ses options au merge
+    // URL : LAB_ALBERT_URL au --apply remplace un placeholder ou le seed
+    // Kilo (albert.api.etalab.gouv.fr). Une URL deja choisie n'est pas ecrasee.
     "albert": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "albert",
