@@ -303,6 +303,36 @@ export function repriseStatutEnCours(text) {
   )
 }
 
+/** Bloc REX CompAct (hors liste des reprises) — chaîne fixe, pas de LLM. */
+export const COMPACTION_REX_OPEN =
+  "Recopie tels quels, sans les reformuler, les points ouverts, les valeurs à confirmer et les lignes « En attente » ; ne les présente jamais comme conclus. " +
+  "Recopie aussi la liste des résultats déjà acquis pour ne pas refaire le travail. "
+
+export const COMPACTION_REX_PREUVES =
+  "Termine le résumé par une section « Preuves consultées » listant, recopiées telles quelles, les références au format chemin#page:N déjà utilisées ; n'en ajoute aucune qui n'a pas été réellement consultée."
+
+/** ~150 mots max pour le bloc REX seul (hors inventaire des reprises). */
+export const COMPACTION_REX_MAX_CHARS = 900
+
+export function compactionRepriseRelireHint(active) {
+  if (active?.length === 1) {
+    return (
+      `Après une compaction, relis ${active[0].rel} avant d'écrire quoi que ce soit dans le livrable. `
+    )
+  }
+  return (
+    "Après une compaction, relis output/reprise/<livrable>.md avant d'écrire quoi que ce soit dans le livrable. "
+  )
+}
+
+export function compactionRexBlock(active) {
+  const block = COMPACTION_REX_OPEN + compactionRepriseRelireHint(active) + COMPACTION_REX_PREUVES
+  if (block.length > COMPACTION_REX_MAX_CHARS) {
+    throw new Error("compaction REX block trop long")
+  }
+  return block
+}
+
 /** Contexte ajouté au résumé de compaction Kilo (reprises en cours). */
 export function compactionContext(directory) {
   try {
@@ -338,7 +368,8 @@ export function compactionContext(directory) {
       `Reprises en cours dans cette affaire : ${listing}. ` +
         "Après ce résumé, relis NOTES.md puis la reprise de la note en cours " +
         "(sinon demande laquelle à l'utilisateur) avant tout edit." +
-        " Un point « En attente » ne se traite que sur choix de l'utilisateur.",
+        " Un point « En attente » ne se traite que sur choix de l'utilisateur. " +
+        compactionRexBlock(active),
     ]
   } catch {
     return []
