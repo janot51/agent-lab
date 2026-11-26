@@ -869,6 +869,7 @@ def test_T05_incomplete_purge_blocks_profile(profile, profile_root):
 
 def test_control_cli_runs_without_pythonpath(profile, profile_root, tmp_path):
     """Vivian lance le contrôleur sans PYTHONPATH (commande documentée)."""
+    pytest.importorskip("termios")
     _add(profile, _entry("pref-cli-path", "sans PYTHONPATH"))
     rid = profile.forget_entry_prepare("pref-cli-path")
     snap = ReviewStore(profile_root).load(rid)

@@ -4,7 +4,8 @@
 # Python >= 3.11, wheels disponibles pour 3.11 / 3.12 / 3.13 win_amd64.
 
 pymupdf>=1.25,<2            # AGPL-3 : pages, sondage texte, tableaux, rasterisation, Story->PDF
-pymupdf4llm>=0.0.17         # AGPL-3 : PDF -> Markdown par page
+pymupdf4llm>=0.0.17,<2      # AGPL-3 : PDF -> Markdown par page (2.0 est un stub vide, incompatible 1.x)
+pymupdf-layout>=1.25,<2     # AGPL-3 : moteur ONNX, meme ligne que pymupdf (evite l'orphelin 2.x)
 python-calamine>=0.3        # MIT   : lecture xlsx/xlsm/xlsb/xls/ods, rapide, pas de LibreOffice
 openpyxl>=3.1               # MIT   : ECRITURE xlsx uniquement
 python-docx>=1.1            # MIT   : lecture + ecriture docx

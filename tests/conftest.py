@@ -8,6 +8,11 @@ from pathlib import Path
 
 import pytest
 
+# Avant tout sous-processus : une console Windows cp1252 decode mal COHÉRENT
+# et refuse →. Les tests qui n'utilisent pas run_script heritent quand meme.
+os.environ.setdefault("PYTHONUTF8", "1")
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 HOME = Path(__file__).resolve().parent.parent
 GENERATED = HOME / "tests" / "fixtures" / "generated"
 

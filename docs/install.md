@@ -1,7 +1,9 @@
 # Installation
 
 Pour qui : première machine, ou nouveau PC de travail. Compte 15 à 30 minutes
-la première fois, 5 minutes ensuite.
+la première fois si Edge ou Chrome est déjà là. Chromium Playwright (~330 Mo)
+et `-SelfTest` (pytest souvent autour de 10 minutes) allongent ce délai.
+Ensuite, 5 minutes.
 
 ## Prérequis
 
@@ -41,6 +43,12 @@ L'installeur :
 5. Si `-SelfTest` : fabrique les fixtures, lance pytest, lance le smoke MCP
 6. Construit la config Kilo dans `config/build/` **sans l'écrire** dans Kilo
 7. Lance `doctor.py`
+
+`-SelfTest` n'a pas besoin de `.env`, de Node.js ni de `SCIX_API_TOKEN`.
+Ces trois-là servent au gateway et à `-InstallWeb`. Si ni Edge ni Chrome n'est
+installé, l'installeur télécharge Chromium (~330 Mo). Un 403 « Noncompliant
+action » sur les miroirs Microsoft (`dbazure`, `prss.microsoft.com`) est un
+WARN : le téléchargement reprend sur `cdn.playwright.dev` et l'install continue.
 
 Ne copie pas un `.venv` d'une machine à l'autre : les versions de Python
 diffèrent. Relance l'installeur.

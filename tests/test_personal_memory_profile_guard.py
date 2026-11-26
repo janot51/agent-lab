@@ -386,6 +386,7 @@ def test_names_file_utf8_sig_refreshes(tmp_path, monkeypatch, profile):
 
 
 def test_control_prints_empty_names_warning(profile, profile_root, monkeypatch):
+    pytest.importorskip("termios")
     monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES", raising=False)
     monkeypatch.delenv("AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE", raising=False)
     monkeypatch.setenv("AGENT_LAB_MEMORY_PROJECT_ROOT", str(profile_root))

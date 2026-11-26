@@ -1555,7 +1555,11 @@ def test_context_limits_empty_writes_nothing(tmp_path, monkeypatch):
     assert code == 0
     for pname, block in existing["provider"].items():
         for mid, entry in block["models"].items():
-            assert written["provider"][pname]["models"][mid] == entry
+            written_entry = written["provider"][pname]["models"][mid]
+            if "limit" in entry:
+                assert written_entry["limit"] == entry["limit"]
+            else:
+                assert "limit" not in written_entry
     config, _ = detect_kilo.build_config()
     for model in config["provider"]["sidonie"]["models"].values():
         assert "limit" not in model
@@ -1588,14 +1592,20 @@ def test_compaction_model_env(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LAB_COMPACTION_MODEL", "albert/inconnu")
     code, written = _c0_apply(tmp_path, existing3)
     assert code == 0
-    assert written["agent"]["compaction"] == {"model": "sidonie/GLM-5.3-Flash"}
+    # Modele inchange. GLM recoit variant none (politique d'effort), pas un
+    # changement de LAB_COMPACTION_MODEL.
+    kept = written["agent"]["compaction"]
+    assert kept["model"] == "sidonie/GLM-5.3-Flash"
+    assert kept["variant"] == "none"
     assert "absent du catalogue" in capsys.readouterr().out
 
     existing4 = _c0_existing()
     existing4["agent"] = {"compaction": {"model": "sidonie/GLM-5.3-Flash"}}
     monkeypatch.delenv("LAB_COMPACTION_MODEL", raising=False)
     code, written = _c0_apply(tmp_path, existing4)
-    assert written["agent"]["compaction"] == {"model": "sidonie/GLM-5.3-Flash"}
+    kept = written["agent"]["compaction"]
+    assert kept["model"] == "sidonie/GLM-5.3-Flash"
+    assert kept["variant"] == "none"
 
     existing5 = _c0_existing()
     code, written = _c0_apply(tmp_path, existing5)

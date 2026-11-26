@@ -152,7 +152,8 @@ foreach ($attempt in 1, 2, 3) {
     if ($attempt -lt 3) { Start-Sleep -Seconds 2 }
 }
 if ($pairExit -ne 0) {
-    $fix = "$VenvPy -m pip install --force-reinstall pymupdf pymupdf4llm"
+    # Sans borne, pip reprend pymupdf4llm 2.0 (stub vide) tant que pymupdf reste <2.
+    $fix = "$VenvPy -m pip uninstall -y pymupdf-layout pymupdf4llm pymupdf; $VenvPy -m pip install `"pymupdf4llm>=0.0.17,<2`""
     if ("$pair" -match 'onnxruntime|DLL load|Descripteur non valide|invalid handle') {
         $fix = "fermer Kilo et Cursor (le MCP tient la DLL), puis $VenvPy -m pip install --force-reinstall onnxruntime"
     }
@@ -320,6 +321,9 @@ Install-VscodeCiteExtension
 # --------------------------------------------------------------------------- #
 Step 5 "Auto-test"
 if ($SelfTest) {
+    # Console francaise (cp1252) : sans ceci pytest voit COHÉRENT comme COH?RENT.
+    $env:PYTHONUTF8 = '1'
+    $env:PYTHONIOENCODING = 'utf-8'
     & $VenvPy (Join-Path $Home_ 'tests\fixtures\make_fixtures.py') | Out-Null
     & $VenvPy -m pytest (Join-Path $Home_ 'tests') -q -p no:cacheprovider
     if ($LASTEXITCODE -ne 0) { Die "la suite de tests echoue" "$VenvPy -m pytest tests -q   pour le detail" }

@@ -807,7 +807,8 @@ def test_quality_json_schema(extracted: Path):
     )
     assert set(quality) == QUALITY_KEYS
     assert quality["tool"] == "extract.py"
-    assert quality["version"] == "2.0.1"
+    extract = _load_extract()
+    assert quality["version"] == extract.VERSION
     assert Path(quality["root"]) == extracted.resolve()
     assert quality["files"] >= 8
     methods = quality["pages_by_method"]

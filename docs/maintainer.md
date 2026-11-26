@@ -65,8 +65,13 @@ Les rejouer après tout changement de permissions, de skills ou de MCP.
 
 ## Pièges déjà payés, à ne pas réintroduire
 
-- **`pymupdf` et `pymupdf4llm` doivent avoir la même version.** Un upgrade
-  partiel casse l'import. `doctor.py` le contrôle. `install.ps1` aussi.
+- **`pymupdf` et `pymupdf4llm` doivent avoir la même version, et rester en 1.x.**
+  Un upgrade partiel casse l'import. `pymupdf4llm` 2.0 est un stub vide
+  (migration vers pymupdf 2.x) : sans borne `<2` dans `requirements.txt`, pip
+  le choisit alors que `pymupdf` reste `<2`, et l'import échoue. Un
+  `--force-reinstall pymupdf pymupdf4llm` sans borne rejoue le même couple.
+  Correctif : désinstaller `pymupdf-layout`, `pymupdf4llm`, `pymupdf`, puis
+  `pip install "pymupdf4llm>=0.0.17,<2"`. `doctor.py` et `install.ps1` le disent.
   `pymupdf_layout` tire `onnxruntime` : un `pip install` pendant que le MCP
   tient la DLL échoue en `Descripteur non valide`. L'installeur retente 3 fois.
   Le venv est souvent Anaconda (`py -3.12` le choisit). pip onnxruntime a

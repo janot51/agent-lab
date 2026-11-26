@@ -66,9 +66,10 @@ else
     || die "pip a echoue" "derriere un proxy : exporter HTTPS_PROXY, ou utiliser --offline"
 fi
 # pymupdf4llm refuse de s'importer si sa version differe de celle de pymupdf.
+# Sans borne, pip reprend pymupdf4llm 2.0 (stub vide) tant que pymupdf reste <2.
 PAIR="$("$VENV_PY" -c 'import pymupdf, pymupdf4llm; print(pymupdf.__version__, pymupdf4llm.VERSION)' 2>&1)" \
   || die "pymupdf et pymupdf4llm ne s'importent pas ensemble : $PAIR" \
-        "$VENV_PY -m pip install --force-reinstall pymupdf pymupdf4llm"
+        "$VENV_PY -m pip uninstall -y pymupdf-layout pymupdf4llm pymupdf && $VENV_PY -m pip install 'pymupdf4llm>=0.0.17,<2'"
 ok "installees (pymupdf/pymupdf4llm $PAIR)"
 
 # Navigateur pour mermaid : Chrome/Edge systeme, sinon Chromium Playwright.
@@ -106,6 +107,9 @@ fi
 
 step 5 "Auto-test"
 if [ "$SELF_TEST" -eq 1 ]; then
+  # Meme garde que Windows : les scripts ecrivent de l'UTF-8 (COHÉRENT, fleches).
+  export PYTHONUTF8=1
+  export PYTHONIOENCODING=utf-8
   "$VENV_PY" "$HOME_DIR/tests/fixtures/make_fixtures.py" >/dev/null
   "$VENV_PY" -m pytest "$HOME_DIR/tests" -q -p no:cacheprovider \
     || die "la suite de tests echoue" "$VENV_PY -m pytest tests -q   pour le detail"

@@ -202,10 +202,24 @@ def check_sitecustomize(doc: Doctor) -> None:
     )
 
 
+def _pymupdf_line_fix() -> str:
+    """Purge la ligne 1.x/2.x melangee, puis reprend pymupdf4llm <2.
+
+    pymupdf4llm 2.0 est un stub vide. Un force-reinstall sans borne haute
+    re-resout ce stub tant que pymupdf reste <2.
+    """
+    py = venv_python()
+    return (
+        f'"{py}" -m pip uninstall -y pymupdf-layout pymupdf4llm pymupdf && '
+        f'"{py}" -m pip install "pymupdf4llm>=0.0.17,<2"'
+    )
+
+
 def check_pymupdf_pairing(doc: Doctor) -> None:
     """pymupdf4llm refuse de s'importer si sa version ne correspond pas
     EXACTEMENT a celle de pymupdf. C'est le piege d'installation le plus
-    probable : un pip install --upgrade partiel suffit a tout casser."""
+    probable : un pip install --upgrade partiel suffit a tout casser.
+    L'autre piege : pymupdf4llm sans borne haute resolu en stub 2.0."""
     try:
         prepare_native_dll_search()
         import pymupdf
@@ -216,14 +230,11 @@ def check_pymupdf_pairing(doc: Doctor) -> None:
             "Versions pymupdf et pymupdf4llm identiques",
             same,
             f"pymupdf {pymupdf.__version__} / pymupdf4llm {pymupdf4llm.VERSION}",
-            fix=(
-                f'"{venv_python()}" -m pip install --force-reinstall '
-                '"pymupdf==<version>" "pymupdf4llm==<meme version>"'
-            ),
+            fix=_pymupdf_line_fix(),
         )
     except Exception as exc:
         msg = str(exc)
-        fix = f'"{venv_python()}" -m pip install -r requirements.txt'
+        fix = _pymupdf_line_fix()
         if "onnxruntime" in msg or "DLL load" in msg:
             fix = (
                 f'fermer Kilo et Cursor, puis "{venv_python()}" '
@@ -250,7 +261,7 @@ def check_onnx_models(doc: Doctor) -> None:
             "Modeles de mise en page ONNX embarques",
             len(models) >= 5,
             f"{len(models)} modeles, {size} Mo dans {root}" if models else "absents",
-            fix=f'"{venv_python()}" -m pip install --force-reinstall pymupdf pymupdf4llm',
+            fix=_pymupdf_line_fix(),
             critical=False,
         )
     except Exception as exc:

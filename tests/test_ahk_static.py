@@ -159,6 +159,17 @@ def test_install_ps1_install_web_uses_npm_cmd():
     assert "ExecutionPolicy" in text
 
 
+def test_requirements_keep_pymupdf_line_1():
+    """pymupdf4llm 2.0 est un stub : sans borne haute, pip casse l'install 1.x."""
+    req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert "pymupdf4llm>=0.0.17,<2" in req
+    assert "pymupdf-layout>=1.25,<2" in req
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "--force-reinstall pymupdf pymupdf4llm" not in text
+    assert "pymupdf4llm>=0.0.17,<2" in text
+    assert "pip uninstall -y pymupdf-layout pymupdf4llm pymupdf" in text
+
+
 def test_install_ps1_pymupdf_check_does_not_redirect_stderr():
     text = INSTALL.read_text(encoding="utf-8")
     assert 'pymupdf4llm.VERSION)" 2>&1' not in text

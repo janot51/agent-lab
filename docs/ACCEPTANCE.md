@@ -204,7 +204,7 @@ commiter ça, même dans un zip d'archive.
 |---|---|---|
 | 1 | MCP down ou skills non chargées | [depannage.md](depannage.md) ; `doctor.py` ; `skills.paths` |
 | 2 | Dialecte hérité | Accepté. Compenser par 1 et 5 |
-| 3 | Modèles ONNX absents ou `use_layout` cassé | `pip install --force-reinstall pymupdf pymupdf4llm` |
+| 3 | Modèles ONNX absents ou `use_layout` cassé | `pip uninstall -y pymupdf-layout pymupdf4llm pymupdf` puis `pip install "pymupdf4llm>=0.0.17,<2"` |
 | 4 | Gateway sans images | Laisser le VLM éteint |
 | 5 | `edit` trop large, ou trop étroit | Permissions de l'agent `chef` / `deliver` |
 | 6 | Agent qui code un DOCX | `doc_write_docx` absent du schéma de tools |

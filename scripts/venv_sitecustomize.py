@@ -10,6 +10,24 @@ import sys
 from pathlib import Path
 
 
+def _force_utf8_stdio() -> None:
+    """Console Windows cp1252 : COHÉRENT et les fleches doivent sortir en UTF-8.
+
+    MCP parle deja UTF-8. Reconfigurer un flux deja UTF-8 ne change pas le JSON.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+
+
+_force_utf8_stdio()
+
+
 def _scripts_dir() -> Path | None:
     here = Path(__file__).resolve()
     for candidate in (here.parent, *here.parents):
