@@ -36,6 +36,7 @@ bloquent pas.
 | Coller dans le CLI Kilo : rien, le TUI suggère Ctrl+Shift+V | Windows Terminal intercepte le collage ; le TUI n'écoute que Ctrl+V | Relancer via **ouvrir le chat** (Console Host). `Alt+V` aussi. `detect_kilo.py --apply` pose `tui.jsonc` |
 | `kilo.exe` introuvable depuis « Ouvrir le chat » | Extension Kilo pas installée ou hors PATH | `KILO_EXE` vers `…\kilocode.kilo-code-*\bin\kilo.exe`. Puis `install.ps1 -ApplyConfig` |
 | `kilo.exe` introuvable (Win+Alt+C) | Extension Kilo absente | `KILO_EXE` vers `kilocode.kilo-code-*\bin\kilo.exe` ; même correctif que « Ouvrir le chat » |
+| `grep` ou `glob` : erreur de transport vers GitHub (BurntSushi), ou ripgrep introuvable | L'extension Kilo n'embarque pas `rg`. Au premier grep elle lit `%USERPROFILE%\.cache\kilo\bin\rg.exe` ; s'il manque, elle télécharge GitHub. Sous Windows le PATH est ignoré | Section « Ripgrep absent », après ce tableau. Copie du `rg.exe` de VS Code, sans admin. Pas une étape de `install.ps1` |
 | Raccourci clavier (Win+Alt+A/O/C) sans effet | Conflit avec un autre logiciel, script AHK non lancé, ou AutoHotkey v2 absent | Vérifier l'icône AHK dans la zone de notification ; tester les combinaisons ou les changer en tête de `tools/agent-lab.ahk` ; `.\install.ps1 -InstallAhk` |
 | « Aucune affaire trouvée » (ajout ou chat) | Aucune fenêtre Explorateur sur une affaire et journal vide | Ouvrir l'Explorateur sur le dossier d'affaire, ou passer une fois par **Envoyer vers → agent-lab (ajouter)** |
 | Infobulle « Aucun fichier sélectionné » (Win+Alt+A) | Aucun fichier sélectionné dans l'Explorateur actif | Sélectionner un ou plusieurs fichiers, pas seulement un dossier |
@@ -108,6 +109,36 @@ bloquent pas.
 | Config Kilo « perdue » | `--apply` sans sauvegarde visible | Chercher `kilo.jsonc.bak-AAAAMMJJ-HHMMSS` à côté du fichier |
 | `--apply` refuse d'écrire : `command/<nom>` / `template` is a required property | Raccourci perso sans template | `git pull` : `--apply` ajoute un stub `$ARGUMENTS` et conserve `model`. `/vision` du harnais, lui, est écrasé (`agent: vision`) : Gemma Albert survit via `MODEL_VISION=albert/gemma-4-31b-it` et le provider `albert` déjà présent |
 | `--apply` refuse d'écrire : `additionalProperties` (`indexing`, `subagent_*`, flags `experimental`) | Schéma figé plus vieux que Kilo | `git pull` : `--apply` conserve ces clés. Ne pas les retirer à la main |
+
+## Ripgrep absent
+
+L'installeur ne pose pas ripgrep. VS Code embarque déjà un `rg.exe` pour
+Ctrl+Shift+F. Kilo ne le voit pas : à l'install le cache est vide, et le
+premier `grep` / `glob` tente un téléchargement GitHub. Sur un poste qui ne
+joint pas GitHub, copier ce binaire dans le cache Kilo. Aucun droit admin,
+aucun PATH, aucun `winget`.
+
+```powershell
+$destDir = Join-Path $env:USERPROFILE ".cache\kilo\bin"
+New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+$src = Get-ChildItem @(
+  "$env:LOCALAPPDATA\Programs\Microsoft VS Code",
+  "${env:ProgramFiles}\Microsoft VS Code"
+) -Recurse -Filter rg.exe -ErrorAction SilentlyContinue |
+  Where-Object { $_.FullName -match '\\@vscode\\ripgrep' } |
+  Select-Object -First 1
+if (-not $src) { throw "rg.exe VS Code introuvable" }
+Copy-Item $src.FullName (Join-Path $destDir "rg.exe") -Force
+& (Join-Path $destDir "rg.exe") --version
+```
+
+Une ligne `ripgrep 14.…` ou `15.…` suffit : Kilo exécute le fichier, il ne
+contrôle pas le numéro. Puis palette **Developer: Restart Extension Host**,
+ou fermer et rouvrir VS Code.
+
+Si le script dit `rg.exe VS Code introuvable`, copier `rg.exe` depuis le
+cache d'un poste où le téléchargement a déjà réussi :
+`%USERPROFILE%\.cache\kilo\bin\rg.exe`.
 
 ## Zotero ne répond pas
 

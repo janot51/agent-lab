@@ -15,6 +15,10 @@ Ensuite, 5 minutes.
   Mermaid utilise Edge ou Chrome s'ils sont déjà là ; sinon l'installeur pose
   Chromium Playwright.
 
+Ripgrep n'est pas une étape de l'installeur. Si `grep` ou `glob` échoue
+parce que GitHub est filtré, le geste sans admin est dans
+[depannage.md](depannage.md) (section « Ripgrep absent »).
+
 Dépôt privé : [https://github.com/janot51/agent-lab](https://github.com/janot51/agent-lab).
 Il te faut un compte autorisé (`gh auth login` si le clone HTTPS échoue).
 
