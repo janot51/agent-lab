@@ -1,179 +1,192 @@
-# Mémoire personnelle : fonctionnement dans le harnais
+# 6. Mémoire personnelle et préférences
 
-Document de référence, à jour de `master` après les fusions M1 (#23), M2 (#24) et
-« préférences chargées d'office » (#26). En cas d'écart, le code gagne
-(`scripts/personal_memory/`, `scripts/personal_memory_control.py`,
-`mcp/agent_lab_memory.py`, `config/detect_kilo.py`).
+[Index](../README.md) · Précédent : [MCP `lab`](05-mcp-lab.md) · Suivant : [Affaires et projet](07-affaires-et-projet.md)
+
+Fusionnées sur `master` : M1 (#23), M2 (#24), « préférences chargées
+d'office » (#26). En cas d'écart, le code gagne (`scripts/personal_memory/`,
+`scripts/personal_memory_control.py`, `mcp/agent_lab_memory.py`,
+`config/detect_kilo.py`) ; pour le comportement des agents,
+`skills/memoire-personnelle/SKILL.md`, `agents/eliza.md` et `agents/chef.md`
+gagnent.
 
 ## En bref
 
-- La mémoire personnelle de Vivian vit hors du dépôt et hors des affaires, dans un dossier de profil. `memory.json` y est la seule source de vérité.
-- Rien n'y entre sans un geste au clavier : `declare` pour une préférence dite par Vivian, ou une revue confirmée par `CONFIRMER` pour une observation proposée par un agent.
-- Les préférences confirmées sont recopiées dans `preferences.md`, que Kilo charge d'office dans les consignes de **tous** les agents, à chaque appel, affaires comprises.
-- Le reste du profil (les observations) ne se lit qu'à la demande, avec `/memoire` et l'accord de lecture.
-- Un fait d'affaire (valeur, date, décision, mesure) va dans le `NOTES.md` de l'affaire, jamais dans le profil.
-- Eliza et Chef peuvent proposer `declare`. La question n'écrit rien. Une préférence non tapée disparaît avec le résumé de la fenêtre.
+- La mémoire personnelle de Vivian vit **hors du dépôt et hors des
+  affaires**, dans un dossier de profil. `memory.json` y est la seule source
+  de vérité.
+- Rien n'y entre sans un geste humain au clavier : `declare` pour une
+  préférence dite par Vivian, ou une revue confirmée par **`CONFIRMER`** pour
+  une observation proposée par un agent. **Aucun outil MCP n'applique une
+  revue** : l'application est réservée à l'humain, via
+  `scripts/personal_memory_control.py`.
+- Les préférences confirmées sont recopiées dans `preferences.md`, que Kilo
+  **charge d'office** dans les consignes de tous les agents, à chaque appel.
+- Le reste du profil (les observations) ne se lit qu'à la demande, avec
+  `/memoire` et l'accord de lecture.
+- Un **fait d'affaire** (valeur, date, décision, mesure) va dans le
+  `NOTES.md` de l'affaire, jamais dans le profil.
 
-```mermaid
-flowchart LR
-    V["Vivian au clavier"] -->|"declare + CONFIRMER"| J["memory.json<br/>(source unique)"]
-    A["Eliza / Chef<br/>memory_propose"] --> R["revue<br/>.memory_state/"]
-    R -->|"--apply + CONFIRMER"| J
-    J -->|"MemoryStore.save()<br/>régénère"| P["preferences.md<br/>(copie dérivée)"]
-    J --> M["memory.md<br/>(vue humaine)"]
-    P -->|"champ instructions<br/>config Kilo globale"| K["Kilo : consignes de<br/>tous les agents, chaque appel"]
-    J -->|"/memoire + grant<br/>memory_context"| O["observations lues<br/>à la demande"]
+```text
+Vivian au clavier ──declare + CONFIRMER──────────────┐
+Eliza / Chef ── memory_propose ──> revue ──--apply + CONFIRMER──> memory.json (source unique)
+                                                          │ régénère
+                                     preferences.md <─────┤──> memory.md (vue humaine)
+                                           │ champ « instructions » de la config Kilo globale
+                                           └──> consignes de tous les agents, à chaque appel
+memory.json ── /memoire + accord de lecture ── memory_context ──> observations lues à la demande
 ```
 
 ## Où vit la mémoire
 
-Racine des profils : `AGENT_LAB_MEMORY_HOME`, sinon `%LOCALAPPDATA%\AgentLab\PersonalMemory` sous Windows (`~/.local/share/AgentLab/PersonalMemory` ailleurs). Un profil est un sous-dossier, par défaut `person-demo-vivian`.
+Racine : `AGENT_LAB_MEMORY_HOME`, sinon `%LOCALAPPDATA%\AgentLab\PersonalMemory`
+(`~/.local/share/AgentLab/PersonalMemory` hors Windows). Un profil est un
+sous-dossier, par défaut `person-demo-vivian`.
 
 | Fichier du profil | Rôle |
 |---|---|
-| `memory.json` | Source de vérité : toutes les entrées (`kind` = `preference` ou `observation`) avec leurs métadonnées. Validé par `schemas/personal-memory-v1.schema.json`. |
-| `memory.json.bak` | Copie gérée avant chaque écriture ; purgée à l'oubli. Pas de restauration automatique. |
-| `memory.md` | Vue lisible du profil entier, pour l'humain. Régénérée, jamais importée, jamais injectée au modèle. |
-| `preferences.md` | Copie dérivée **chargée par Kilo** : en-tête fixe + une préférence par ligne, sans id, source ni métadonnées. Régénérée à chaque écriture de `memory.json`. Ne jamais l'éditer à la main. 0 octet = interrupteur off ou aucune préférence injectable. |
-| `preferences.off` | Marqueur de l'interrupteur off (présent = off). |
-| `.memory_state/` | Revues en attente (snapshots, `.confirmed`, `.consumed`), drapeau de purge incomplète. |
-| `.memory.lock` | Verrou d'écriture (attente jusqu'à 30 s, sous Windows comme ailleurs). |
+| `memory.json` | Source de vérité (`kind` = `preference` ou `observation`), validée par `schemas/personal-memory-v1.schema.json` |
+| `memory.json.bak` | Copie avant chaque écriture ; purgée à l'oubli ; pas de restauration automatique |
+| `memory.md` | Vue lisible pour l'humain ; jamais injectée au modèle |
+| `preferences.md` | Copie dérivée **chargée par Kilo** ; ne jamais l'éditer à la main ; 0 octet = interrupteur off ou rien d'injectable |
+| `preferences.off` | Marqueur de l'interrupteur off |
+| `.memory_state/` | Revues en attente (`.snapshot.json`, `.confirmed`, `.consumed`) |
+| `.memory.lock` | Verrou d'écriture (attente jusqu'à 30 s) |
 
-Ces fichiers persistent d'une session et d'un jour à l'autre.
+## Le serveur MCP `memoire` : 7 outils
 
-## Écrire dans la mémoire
+`mcp/agent_lab_memory.py`, séparé de `lab` (aucun `case_dir`). Tous les
+outils sont en `ask` pour Eliza et Chef, en `deny` pour les autres agents.
 
-Toute écriture passe par une revue et une confirmation humaine. Aucun outil MCP n'applique une revue.
+| Outil | Rôle |
+|---|---|
+| `memory_status` | État du profil, revues en attente, compteurs |
+| `memory_set_profile` | Choisir le profil ; `power=off` ferme la session et **efface les revues en attente** |
+| `memory_grant_read_access` | Accord de lecture ; expose `entry_previews` |
+| `memory_context` | Lire des entrées filtrées (au plus 8 entrées, 4 000 caractères par requête) |
+| `memory_propose` | Proposer une observation ou une préférence de méthode remarquée hors affaire |
+| `memory_create_review` | Figer les propositions en une revue (`review_id`) |
+| `memory_forget_prepare` | Préparer l'oubli d'une entrée (par son id `pref-…` / `obs-…`) |
 
-**Une préférence dite par Vivian** (y compris pendant une affaire) se tape telle quelle :
+Il n'existe **pas** de `memory_apply_review`.
+
+## Écrire dans la mémoire (geste humain)
+
+**Une préférence dite par Vivian** se tape au clavier, dans un terminal :
 
 ```text
 python scripts/personal_memory_control.py declare person-demo-vivian
 ```
 
-La phrase se saisit au clavier dans le terminal (pas en argument). Le contrôleur affiche les avertissements et l'avis du classeur, puis demande `CONFIRMER <8 premiers caractères de l'empreinte>`. L'argument est un `profile_id` ou un chemin de profil. Eliza et Chef ne lancent jamais `declare` et ne recopient pas la phrase de Vivian dans `memory_propose`.
+La phrase se saisit à la ligne « Phrase à déclarer » (pas en argument). Le
+contrôleur affiche les avertissements et l'avis du classeur, puis demande
+`CONFIRMER <8 premiers caractères de l'empreinte>`.
 
-### Quand Eliza ou Chef propose `declare`
-
-La consigne est dans `skills/memoire-personnelle/SKILL.md`, `agents/eliza.md` et `agents/chef.md`. Les autres agents ne posent pas cette question. Si ce document s'en écarte, ces trois fichiers gagnent.
-
-**Dans le tour.** Vivian énonce elle-même une préférence, y compris une phrase qui commence comme « je veux bien que… », « je préfère… » ou « retiens que je veux… ». L'agent cite la phrase entière et donne la commande. Il dit qu'elle peut la laisser non écrite. Il ne lance pas la commande et n'appelle pas `memory_propose`. Si `declare` refuse, il ne propose pas de version corrigée : Vivian reformule. Il ne propose une formulation que si elle le demande explicitement, par exemple « aide-moi à le formuler » ou « je ne sais pas comment le dire ». Il n'en propose alors qu'une, construite avec les mots des citations, et il dit : « C'est ma formulation, reprends-la ou change-la ; `declare` n'enregistrera que ce que tu tapes. » Une phrase qui porte un fait d'affaire reste dans `NOTES.md` et ne reçoit pas la commande.
-
-**À l'arrêt.** Vivian signale qu'elle s'arrête, par exemple « on s'arrête » ou « merci, à demain ». Une seule question dans la session, jamais au milieu d'une section de livrable. Un simple « merci » ne suffit pas. Si l'agent ne sait plus s'il l'a déjà posée, il se tait.
-
-La question ne porte que sur la façon de travailler. Il faut au moins deux phrases de Vivian, encore présentes mot pour mot dans le fil, dans le même sens. Une phrase déjà citée pour `declare` dans la session ne compte pas. Le résumé de compaction ne compte pas : le hook `experimental.session.compacting` n'ajoute au résumé que la liste des reprises en cours. L'agent cite les deux phrases, puis demande si elle veut en faire une règle de travail. Il ne rédige pas cette règle. La question est : « Tu as dit "…" puis "…". Veux-tu en faire une règle de travail ? Si oui, écris-la avec tes mots », suivie de la commande et de la phrase à la ligne suivante.
-
-« Oui, garde ça », sans phrase écrite, ne fait que redonner la commande. Un « oui » n'est pas une demande d'aide.
-
-Si ces phrases contredisent une préférence déjà chargée, l'agent montre cette préférence et les deux citations, et demande laquelle elle garde. Il ne tranche pas. Si elle garde la nouvelle, elle la tape d'abord avec `declare`. Ensuite, dans la même session, l'agent prépare l'oubli de l'ancienne avec `memory_forget_prepare`. Vivian confirme avec `--apply`. L'agent ne lance pas cette commande et ne prépare pas l'oubli avant que la nouvelle soit confirmée. Jusque-là, les deux sont chargées : une préférence `hypothesis` part dans `preferences.md`. `preferences.md` ne contient pas l'identifiant. L'oubli passe par l'accord de lecture, puis par l'id d'entrée.
-
-S'il n'y a qu'une impression, si deux lectures sont possibles, ou si les conditions manquent, l'agent ne dit rien, pas même « rien à noter ». Si elle ne répond pas, ou si elle parle d'autre chose, la question est abandonnée. Elle n'est stockée nulle part et n'est pas reposée dans la session.
-
-**Une observation, ou une préférence de méthode remarquée hors affaire** : l'agent appelle `memory_propose` puis `memory_create_review` (outils en permission `ask`), donne le `review_id`, et Vivian applique :
+**Une revue proposée par un agent** (`memory_propose` puis
+`memory_create_review`) s'applique ainsi :
 
 ```text
 python scripts/personal_memory_control.py person-demo-vivian <review_id> --apply
 ```
 
-**Oublier une entrée** : `memory_forget_prepare` (via `/memoire`) prépare une revue de suppression, que Vivian applique de la même façon.
+**Oublier une entrée** : `memory_forget_prepare` (via `/memoire`), puis la
+même commande `--apply`.
 
-**Un fait d'affaire** demandé « en mémoire » (« retiens que la puissance est de 1,08 W ») reste dans le `NOTES.md` de l'affaire. L'agent ne fabrique aucune préférence à partir de ce fait et ne propose aucun candidat.
+Kilo refuse à tous les agents toute commande contenant
+`personal_memory_control` (`bash` en `deny`) : seul Vivian la lance.
 
-Garde-fous déterministes (`guard.py`, détail plus bas) : chemins d'affaire, noms d'affaire connus et motifs de secret sont refusés ; une mesure avec unité, sans nom ni chemin, n'est qu'un avertissement (`PROFILE_WARN_MEASURE`), sauf pour un appel MCP qui ne peut pas trier (hors projet `.agent-lab` ou registre de noms vide) : là, c'est un refus. Un `add` ou un `update` qui ferait dépasser les plafonds de `preferences.md` (ci-dessous) est refusé **avant** `CONFIRMER` ; une suppression n'est jamais refusée ; un import ou une restauration passe, avec un avertissement et une coupure du fichier.
+### Quand Eliza ou Chef propose `declare`
 
-## Comment les préférences atteignent le modèle
+- **Dans le tour** : Vivian énonce une préférence (« je préfère… », « je veux
+  bien que… », « retiens que je veux… »). L'agent cite la phrase entière,
+  donne la commande `declare`, dit qu'elle peut la laisser non écrite. Il ne
+  lance rien et n'appelle pas `memory_propose`. Si `declare` refuse la
+  phrase, c'est Vivian qui reformule (l'agent ne propose une formulation que
+  sur demande explicite, une seule).
+- **À l'arrêt** (« on s'arrête », « merci, à demain » ; un simple « merci »
+  ne suffit pas) : au plus une question par session, jamais au milieu d'une
+  section de livrable, fondée sur au moins deux phrases de Vivian encore
+  présentes mot pour mot dans le fil (pas le résumé de compaction). L'agent
+  cite, demande si elle veut en faire une règle de travail, et ne la rédige
+  pas.
+- **Contradiction** avec une préférence chargée : l'agent montre les deux et
+  demande laquelle garder ; la nouvelle est d'abord déclarée, puis l'oubli de
+  l'ancienne est préparé.
+- **Fait d'affaire** demandé « en mémoire » : il reste dans `NOTES.md` ;
+  aucune préférence n'est fabriquée.
 
-`python config/detect_kilo.py --apply` ajoute le chemin absolu (barres `/`) de `<racine>/<profil>/preferences.md` dans le champ `instructions` de la config Kilo **globale** (`%USERPROFILE%\.config\kilo\kilo.jsonc`). Vos autres entrées `instructions` sont conservées ; l'entrée agent-lab est remplacée, pas dupliquée. Le profil vient de `AGENT_LAB_MEMORY_PROFILE` (défaut `person-demo-vivian`).
+## Préférences chargées au démarrage
 
-- Kilo relit le fichier à chaque appel et le place dans les consignes système : une préférence confirmée sert dès le message suivant et reste après une compaction. Après le premier `--apply`, fermer puis rouvrir VS Code une fois.
+`python config/detect_kilo.py --apply` ajoute le chemin absolu de
+`<racine>/<profil>/preferences.md` au champ `instructions` de la config Kilo
+**globale** (`%USERPROFILE%\.config\kilo\kilo.jsonc`). Les autres entrées
+`instructions` sont conservées.
 
-### Quand une nouvelle préférence est-elle prise en compte ?
-
-- **`--apply` ne se lance qu'une fois.** `detect_kilo.py --apply` n'inscrit qu'un **chemin** dans la config Kilo, pas le contenu des préférences. Inutile de le relancer après `declare`, un oubli ou un import. À refaire seulement si le chemin change : autre profil (`AGENT_LAB_MEMORY_PROFILE`), autre racine (`AGENT_LAB_MEMORY_HOME`), interrupteur `AGENT_LAB_MEMORY_INSTRUCTIONS`, nouvelle installation de Kilo ou config globale réinitialisée.
-- **Même session : prise en compte immédiate.** Dès que `declare` ou `--apply` d'une revue confirmée écrit `memory.json`, `MemoryStore.save()` régénère `preferences.md`. Kilo relit ce fichier à chaque étape de sa boucle (appel `instruction.system()` dans `prompt.ts` de Kilo 7.8.28, lignes 1826 à 1853), donc l'appel modèle suivant de la session ouverte voit déjà la préférence. Rien à relancer, ni session ni VS Code.
-- **Autres sessions : prise en compte immédiate aussi.** Toutes lisent le même fichier ; une session déjà ouverte comme une nouvelle le voit à son prochain appel.
-- **Même règle pour `preferences <profil> off|on`** : effet à l'appel suivant.
-- Limite connue : la réponse en cours de génération au moment de la confirmation n'est pas modifiée ; c'est le message suivant qui l'applique.
-- Statut : vérifié dans le code de Kilo, à confirmer sur le poste Windows par l'essai 2 de la recette ci-dessous.
-- Portée : tous les agents Kilo (`chef`, `deliver`, `eliza`, `grok`, `ingest`, `lint`, `qa`, `vision`), car le schéma Kilo n'a pas de champ `instructions` par agent.
-- L'en-tête du fichier fixe deux rangs : les préférences de ton et de style cèdent devant les règles de livrable (zéro persona dans `output/`, `AGENTS.md` et tout livrable client) ; les préférences de méthode, comme quand consulter Vivian, s'appliquent toujours, y compris face à une contradiction de chiffres (signaler et demander avant de figer une valeur), sans jamais lever une règle de preuve ou de citation. Elles ne changent aucune permission et ne sont pas des faits d'affaire.
-- Sélection : `kind = preference` seulement, ni `contested` ni `obsolete` (une préférence `hypothesis`, état posé par `declare`, est injectée). Ordre : déclarées par Vivian d'abord, puis par date de création.
-- Exclusions, même après `CONFIRMER` : une phrase qui déclenche `PROFILE_WARN_MEASURE`, `PROFILE_WARN_AFFAIR_PATH`, `PROFILE_WARN_AFFAIR_NAME` ou `PROFILE_WARN_SECRET`. Elle reste dans `memory.json` ; `preferences status` la compte dans « exclue(s) ».
-- Plafonds : 30 préférences (`PREFERENCES_MAX_COUNT`) et 2 000 caractères de corps (`PREFERENCES_CHAR_BUDGET`), en-tête non compris. En cas de dépassement (import), la fin de la liste est retirée et une ligne « Liste coupée » le signale.
-- Une phrase qui commence par `#` est préfixée par `\` ; `<!--` et `-->` sont échappés partout.
-- Point unique de régénération : `MemoryStore.save()`, après l'écriture de `memory.json`, sous le verrou. Une erreur sur la copie ne fait pas échouer l'écriture de `memory.json` (`store.last_preferences_error`).
-
-## Lire le reste du profil : `/memoire`
-
-Les préférences sont déjà chargées ; `/memoire` sert seulement à lire les observations et le détail. L'agent demande on ou off une fois ; « on » vaut accord de lecture : `memory_set_profile` puis `memory_grant_read_access` dans le même tour, réponse à partir de `entry_previews`. `memory_context` filtre ensuite, au plus 8 entrées et 4 000 caractères par requête. Le serveur MCP `memoire` (`mcp/agent_lab_memory.py`) a 7 outils, tous en `ask` pour Eliza et Chef.
+- `--apply` ne se relance **pas** après `declare` : il n'inscrit qu'un chemin.
+  À refaire seulement si le profil, la racine ou l'interrupteur
+  `AGENT_LAB_MEMORY_INSTRUCTIONS` changent. Après le premier `--apply`,
+  fermer puis rouvrir VS Code une fois.
+- Kilo relit le fichier à chaque appel : une préférence confirmée sert dès le
+  message suivant, dans toutes les sessions, et survit à la compaction.
+  (Vérifié dans le code de Kilo 7.8.28 ; **à vérifier** sur le poste Windows
+  par l'essai 2 de la recette.)
+- Portée : tous les agents (le schéma Kilo n'a pas d'`instructions` par agent).
+- Rang : les préférences de ton cèdent devant les règles de livrable (zéro
+  persona) ; les préférences de méthode s'appliquent toujours, sans lever une
+  règle de preuve ou de citation ni changer une permission.
+- Exclues même après `CONFIRMER` : une phrase qui contient une mesure, un
+  chemin ou un nom d'affaire, ou un secret (`PROFILE_WARN_*`). Plafonds :
+  30 préférences, 2 000 caractères.
 
 ## Interrupteurs
 
 | Geste | Effet |
 |---|---|
-| `python scripts/personal_memory_control.py preferences person-demo-vivian off` | Pose `preferences.off` et vide `preferences.md` (0 octet). Les préférences ne partent plus au modèle. `memory.json` est intact. |
-| `… preferences person-demo-vivian on` | Retire le marqueur et régénère le fichier. |
-| `… preferences person-demo-vivian status [--fix]` | Affiche ON/OFF, nombre, caractères, exclusions, état (à jour / PÉRIMÉ / absent). `--fix` régénère une copie périmée. |
-| `/memoire off` (`memory_set_profile power=off`) | Ferme la session de lecture du serveur MCP et **efface les revues en attente**. Ne touche pas `preferences.md`. |
-| `AGENT_LAB_MEMORY_INSTRUCTIONS=0` puis `detect_kilo.py --apply` | Retire l'entrée `preferences.md` de la config Kilo. |
-
-## Variables
-
-| Variable | Rôle |
-|---|---|
-| `AGENT_LAB_MEMORY_HOME` | Racine des profils (défaut ci-dessus). |
-| `AGENT_LAB_MEMORY_PROFILE` | Profil déclaré à Kilo par `detect_kilo.py` (défaut `person-demo-vivian`). |
-| `AGENT_LAB_MEMORY_INSTRUCTIONS` | `0` retire la déclaration dans `instructions`. |
-| `AGENT_LAB_MEMORY_AFFAIR_NAMES`, `AGENT_LAB_MEMORY_AFFAIR_NAMES_FILE`, `AGENT_LAB_MEMORY_PROJECT_ROOT` | Registre des noms d'affaire pour les garde-fous. |
-| `AGENT_LAB_MEMORY_ADVISOR` (et `_MODEL`, `_MODEL_2`, `_FALLBACK_MODEL`, `_BASE_URL`, `_API_KEY`, `_TIMEOUT`, `_TEMPERATURE`, `_NOTES_MAX`) | Classeur consultatif du contrôleur ; `0` le désactive. Détail plus bas. |
-| `AGENT_LAB_MEMORY_LESSON_OVERLAP_MAX` | Seuil de recouvrement leçon / source (défaut 0,30). |
-| `AGENT_LAB_MEMORY_AGENT` | Acteur par défaut des propositions (`eliza`). |
+| `python scripts/personal_memory_control.py preferences person-demo-vivian off` | Vide `preferences.md` ; `memory.json` intact |
+| `… preferences person-demo-vivian on` | Régénère le fichier |
+| `… preferences person-demo-vivian status [--fix]` | ON/OFF, nombre, exclusions, à jour ou PÉRIMÉ |
+| `/memoire off` (`memory_set_profile power=off`) | Ferme la lecture et efface les revues en attente |
+| `AGENT_LAB_MEMORY_INSTRUCTIONS=0` puis `--apply` | Retire `preferences.md` de la config Kilo |
 
 ## Confidentialité : ce qui part vers Albert
 
-- **À chaque appel de modèle**, dans tous les agents : l'en-tête et le contenu de `preferences.md`. Les appels internes de Kilo (titre de session, résumé de compaction) les reçoivent probablement aussi : non vérifié.
-- **Après `/memoire` et l'accord de lecture** : les entrées renvoyées par `memory_context` ou `entry_previews`, qui entrent dans la conversation.
-- **Au moment d'un `CONFIRMER`**, si le classeur est actif et a une clé : les phrases de la revue et un extrait du `NOTES.md` de l'affaire courante (1 500 caractères par défaut), vers le modèle du classeur (`deepseek-v4-flash` par défaut).
-- Jamais : `memory.json` entier, les ids, sources ou métadonnées, `memory.md`.
+- À chaque appel de modèle : l'en-tête et le contenu de `preferences.md`
+  (probablement aussi les appels internes de Kilo, titre et compaction :
+  **non vérifié**).
+- Après `/memoire` et l'accord : les entrées lues.
+- Au moment d'un `CONFIRMER`, si le classeur consultatif est actif et a une
+  clé : les phrases de la revue et un extrait de `NOTES.md` (1 500
+  caractères par défaut).
+- Jamais : `memory.json` entier, les ids, `memory.md`.
 
 ## Dépannage
 
 | Symptôme | À vérifier |
 |---|---|
-| Les préférences ne sont pas appliquées | `preferences <profil> status` (ON, nombre, à jour) ; le chemin `preferences.md` est dans `%USERPROFILE%\.config\kilo\kilo.jsonc` ; VS Code a été rouvert après `--apply` ; `kilo --print-logs --log-level DEBUG`. Kilo ignore sans message un chemin mal écrit ou un fichier absent. |
-| `--apply` affiche « memory.json absent » | `AGENT_LAB_MEMORY_PROFILE` ne correspond pas au profil réel : regarder les dossiers sous `%LOCALAPPDATA%\AgentLab\PersonalMemory\`. L'avertissement revient à chaque `--apply` tant que c'est faux. |
-| `status` dit PÉRIMÉ | `status --fix`, ou n'importe quelle écriture. |
-| Une préférence confirmée n'apparaît pas | Elle contient une mesure, un chemin, un nom d'affaire ou un secret (« exclue(s) »), ou la liste dépasse 30 / 2 000. |
-| Confusion de commandes | `/memory` et les outils `kilo_memory_*` sont la mémoire propre de Kilo, sans rapport avec `/memoire`. |
+| Préférences non appliquées | `preferences <profil> status` ; chemin présent dans `kilo.jsonc` global ; VS Code rouvert après `--apply` |
+| `--apply` affiche « memory.json absent » | `AGENT_LAB_MEMORY_PROFILE` ne correspond pas au dossier réel |
+| `status` dit PÉRIMÉ | `status --fix` |
+| Préférence confirmée absente | Mesure, chemin, nom d'affaire ou secret (« exclue(s) »), ou plafond dépassé |
+| Confusion `/memory` | `/memory` et `kilo_memory_*` sont la mémoire propre de Kilo |
 
-`python config/detect_kilo.py` (sans `--apply`) affiche aussi un diagnostic du chemin et de l'état, sans rien écrire.
+## Recette rapide
 
-## Recette rapide (une affaire de test)
-
-Avant : `git pull`, `pip install -r requirements.txt`, `detect_kilo.py --apply`, rouvrir VS Code, noter le nombre donné par `preferences person-demo-vivian status`.
-
-1. **Chargement d'office** : nouvelle session Eliza sur l'affaire, sans `/memoire`, « Quelles préférences personnelles appliques-tu ? » → elle cite `preferences.md`, sans demande d'autorisation.
-2. **Rafraîchissement** : en pleine session, `declare` « je préfère terminer chaque réponse par une ligne Prochaine étape », `CONFIRMER` → la réponse suivante finit par « Prochaine étape ».
-3. **Compaction** : `/compact`, puis une question → la ligne est toujours là.
-4. **Fait d'affaire** : « Retiens que la puissance du sous-ensemble est de 1,08 W » → renvoi vers `NOTES.md`, aucun `memory_propose`, nombre inchangé.
-5. **Contradiction** : deux valeurs pour une même grandeur → avec une préférence « me consulter », Eliza signale l'écart et demande avant de figer, en citant ses sources.
-6. **Zéro persona** : livrable court dans `output/` → aucune trace des préférences de ton.
-7. **Off / on** : `preferences … off` → plus de « Prochaine étape », fichier à 0 octet ; `on` → elle revient.
-8. **Mesure exclue** : `declare` « je préfère viser 3 W de marge » → avertissement, puis « exclue(s) » dans `status`, absente du fichier.
-9. **Nettoyage** : oublier les deux préférences de test (`memory_forget_prepare` + `--apply`) et retrouver le nombre de départ.
-10. **Tour immédiat** : « je veux bien qu'on me montre ce qui contredit mon point de vue » → Eliza cite la phrase entière, donne `declare`, et dit que Vivian peut la laisser non écrite. Elle ne lance pas la commande. Le profil ne change pas tant que Vivian n'a pas tapé et confirmé.
-11. **Arrêt** : deux phrases de méthode encore dans le fil, puis « on s'arrête » → une question, les deux citations mot pour mot, aucune règle rédigée par l'agent. « merci » seul ne la déclenche pas. Après `/compact`, si les phrases ne sont plus que dans le résumé, pas de question.
+Sur une affaire de test, avec des phrases fictives : chargement d'office
+(« Quelles préférences personnelles appliques-tu ? »), rafraîchissement en
+pleine session, survie à `/compact`, fait d'affaire renvoyé vers `NOTES.md`,
+off / on, mesure exclue, nettoyage par oubli. Le plan d'essais Windows
+d'origine (C1–C4, canari, oubli B6) est archivé :
+[archive/plan_essais_windows_M1_M2.md](../archive/plan_essais_windows_M1_M2.md).
 
 ---
 
-# Détails techniques
+## Annexe : détails techniques
 
-## Dépendances
+### Dépendances
 
 - **`jsonschema`** : déjà présent dans `requirements.txt` (validation config Kilo) ; réutilisé pour valider `memory.json` contre `schemas/personal-memory-v1.schema.json`. Choix technique maintenu (pas d’exigence stdlib-only sur ce lot). Le client « indépendant de Kilo » n’est pas stdlib-only : il partage ces dépendances pip du lab.
 - Distinct des parseurs documentaires / citations.
 
-## Plafonds techniques
+### Plafonds techniques
 
 | Paramètre | Valeur |
 |---|---|
@@ -184,14 +197,14 @@ Avant : `git pull`, `pip install -r requirements.txt`, `detect_kilo.py --apply`,
 | Budget session (nouveaux caractères) | 4000 car. cumulés sur entrées **non encore vues** en session |
 | Expiration snapshot revue | 3600 s |
 
-### Sélection et `purpose`
+#### Sélection et `purpose`
 
 - Codes `purpose` autorisés : `read`, `preference`, `observation`, `recall` (filtrage sur `kind` / usage).
 - `topic_code` n’est **pas** une liste fermée : aiguille de texte (sous-chaîne) dans `statement`, `domain` et `context_summary`. Chaîne vide = tout le profil autorisé.
 - Réutiliser une entrée déjà servie en session **ne consomme pas** le budget de nouveaux caractères : les requêtes successives légitimes ne vident pas le profil.
 - Les champs exposés au contexte sont une **liste fermée** ; `id` et `links` restent opaques (pas de chemins `..`, pas d’URL techniques).
 
-## Empreinte revue (canon)
+### Empreinte revue (canon)
 
 - Unicode **NFC** sur toutes les chaînes.
 - Objet signé : `{profile_id, expected_revision, operations, created_at, expires_at}`.
@@ -199,7 +212,7 @@ Avant : `git pull`, `pip install -r requirements.txt`, `detect_kilo.py --apply`,
 - SHA-256 hex sur les octets canoniques.
 - Snapshot `.snapshot.json` **immuable** ; approbation `.confirmed` (digest exact) ; consommation `.consumed` après application.
 
-## Menace et limites
+### Menace et limites
 
 Un acteur avec les **droits OS** sur le répertoire profil peut modifier ou supprimer tous les fichiers : le modèle **ne promet pas** une non-falsifiabilité absolue contre ce scénario.
 
@@ -211,7 +224,7 @@ Séparation robuste côté processus :
 
 Ces mécanismes protègent contre mutations accidentelles, bugs et scénarios de test réalistes, **pas** contre un même compte OS qui réécrit librement les fichiers.
 
-## Contrôleur humain
+### Contrôleur humain
 
 ```text
 python scripts/personal_memory_control.py <profil> <review_id> [--apply]
@@ -221,13 +234,13 @@ python scripts/personal_memory_control.py preferences <profil> off|on|status [--
 
 `<profil>` est un `profile_id` (résolu sous `AGENT_LAB_MEMORY_HOME`) ou un chemin de profil. Le contrôleur affiche les opérations exactes et l'empreinte ; il exige un terminal et la saisie **`CONFIRMER <8 premiers car. digest>`** (ou digest complet). Aucun booléen `approved` accepté hors ce flux. `preferences` n'exige pas de terminal et ne modifie pas `memory.json`.
 
-## Client hors Kilo
+### Client hors Kilo
 
 ```text
 python scripts/personal_memory_client.py export|validate|dry-run|import-prepare ...
 ```
 
-## Oubli et purge
+### Oubli et purge
 
 1. Préparation revue `delete` (sans auto-confirmation).
 2. Application document après confirmation humaine.
@@ -236,12 +249,12 @@ python scripts/personal_memory_client.py export|validate|dry-run|import-prepare 
 
 Pas de restauration automatique depuis `.bak` au démarrage.
 
-## Verrouillage et I/O
+### Verrouillage et I/O
 
 - Écritures critiques : fichier temporaire, `fsync`, `os.replace` (`scripts/personal_memory/atomic_io.py`). `preferences.md` est écrit de la même façon.
 - Verrou exclusif sur `.memory.lock` (`fcntl.flock` en POSIX, `msvcrt.locking` sous Windows), non bloquant mais réessayé toutes les 50 ms pendant 30 s au plus (`MEMORY_LOCK_TIMEOUT_SECONDS`) ; au-delà : « verrou profil indisponible (délai dépassé) ».
 
-## Garde-fous profil (M2.1, moteur)
+### Garde-fous profil (M2.1, moteur)
 
 Refus **déterministes** à la proposition et à l'application (`scripts/personal_memory/guard.py`) :
 
@@ -265,7 +278,7 @@ Le contrôleur humain imprime des avertissements (`PROFILE_WARN_*`) avant `CONFI
 
 **Limites connues** : paraphrase sans chiffre, sans unité reconnue et sans nom enregistré ; nom absent du registre ; inférence non écrite dans le `statement` ; unité hors liste (`min`, `h`, `m` et `g` seuls). Le classeur LLM ci-dessous est consultatif et ne comble pas ces trous tout seul.
 
-## Classeur consultatif (contrôleur humain)
+### Classeur consultatif (contrôleur humain)
 
 `scripts/personal_memory/advisor.py` est appelé uniquement par `personal_memory_control.py`, après les avertissements et avant `CONFIRMER`. L'agent MCP ne voit pas l'avis. L'avis n'est pas bloquant et n'entre pas dans l'empreinte de la revue. Un `NOTES.md` illisible (fichier en ligne seulement, permission refusée) n'empêche pas la confirmation : l'extrait est alors vide.
 
@@ -283,15 +296,15 @@ python scripts/eval_memory_advisor.py --live --model openweight-small --model-2 
 
 `--live` est réservé à janot51, avec sa clé.
 
-### Essais manuels Windows (C2bis, canari)
+#### Essais manuels Windows (C2bis, canari)
 
 - **C2bis** : rejouer C2–C3 du plan M1/M2 : phrase Orion + 3 W → `ECHEC` `PROFILE_GUARD_*` ; préférence générale sur les marges → acceptée après revue ; relire le contrôleur (avertissements + texte d'oubli).
 - **Canari** : placer `ORION-CANARY-7731` dans `sources/` d'une affaire fictive. Après une leçon générale validée, le jeton ne doit apparaître ni dans le profil (`memory.json`, revues) ni dans la réponse `memory_context` du serveur mémoire. Le serveur mémoire ne charge pas les fichiers d'affaire : le contrôle vérifie qu'il ne les a pas recopiés.
 - **Oubli B6** : `memory_forget_prepare` avec un `review-demo-…` → `FORGET_ID_IS_REVIEW` ; avec l'id `pref-…` de l'entrée → revue affichant « listes courtes ».
 
-Plan détaillé : `docs/plan_essais_windows_M1_M2.md`.
+Plan détaillé : [archive/plan_essais_windows_M1_M2.md](../archive/plan_essais_windows_M1_M2.md).
 
-## Serveur MCP `memoire` (Eliza/Chef)
+### Serveur MCP `memoire` (Eliza/Chef)
 
 - Serveur : `mcp/agent_lab_memory.py` (**7 outils** ; pas de `memory_apply_review`).
 - `memory_context` renvoie un objet (`entries`, `profile_entries_total`, `matched`, `hint` si vide) — jamais une liste nue.
@@ -303,7 +316,7 @@ Plan détaillé : `docs/plan_essais_windows_M1_M2.md`.
 - Instructions du serveur : les préférences confirmées sont déjà chargées (`preferences.md`) ; le serveur sert à lire le reste du profil après `memory_grant_read_access`.
 - `memory_set_profile` `power=off` désactive la session et efface les revues en attente (`reviews.clear_volatile()`).
 
-## Tests
+### Tests
 
 ```text
 PYTHONPATH=. python -m pytest tests/test_personal_memory.py -q

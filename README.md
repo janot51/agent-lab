@@ -16,13 +16,15 @@ ce gateway.
 
 | Je suis… | Je commence ici |
 |---|---|
+| Je découvre le harnais et veux comprendre chaque pièce | **[docs/README.md](docs/README.md)** — guide par thème : usage quotidien, agents, permissions, MCP, mémoire, citations |
 | Devant une affaire, toolbox déjà posée | **[docs/usage.md](docs/usage.md)** — inventaire, carte du projet, extraction, livrable |
 | Sur une machine neuve | **[docs/install.md](docs/install.md)** — clone, `.\install.ps1 -SelfTest`, `.env`, `-ApplyConfig`, rouvrir VS Code |
 | En train de casser | **[docs/depannage.md](docs/depannage.md)** puis `doctor.py` |
-| En train de modifier le harness | **[docs/harness.md](docs/harness.md)**, **[docs/evolutions.md](docs/evolutions.md)**, **[docs/maintainer.md](docs/maintainer.md)** |
+| En train de modifier le harness | **[docs/harness.md](docs/harness.md)**, **[docs/maintainer.md](docs/maintainer.md)**, [scripts et tests](docs/guide/13-scripts-et-tests.md) |
 | En train de filmer une séance Kilo pour voir si un verrou a tenu | **[docs/film.md](docs/film.md)** — Pellicule, puis l'enquêteur dans Cursor |
 
-Index complet : [docs/README.md](docs/README.md).
+Index complet et guide par thème : [docs/README.md](docs/README.md). Export
+PDF / Word de la doc : `scripts/export_docs.py`.
 
 ## Installer en quatre commandes
 

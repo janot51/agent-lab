@@ -1,5 +1,7 @@
 # Préfixe de tokens
 
+> **Archivé le 21 novembre 2026** (refonte de la documentation). Peut être obsolète ; le code gagne. Synthèse à jour : [Budget tokens](../guide/12-budget-tokens.md).
+
 Pour qui : un agent qui reprend le coût du premier tour Kilo, sans refaire
 l'enquête. Mesure du 9 novembre 2026 au soir. Kilo 7.8.27, extension
 `kilocode.kilo-code-7.8.27-win32-x64`. Agent `eliza`, fournisseur Albert,
@@ -8,7 +10,7 @@ page diverge.
 
 Cette page remplace, pour les chiffres, la note hypothétique
 [2026-11-09-surcharge-tokens.md](2026-11-09-surcharge-tokens.md). Le tableau
-« Prompt toujours présent » de [harness.md](harness.md) dit *quand* un texte
+« Prompt toujours présent » de [harness.md](../harness.md) dit *quand* un texte
 part. Ici, *combien* il pèse. La leçon, plus bas, dit ce qu'on en a
 conclu le 9 novembre, et ce qui a été retiré du prompt. Le 10 novembre
 recadre cette leçon face à la synthèse bibliographique, et fige le défaut
@@ -698,7 +700,7 @@ lu dans l'ordre d'extinction, pas isolé serveur par serveur.
 | Levier | Verdict | Effet |
 |---|---|---|
 | Deny scalaire catalogue VS Code | Livré le 9 nov. Eliza et Chef | 20 k → 12,2 k. Grok, ingest, deliver, qa, vision gardent le catalogue |
-| Index skills, pas le corps | Déjà [harness.md](harness.md) | ~2 000 tok d'index. Raccourcir un `SKILL.md` ne change pas le « bonjour » |
+| Index skills, pas le corps | Déjà [harness.md](../harness.md) | ~2 000 tok d'index. Raccourcir un `SKILL.md` ne change pas le « bonjour » |
 | Allumage MCP, pas les descriptions | Livré le 10 nov. | `zotero` déclaré `enabled: false`. SciX et papers restent allumés. Lab reste `enabled`. Si les outils manquent, Eliza le dit |
 | Préfixe byte-identique | Déjà la leçon du 9 | 247 tok neufs par tour : phrase + `environment_details` horodaté |
 | `defer_loading` / tool search | Inatteignable ici | API Anthropic. Albert parle OpenAI. Ticket Kilo #10241 clos sans fonction |
@@ -726,7 +728,7 @@ La note bibliographique cherche moins de tokens avant la question, moins
 d'outils visibles, un préfixe stable pour le cache vLLM / llama.cpp sur
 Sidonie.
 
-[harness.md](harness.md) impose l'inverse pour `lab` : un agent choisit
+[harness.md](../harness.md) impose l'inverse pour `lab` : un agent choisit
 l'outil le moins coûteux qu'il voit. Sans `doc_extract` dans le schéma, la
 trajectoire bon marché est d'écrire un parseur. Lab à 7,3 k n'est pas un
 gras : c'est le verrou n°1.

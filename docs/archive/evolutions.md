@@ -1,7 +1,9 @@
 # Évolutions — audit 2026-09-23
 
-Pour qui : tu touches au harness dans les 90 jours. Utilisateur : [usage.md](usage.md).
-Conception d’origine : [archive/](archive/). **Le code gagne** si ce texte
+> **Archivé le 21 novembre 2026** (refonte de la documentation). Peut être obsolète ; le code gagne. Synthèse à jour : [Vue d'ensemble](../guide/01-vue-ensemble.md).
+
+Pour qui : tu touches au harness dans les 90 jours. Utilisateur : [usage.md](../usage.md).
+Conception d’origine : [archive/](../archive/). **Le code gagne** si ce texte
 diverge.
 
 Deux lectures du même dépôt le 23 septembre 2026, confrontées, puis tranchées
@@ -125,7 +127,7 @@ fil. Puis `detect_kilo.py --apply`. Vérifier que le modèle est le gateway
 maison.
 
 **Arrêt.** Une affaire se traite sans ouvrir VS Code, et l’assistant refuse
-encore d’écrire un parseur (tests 1 et 2 de [ACCEPTANCE.md](ACCEPTANCE.md) dans
+encore d’écrire un parseur (tests 1 et 2 de [ACCEPTANCE.md](../ACCEPTANCE.md) dans
 ce CLI). Si le CLI ne charge pas le `read deny` de `kilo.jsonc` : on le dit, on
 ne fork pas un desktop.
 
@@ -180,7 +182,7 @@ d’interception de `Win+E` / `Win+L` / `Win+P` / `Win+I`.
 
 ## Plus petit patch de discours (sans `extract.py`)
 
-Déjà commencé le 23 septembre : [usage.md](usage.md) décrit le siège
+Déjà commencé le 23 septembre : [usage.md](../usage.md) décrit le siège
 Explorateur, un fil, la capture-fichier.
 
 Reste côté harness, quand on touche au code :

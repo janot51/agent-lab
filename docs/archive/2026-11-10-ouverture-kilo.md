@@ -1,7 +1,9 @@
 # Ouverture lente du panneau Kilo
 
+> **Archivé le 21 novembre 2026** (refonte de la documentation). Peut être obsolète ; le code gagne. Synthèse à jour : [Budget tokens](../guide/12-budget-tokens.md#lenteur-douverture-du-panneau-kilo).
+
 Comparaison du 18 novembre (PC perso, avant et après le store `.agentlab`) :
-[2026-11-18-ouverture-kilo-temps.md](2026-11-18-ouverture-kilo-temps.md).
+[2026-11-18-ouverture-kilo-temps.md](../2026-11-18-ouverture-kilo-temps.md).
 
 Note du 10 novembre 2026. Mesures faites le jour même sur la machine
 Windows d'entreprise, PowerShell, réseau sans proxy WinHTTP. Rien n'a été

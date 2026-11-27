@@ -1,6 +1,8 @@
 # Plan d'essais Windows M1/M2 — mémoire personnelle (v3, 10/11/2026)
 
-Données fictives uniquement (profil `person-demo-vivian`, affaires Orion / Vega). Plan rédigé sur la branche de la PR #24, fusionnée dans `master` le 15/11/2026 avec M1 (#23) et les préférences chargées d'office (#26). Fonctionnement à jour : `docs/memoire-personnelle.md`.
+> **Archivé le 21 novembre 2026** (refonte de la documentation). Peut être obsolète ; le code gagne. Synthèse à jour : [Mémoire](../guide/06-memoire.md).
+
+Données fictives uniquement (profil `person-demo-vivian`, affaires Orion / Vega). Plan rédigé sur la branche de la PR #24, fusionnée dans `master` le 15/11/2026 avec M1 (#23) et les préférences chargées d'office (#26). Fonctionnement à jour : `docs/guide/06-memoire.md` (ex-`docs/memoire-personnelle.md`).
 
 Ordre : A tests automatiques → B écriture/oubli → C fuite affaire→profil et inter-affaires → D reste.
 
@@ -36,4 +38,4 @@ $env:PYTHONPATH="."
 python -m pytest tests/test_personal_memory.py tests/test_memory_mcp.py tests/test_personal_memory_profile_guard.py tests/test_memory_advisor.py tests/test_config.py -q
 ```
 
-Voir aussi `docs/memoire-personnelle.md` pour B1–B5 et D.
+Voir aussi `docs/guide/06-memoire.md` (ex-`docs/memoire-personnelle.md`) pour B1–B5 et D.

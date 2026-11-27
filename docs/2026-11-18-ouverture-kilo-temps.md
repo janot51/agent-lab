@@ -6,7 +6,7 @@ reste sur « Chargement » tant que `GET /config` n’a pas répondu.
 
 | Série | Machine | Quand | Config |
 |---|---|---|---|
-| Bureau 10 nov. | Windows entreprise, antivirus sur `git.exe` | [2026-11-10-ouverture-kilo.md](2026-11-10-ouverture-kilo.md) | Plugin qui posait un `.git` dans l’affaire. Affaire : `R&T\tests` |
+| Bureau 10 nov. | Windows entreprise, antivirus sur `git.exe` | [2026-11-10-ouverture-kilo.md](archive/2026-11-10-ouverture-kilo.md) | Plugin qui posait un `.git` dans l’affaire. Affaire : `R&T\tests` |
 | Perso avant merge | PC perso, peu de restrictions | 18 nov. ~20 h 47 | Même plugin `.git`. Dossier `C:\Users\janot\agent-lab` (vrai dépôt du harnais) |
 | Perso après merge | Même PC perso | 18 nov. ~22 h 40 | `master` `31f71f5` (store `.agentlab`, plus de `git.exe` dans le plugin). `kilo serve` à la main, `KILO_CLIENT=vscode`, `NODE_USE_SYSTEM_CA=1` |
 

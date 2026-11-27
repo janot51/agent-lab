@@ -9,6 +9,9 @@ cible:
   - config/kilo.base.jsonc
 ---
 
+> **Archivé le 21 novembre 2026** (refonte de la documentation). Peut être obsolète ; le code gagne. Synthèse à jour : [Budget tokens](../guide/12-budget-tokens.md).
+
+
 ## Mesure
 
 Les chiffres de cette note étaient une hypothèse, caractères divisés par 4.
