@@ -143,58 +143,12 @@ modification à la main : `.\suivi vues`.
 À gauche l'arborescence du projet, au centre le fichier, à droite les terminaux
 Eliza (un par affaire) et le terminal Hermès.
 
-Profil **Projet** : ajoute ces tâches à tes tâches utilisateur
-(Ctrl+Maj+P > « Tâches : Ouvrir les tâches utilisateur ») :
+Raccourcis du suivi (profil **Projet**) : **Ctrl+Alt+H** terminal Hermès,
+**Ctrl+Alt+N** notes du jour, **Ctrl+Alt+M** vue du matin. Dans une affaire ouverte
+seule (profil par défaut), **Ctrl+Alt+P** revient au projet.
 
-```json
-{
-  "label": "Hermès : suivi du projet",
-  "type": "process",
-  "command": "${env:USERPROFILE}\\agent-lab\\.venv\\Scripts\\python.exe",
-  "args": ["${env:USERPROFILE}\\agent-lab\\tools\\suivi_chat.py", "${workspaceFolder}"],
-  "problemMatcher": [],
-  "icon": { "id": "checklist", "color": "terminal.ansiMagenta" },
-  "presentation": { "panel": "dedicated", "focus": true, "reveal": "always" }
-},
-{
-  "label": "Suivi : notes du jour",
-  "type": "process",
-  "command": "${env:USERPROFILE}\\agent-lab\\.venv\\Scripts\\python.exe",
-  "args": ["${env:USERPROFILE}\\agent-lab\\scripts\\suivi.py", "ouvrir", "notes", "--depuis", "${workspaceFolder}"],
-  "problemMatcher": [],
-  "presentation": { "reveal": "silent" }
-},
-{
-  "label": "Suivi : à regarder ce matin",
-  "type": "process",
-  "command": "${env:USERPROFILE}\\agent-lab\\.venv\\Scripts\\python.exe",
-  "args": ["${env:USERPROFILE}\\agent-lab\\scripts\\suivi.py", "ouvrir", "matin", "--depuis", "${workspaceFolder}"],
-  "problemMatcher": [],
-  "presentation": { "reveal": "silent" }
-}
-```
-
-et ces raccourcis (keybindings.json du profil, dans les crochets `[ ]`) :
-
-```json
-{ "key": "ctrl+alt+h", "command": "workbench.action.tasks.runTask", "args": "Hermès : suivi du projet" },
-{ "key": "ctrl+alt+n", "command": "workbench.action.tasks.runTask", "args": "Suivi : notes du jour" },
-{ "key": "ctrl+alt+m", "command": "workbench.action.tasks.runTask", "args": "Suivi : à regarder ce matin" }
-```
-
-Profil **par défaut** (affaires) : « Retour au projet » sans chemin en dur,
-valable pour tous les projets (même nom de tâche, Ctrl+Alt+P inchangé) :
-
-```json
-{
-  "label": "Retour au projet",
-  "type": "process",
-  "command": "${env:USERPROFILE}\\agent-lab\\.venv\\Scripts\\python.exe",
-  "args": ["${env:USERPROFILE}\\agent-lab\\scripts\\suivi.py", "projet", "--ouvrir", "--depuis", "${workspaceFolder}"],
-  "problemMatcher": [],
-  "presentation": { "reveal": "silent" }
-}
-```
+Le texte à coller, les deux profils et l'installation sur un autre PC :
+[vscode-cockpit.md](vscode-cockpit.md).
 
 L'onglet **Contrôle de source** montre ligne par ligne ce qui a été écrit dans
 `0.Suivi` : c'est là que tu relis ce qu'Hermès a ajouté.

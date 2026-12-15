@@ -316,6 +316,9 @@ Actions, décisions, notes en vrac et état des sujets du projet entier vivent
 dans un dossier `0.Suivi` à la racine, hors carte et hors affaire. Hermès y
 trie les notes ; Eliza n’y touche pas. Voir [suivi.md](suivi.md).
 
+Raccourcis VS Code (Eliza, Hermès, suivi, retour au projet) et leur installation :
+[vscode-cockpit.md](vscode-cockpit.md).
+
 Cinq règles, les mêmes que le métier (spec et ICD d’un côté, définition et
 justification de l’autre, rapport d’essai à part, contrat à part) :
 
