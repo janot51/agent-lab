@@ -5,7 +5,7 @@ Pour qui : tu fais évoluer le suivi de projet (`scripts/suivi.py`,
 le lire d'abord, il fixe le vocabulaire (notes, actions, décisions, sujets, tri).
 
 État au 2026-12-15 : première version, branche `suivi-projet`. Script et lanceur
-testés (`tests/test_suivi.py`, 21 tests). Sujets = affaires détectées automatiquement. Lancement réel d'Hermès **non testé**.
+testés (`tests/test_suivi.py`, 22 tests). Sujets = affaires détectées automatiquement. Lancement réel d'Hermès **non testé**.
 
 ---
 
@@ -57,7 +57,10 @@ constante `LANCEUR_CMD`, en ASCII et CRLF (cmd.exe lit mal un `.cmd` en LF :
 symptôme vu, `'em' n'est pas reconnu` sur une ligne `rem`). De même `suivi.sh`,
 constante `LANCEUR_SH`, ASCII et LF, pour bash : Hermès exécute ses commandes dans un
 bash (MSYS) où `.\suivi` donne « command not found » (exit 127). `lanceurs` réécrit les
-deux dans un suivi existant.
+deux dans un suivi existant. Chemins en forme `C:/...` (jamais `/c/...`) : le bash d'Hermès
+ne convertit pas les arguments, et `python.exe` lisait `/c/Users/...` comme
+`D:\c\Users\...` (lecteur courant). Test : `test_lanceur_bash_sans_conversion_de_chemins`
+(Git Bash + `MSYS_NO_PATHCONV=1`).
 
 **Git** : `git_exe()` prend le `git` du PATH sauf s'il est dans `WindowsApps` (Hermès
 y place le sien ; le lancer échoue en `PermissionError: WinError 5`), et retombe alors

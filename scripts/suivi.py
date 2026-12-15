@@ -62,7 +62,9 @@ exit /b 3
 LANCEUR_SH = """#!/bin/sh
 # Lance agent-lab scripts/suivi.py depuis bash. PowerShell ou cmd : .\\suivi
 LAB="${AGENT_LAB_HOME:-$USERPROFILE/agent-lab}"
-if command -v cygpath >/dev/null 2>&1; then LAB=$(cygpath -u "$LAB"); fi
+# Forme C:/... : comprise par bash ET par python.exe. Pas de /c/... : certains
+# bash (celui d'Hermes) ne le convertissent pas et Windows lit D:\\c\\... .
+LAB=$(printf '%s' "$LAB" | tr '\\\\' '/' | sed 's#^/\\([A-Za-z]\\)/#\\1:/#')
 PY="$LAB/.venv/Scripts/python.exe"
 [ -f "$PY" ] || PY=python
 if [ ! -f "$LAB/scripts/suivi.py" ]; then

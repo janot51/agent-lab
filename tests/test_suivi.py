@@ -139,6 +139,20 @@ class TestSuivi(unittest.TestCase):
         self.assertEqual(self.d("lanceurs")[0], 0)
         self.assertEqual((self.dossier / "suivi.sh").read_bytes(), brut)
 
+    def test_lanceur_bash_sans_conversion_de_chemins(self):
+        """Le bash d'Hermes ne convertit pas /c/... : python.exe lisait D:\\c\\...
+        Rejoue avec Git Bash et MSYS_NO_PATHCONV=1."""
+        import subprocess
+        bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        if os.name != "nt" or not bash.is_file():
+            self.skipTest("Git Bash absent")
+        for home in (str(HOME), "/" + str(HOME)[0].lower() + str(HOME)[2:].replace("\\", "/")):
+            env = dict(os.environ, AGENT_LAB_HOME=home, MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
+            r = subprocess.run([str(bash), "./suivi.sh", "sujets"], cwd=self.dossier, env=env,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            self.assertEqual(r.returncode, 0, f"{home}: {r.stderr}")
+            self.assertIn("sujet", r.stdout.lower())
+
     def test_git_de_windowsapps_evite(self):
         from unittest import mock
         hermes = r"C:\Users\x\AppData\Local\Microsoft\WindowsApps\git.exe"
