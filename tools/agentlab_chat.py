@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,6 +67,85 @@ def find_kilo_exe() -> Path | None:
     return None
 
 
+# --------------------------------------------------------------------------
+# Une seule Eliza par affaire : deux `kilo -c` reprennent la meme discussion
+# et peuvent ecrire en meme temps dans NOTES.md. Un verrou par affaire, hors de
+# l'affaire (%LOCALAPPDATA%\agent-lab\eliza-ouvertes), avec le processus qui la tient.
+
+FORCER_ENV = "AGENTLAB_ELIZA_DOUBLE"
+
+
+def verrous_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "state")
+    return Path(base) / "agent-lab" / "eliza-ouvertes"
+
+
+def verrou_path(case: Path) -> Path:
+    cle = hashlib.sha1(os.path.normcase(str(case.resolve())).encode("utf-8")).hexdigest()[:16]
+    return verrous_dir() / f"{cle}.json"
+
+
+def processus_vivant(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def lire_verrou(case: Path) -> dict | None:
+    """Le verrou de l'affaire s'il est tenu par un processus vivant, sinon None."""
+    p = verrou_path(case)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        pid = int(data.get("pid", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return data if processus_vivant(pid) else None
+
+
+def ecrire_verrou(case: Path, pid: int) -> None:
+    p = verrou_path(case)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data = {"pid": pid, "affaire": str(case), "depuis": time.strftime("%Y-%m-%d %H:%M")}
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def liberer_verrou(case: Path, pid: int) -> None:
+    """Retire le verrou seulement s'il est encore a ce processus."""
+    p = verrou_path(case)
+    try:
+        if int(json.loads(p.read_text(encoding="utf-8")).get("pid", 0)) == pid:
+            p.unlink()
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
+def message_deja_ouverte(case: Path, info: dict) -> str:
+    return (
+        f"Eliza est déjà ouverte sur cette affaire ({case.name}), "
+        f"depuis {info.get('depuis', '?')} (processus {info.get('pid')}).\n"
+        "Reprends ce terminal-là : deux Eliza sur la même affaire reprennent la même "
+        "discussion et peuvent écrire en même temps dans NOTES.md.\n"
+        f"Pour en ouvrir une deuxième quand même : définir {FORCER_ENV}=1."
+    )
+
+
 def in_windows_terminal(env: dict[str, str] | None = None) -> bool:
     current = env if env is not None else os.environ
     return bool(current.get("WT_SESSION")) and not current.get("AGENTLAB_KILO_CONHOST")
@@ -94,7 +175,17 @@ def launch_kilo(
             child_env = dict(current)
             child_env["AGENTLAB_KILO_CONHOST"] = "1"
             child_env.pop("WT_SESSION", None)
-            popen([str(host), "--", *args], cwd=str(case), env=child_env)
+            proc = popen([str(host), "--", *args], cwd=str(case), env=child_env)
+            # Kilo continue dans la fenetre Console Host apres notre sortie :
+            # c'est elle qui tient le verrou (s'il est a nous).
+            pid = getattr(proc, "pid", None)
+            if isinstance(pid, int):
+                verrou = verrou_path(case)
+                try:
+                    if int(json.loads(verrou.read_text(encoding="utf-8")).get("pid", 0)) == os.getpid():
+                        ecrire_verrou(case, pid)
+                except (OSError, ValueError, TypeError, AttributeError):
+                    pass
             return 0
     proc = runner(args, cwd=str(case))
     return int(proc.returncode or 0)
@@ -128,7 +219,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 5
     detect_kilo.install_tui(kilo_config_path().parent)
-    return launch_kilo(kilo, case)
+    if not os.environ.get(FORCER_ENV):
+        info = lire_verrou(case)
+        if info is not None:
+            print(message_deja_ouverte(case, info), file=sys.stderr)
+            return 6
+    moi = os.getpid()
+    ecrire_verrou(case, moi)
+    try:
+        return launch_kilo(kilo, case)
+    finally:
+        liberer_verrou(case, moi)
 
 
 if __name__ == "__main__":

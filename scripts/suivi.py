@@ -57,6 +57,28 @@ echo agent-lab introuvable : %LAB% (definir AGENT_LAB_HOME) 1>&2
 exit /b 3
 """
 
+# Meme chose pour bash (terminal d'Hermes, Git Bash) : `./suivi.sh action ...`.
+# `.\suivi` y echoue (exit 127) : bash ne sait pas lancer un .cmd. ASCII et LF.
+LANCEUR_SH = """#!/bin/sh
+# Lance agent-lab scripts/suivi.py depuis bash. PowerShell ou cmd : .\\suivi
+LAB="${AGENT_LAB_HOME:-$USERPROFILE/agent-lab}"
+if command -v cygpath >/dev/null 2>&1; then LAB=$(cygpath -u "$LAB"); fi
+PY="$LAB/.venv/Scripts/python.exe"
+[ -f "$PY" ] || PY=python
+if [ ! -f "$LAB/scripts/suivi.py" ]; then
+  echo "agent-lab introuvable : $LAB (definir AGENT_LAB_HOME)" >&2
+  exit 3
+fi
+exec "$PY" "$LAB/scripts/suivi.py" "$@"
+"""
+
+
+def ecrire_lanceurs(dossier: Path) -> None:
+    with open(dossier / "suivi.cmd", "w", encoding="ascii", newline="\r\n") as f:
+        f.write(LANCEUR_CMD)
+    with open(dossier / "suivi.sh", "w", encoding="ascii", newline="\n") as f:
+        f.write(LANCEUR_SH)
+
 
 class Erreur(Exception):
     """Erreur a montrer telle quelle, sans trace."""
@@ -565,12 +587,27 @@ def blocs_non_traites(dossier: Path, jours: int = JOURS_NOTES) -> list[tuple[dt.
 # --------------------------------------------------------------------------
 # Git : chaque ecriture est enregistree, donc annulable
 
+GITS_STANDARD = [r"C:\Program Files\Git\cmd\git.exe", r"C:\Program Files (x86)\Git\cmd\git.exe"]
+
+
+def git_exe() -> str | None:
+    """Le git a utiliser. Celui du PATH, sauf s'il est dans WindowsApps : Hermes
+    y place le sien, et le lancer echoue (PermissionError WinError 5)."""
+    trouve = shutil.which("git")
+    if trouve and "windowsapps" not in trouve.lower():
+        return trouve
+    for c in GITS_STANDARD:
+        if Path(c).is_file():
+            return c
+    return trouve
+
+
 def git_ok(dossier: Path) -> bool:
-    return (dossier / ".git").exists() and shutil.which("git") is not None
+    return (dossier / ".git").exists() and git_exe() is not None
 
 
 def git(dossier: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(dossier), *args], capture_output=True,
+    return subprocess.run([git_exe() or "git", "-C", str(dossier), *args], capture_output=True,
                           text=True, encoding="utf-8", errors="replace")
 
 
@@ -782,8 +819,7 @@ def cmd_init(a) -> None:
         if "déjà" in str(e):
             raise
     shutil.copytree(MODELE, dossier, dirs_exist_ok=True)
-    with open(dossier / "suivi.cmd", "w", encoding="ascii", newline="\r\n") as f:
-        f.write(LANCEUR_CMD)
+    ecrire_lanceurs(dossier)
     reglages = json.loads(lire(dossier / MARQUEUR))
     reglages["projet"] = racine.name
     reglages["cree_le"] = aujourdhui().isoformat()
@@ -791,7 +827,7 @@ def cmd_init(a) -> None:
     creer_notes_du_jour(dossier)
     refaire_vues(dossier)
 
-    if shutil.which("git"):
+    if git_exe():
         git(dossier, "init", "-q")
         if not git(dossier, "config", "user.name").stdout.strip():
             git(dossier, "config", "user.name", "suivi-projet")
@@ -986,6 +1022,13 @@ def cmd_vues(a) -> None:
     dossier = trouver_suivi(a.depuis)
     refaire_vues(dossier)
     print(f"Vues refaites : {MATIN}, {PAR_SUJET}")
+
+
+def cmd_lanceurs(a) -> None:
+    dossier = trouver_suivi(a.depuis)
+    ecrire_lanceurs(dossier)
+    enregistrer(dossier, "lanceurs suivi.cmd et suivi.sh")
+    print(f"Lanceurs réécrits dans {dossier} : suivi.cmd (PowerShell, cmd), suivi.sh (bash)")
 
 
 def cmd_a_traiter(a) -> None:
@@ -1216,6 +1259,10 @@ def construire() -> argparse.ArgumentParser:
     x = sp.add_parser("ouvrir", parents=[commun], help="Ouvre un fichier du suivi dans VS Code.")
     x.add_argument("quoi", choices=["notes", "matin", "actions", "sujets", "par-sujet"])
     x.set_defaults(f=cmd_ouvrir)
+
+    x = sp.add_parser("lanceurs", parents=[commun],
+                      help="Réécrit suivi.cmd et suivi.sh (après une mise à jour d'agent-lab).")
+    x.set_defaults(f=cmd_lanceurs)
 
     x = sp.add_parser("projet", parents=[commun], help="Donne la racine du projet (et l'ouvre).")
     x.add_argument("--ouvrir", action="store_true", help="Ouvre la racine dans la fenêtre VS Code courante.")

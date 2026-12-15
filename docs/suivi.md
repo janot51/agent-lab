@@ -39,7 +39,8 @@ Eliza ne voit pas le dossier de suivi : ce n'est pas une affaire (pas de
    5_par-sujet.md           actions et décisions regroupées par sujet        (refait tout seul)
    AGENTS.md                consignes d'Hermès pour ce projet
    .hermes\skills\          compétence « trier-notes » d'Hermès
-   suivi.cmd                lance la commande depuis ce dossier : .\suivi ...
+   suivi.cmd                lance la commande depuis ce dossier : .\suivi ...  (PowerShell, cmd)
+   suivi.sh                 la même pour bash (terminal d'Hermès) : ./suivi.sh ...
    suivi.json               réglages ; sert de repère pour retrouver le dossier
 ```
 
@@ -93,7 +94,7 @@ Un jour sauté ne casse rien : les blocs non triés restent signalés 14 jours.
 
 `tools/suivi_chat.py` lance `hermes chat` dans `0.Suivi`, en reprenant la
 discussion « suivi <projet> » (comme `kilo -c` pour Eliza). Hermès y lit
-`AGENTS.md` : il propose, tu valides, il écrit par `.\suivi`, jamais directement,
+`AGENTS.md` : il propose, tu valides, il écrit par `./suivi.sh` (son terminal est bash), jamais directement,
 jamais dans les affaires.
 
 Au premier lancement, le lanceur demande à Hermès de faire confiance au dossier
@@ -120,6 +121,7 @@ Depuis `0.Suivi` : `.\suivi <commande>` (PowerShell ou cmd). D'ailleurs :
 | `.\suivi trie <empreinte>` ou `--jour 15/12` ou `--tout` | Marque des blocs comme triés |
 | `.\suivi rappel [--fenetre]` | Dit ce qui attend (fenêtre Windows avec `--fenetre`) |
 | `.\suivi annuler` | Annule la dernière écriture (répéter pour remonter) |
+| `.\suivi lanceurs` | Réécrit `suivi.cmd` et `suivi.sh` (après une mise à jour d'agent-lab) |
 | `.\suivi ouvrir notes\|matin\|actions\|sujets\|par-sujet` | Ouvre le fichier dans VS Code |
 | `.\suivi projet --ouvrir` | Ouvre la racine du projet dans la fenêtre VS Code |
 

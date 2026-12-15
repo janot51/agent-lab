@@ -168,6 +168,7 @@ projet n'est pas sur un disque partagé.
 |---|---|
 | Le raccourci ne fait rien | Mauvais profil (regarde en bas à gauche), ou fenêtre pas rechargée après modification |
 | « Aucune affaire trouvée » (E, B) | Le fichier ouvert n'est pas dans une affaire normalisée par Eliza |
+| « Eliza est déjà ouverte sur cette affaire » (E) | Voulu : une seule Eliza par affaire, sinon deux discussions écrivent en même temps dans `NOTES.md`. Reprends le terminal existant. Le verrou se libère à la fermeture d'Eliza ; un verrou laissé par un plantage est ignoré tout seul. Forcer : variable `AGENTLAB_ELIZA_DOUBLE=1` |
 | Erreur de syntaxe à l'ouverture de `keybindings.json` | Le fichier doit commencer par `[` et finir par `]` ; virgule oubliée entre deux blocs |
 | `python.exe` introuvable | agent-lab n'est pas dans `%USERPROFILE%\agent-lab`, ou `.venv` pas créé |
 | Ctrl+Alt+H : pas de réponse d'Hermès | Modèle d'Hermès injoignable ; VS Code ouvert avant la création de `ALBERT_API_KEY` (le fermer complètement) |

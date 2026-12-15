@@ -5,7 +5,7 @@ Pour qui : tu fais évoluer le suivi de projet (`scripts/suivi.py`,
 le lire d'abord, il fixe le vocabulaire (notes, actions, décisions, sujets, tri).
 
 État au 2026-12-15 : première version, branche `suivi-projet`. Script et lanceur
-testés (`tests/test_suivi.py`, 19 tests). Sujets = affaires détectées automatiquement. Lancement réel d'Hermès **non testé**.
+testés (`tests/test_suivi.py`, 21 tests). Sujets = affaires détectées automatiquement. Lancement réel d'Hermès **non testé**.
 
 ---
 
@@ -54,14 +54,22 @@ docs/suivi.md                        doc utilisatrice
 
 `suivi.cmd` n'est **pas** dans le modèle : il est écrit par `cmd_init` depuis la
 constante `LANCEUR_CMD`, en ASCII et CRLF (cmd.exe lit mal un `.cmd` en LF :
-symptôme vu, `'em' n'est pas reconnu` sur une ligne `rem`).
+symptôme vu, `'em' n'est pas reconnu` sur une ligne `rem`). De même `suivi.sh`,
+constante `LANCEUR_SH`, ASCII et LF, pour bash : Hermès exécute ses commandes dans un
+bash (MSYS) où `.\suivi` donne « command not found » (exit 127). `lanceurs` réécrit les
+deux dans un suivi existant.
+
+**Git** : `git_exe()` prend le `git` du PATH sauf s'il est dans `WindowsApps` (Hermès
+y place le sien ; le lancer échoue en `PermissionError: WinError 5`), et retombe alors
+sur `C:\Program Files\Git\cmd\git.exe`. Constaté et contourné par Hermès lui-même
+(`suivi-cli.py`, compétence trier-notes) le 2026-12-15, corrigé ici.
 
 Dossier créé dans un projet :
 
 ```
 <racine>/0.Suivi/
    1_notes/AAAA-MM-JJ.md   2_actions.md   3_sujets.md   4_matin.md   5_par-sujet.md
-   AGENTS.md   .hermes/skills/trier-notes/SKILL.md   suivi.cmd   suivi.json
+   AGENTS.md   .hermes/skills/trier-notes/SKILL.md   suivi.cmd   suivi.sh   suivi.json
    .tri.json   .gitignore   .git/
 ```
 
@@ -200,6 +208,7 @@ vers les dossiers d'affaires utilisent la forme `[x](<../chemin avec espaces>)`.
 | `trie [EMPREINTES] [--jour] [--tout]` | `cmd_traite` | .tri.json | oui |
 | `rappel [--fenetre]` | `cmd_rappel` | vues | — |
 | `annuler` | `cmd_annuler` | git revert | revert |
+| `lanceurs` | `cmd_lanceurs` | `suivi.cmd`, `suivi.sh` | oui |
 | `ouvrir notes\|matin\|actions\|sujets\|par-sujet` | `cmd_ouvrir` | — | — |
 | `projet [--ouvrir]` | `cmd_projet` | — | — |
 
@@ -271,7 +280,8 @@ Chaque test crée un projet temporaire (`projet.json`, une affaire), lance `init
 puis les commandes **depuis le dossier d'affaire** (`--depuis`), avec
 `SUIVI_DATE=2026-12-15`. Couvert : structure, formats, ids, retard, `fait`,
 ligne écrite à la main, blocs et tri, `point`, `annuler` en cascade, dates,
-code invalide, `suivi.cmd` ASCII/CRLF, modèle jamais pris pour un suivi,
+code invalide, `suivi.cmd` ASCII/CRLF, `suivi.sh` ASCII/LF et `lanceurs`, git de
+WindowsApps évité, modèle jamais pris pour un suivi,
 lanceur (commande Hermès, proposition de création avec réponse o/n).
 Sujets automatiques (classe `TestSujetsAutomatiques`) : codes, collisions,
 rôle `reference` ignoré, alignement avec `tableau.list_cases`, désignation libre
@@ -283,7 +293,11 @@ l'appel réel à Hermès.
 
 Piège d'environnement : un shell avec `NoDefaultCurrentDirectoryInExePath=1`
 (cas des agents) ne trouve pas `suivi` dans le dossier courant ; écrire `.\suivi`
-(c'est la forme documentée partout).
+(forme documentée pour PowerShell et cmd). Sous bash : `./suivi.sh`.
+
+**Compétences créées par Hermès** : règle 7 de `AGENTS.md`, il les enregistre dans le git
+du dossier de suivi. Les bonnes sont à rapatrier dans `templates/suivi/.hermes/skills/`
+après relecture (elles ne vivent sinon que dans un projet).
 
 Deux échecs de `tests/test_config.py` (provider `xai` de l'agent grok) existent
 indépendamment du suivi au 2026-12-15.

@@ -128,6 +128,30 @@ class TestSuivi(unittest.TestCase):
         self.assertTrue((self.dossier / ".hermes" / "skills" / "trier-notes" / "SKILL.md").is_file())
         self.assertTrue((self.dossier / ".git").exists() or shutil.which("git") is None)
 
+    def test_lanceur_bash(self):
+        brut = (self.dossier / "suivi.sh").read_bytes()
+        brut.decode("ascii")
+        self.assertNotIn(b"\r", brut)
+        self.assertTrue(brut.startswith(b"#!/bin/sh\n"))
+        self.assertIn(b'"$@"', brut)
+        # `lanceurs` les reecrit (mise a jour d'un suivi existant).
+        (self.dossier / "suivi.sh").unlink()
+        self.assertEqual(self.d("lanceurs")[0], 0)
+        self.assertEqual((self.dossier / "suivi.sh").read_bytes(), brut)
+
+    def test_git_de_windowsapps_evite(self):
+        from unittest import mock
+        hermes = r"C:\Users\x\AppData\Local\Microsoft\WindowsApps\git.exe"
+        standard = suivi.GITS_STANDARD[0]
+        with mock.patch.object(suivi.shutil, "which", return_value=hermes), \
+                mock.patch.object(suivi.Path, "is_file", lambda p: str(p) == standard):
+            self.assertEqual(suivi.git_exe(), standard)
+        with mock.patch.object(suivi.shutil, "which", return_value=hermes), \
+                mock.patch.object(suivi.Path, "is_file", lambda p: False):
+            self.assertEqual(suivi.git_exe(), hermes)     # rien de mieux : on garde celui-la
+        with mock.patch.object(suivi.shutil, "which", return_value=r"C:\Git\cmd\git.exe"):
+            self.assertEqual(suivi.git_exe(), r"C:\Git\cmd\git.exe")
+
     def test_le_modele_n_est_jamais_un_suivi(self):
         with self.assertRaises(suivi.Erreur):
             suivi.trouver_suivi(str(suivi.MODELE))
