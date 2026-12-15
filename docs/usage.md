@@ -310,6 +310,12 @@ sous `sources/` n’est modifié. Un `projet.json` minimal (par exemple
 `roles` et `ignore` sont lus par `tableau.py`. `carte.py` exige en revanche les
 clés habituelles de marqueur et refuse ce fichier minimal — comportement voulu.
 
+### Suivi transverse
+
+Actions, décisions, notes en vrac et état des sujets du projet entier vivent
+dans un dossier `0.Suivi` à la racine, hors carte et hors affaire. Hermès y
+trie les notes ; Eliza n’y touche pas. Voir [suivi.md](suivi.md).
+
 Cinq règles, les mêmes que le métier (spec et ICD d’un côté, définition et
 justification de l’autre, rapport d’essai à part, contrat à part) :
 

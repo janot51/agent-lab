@@ -1,0 +1,25 @@
+---
+description: Suivi transverse de projet (0.Suivi, Hermès) — lire la doc technique avant de modifier
+globs: scripts/suivi.py,tools/suivi_chat.py,templates/suivi/**,tests/test_suivi.py,docs/suivi*.md
+alwaysApply: false
+---
+
+# Suivi transverse de projet
+
+Avant toute modification de ces fichiers, lire `docs/suivi-technique.md`
+(principes, formats, commandes, pistes) puis `docs/suivi.md` (usage).
+
+Règles courtes :
+
+- Eliza n'est pas concernée : ne pas toucher `mcp/`, `agents/`,
+  `config/kilo.base.jsonc` pour le suivi.
+- Le dossier de suivi n'est jamais une affaire (pas de `sources/`, `extracts/`…).
+- `scripts/suivi.py` reste en bibliothèque standard, seule voie d'écriture,
+  chaque écriture commitée (`suivi: …`) et annulable.
+- Formats de `2_actions.md` et `3_sujets.md` : contrat documenté, tapable à la
+  main ; tout changement garde la lecture des anciennes lignes.
+- `suivi.cmd` est généré en ASCII + CRLF (constante `LANCEUR_CMD`).
+- Français simple, sans jargon, dans les messages et les noms.
+- Chaque changement : test dans `tests/test_suivi.py`, puis
+  `.\.venv\Scripts\python.exe -m pytest tests\test_suivi.py -q`, et mise à jour
+  des deux docs dans le même commit.

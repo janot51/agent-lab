@@ -12,6 +12,9 @@ scripts/stage_image.py      image du chat Kilo -> sources/images/ + sidecar prov
 scripts/render_pages.py     pages PDF ou figure (legende) -> extracts/*.pdf.pN.png
 scripts/write_office.py     I/O écriture Office / PDF
 scripts/wiki.py             Confluence lecture seule -> extracts/wiki/
+scripts/suivi.py            suivi transverse de projet (0.Suivi), stdlib, hors MCP
+tools/suivi_chat.py         lance Hermès dans 0.Suivi (pendant d'agentlab_chat.py)
+templates/suivi/            modèle copié par `suivi.py init` (AGENTS.md et skill Hermès) ; voir docs/suivi-technique.md
 mcp/agent_lab_doc.py        façade FastMCP / MCPServer 2.x, arguments scalaires
 skills/*/SKILL.md           procédures ; le `description` est le déclencheur
 agents/*.md                 frontmatter = config Kilo, corps = prompt
