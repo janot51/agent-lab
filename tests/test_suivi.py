@@ -234,6 +234,33 @@ class TestSujetsAutomatiques(unittest.TestCase):
         p.write_text(p.read_text(encoding="utf-8") + "## SRR DRE\nPaul envoie vendredi\n", encoding="utf-8")
         self.assertIn("→ sujet srr-dre", self.d("a-trier")[1])
 
+    def test_liste_dans_3_sujets(self):
+        p = self.dossier / "3_sujets.md"
+        texte = p.read_text(encoding="utf-8")
+        self.assertIn("**3 sujet(s)**", texte)
+        self.assertIn("| `srr-dre` | SRR DRE | [3.Activités/2026/130. SRR DRE](<../3.Activités/2026/130. SRR DRE>) |", texte)
+        self.assertEqual(len(suivi.lire_sujets(self.dossier)), 3)   # le tableau n'est pas lu comme sujet
+        # Une nouvelle affaire apparait au prochain rafraichissement, l'historique est garde.
+        self.d("point", "srr-dre", "revue repoussée")
+        faire_affaire(self.racine / "3.Activités" / "2026" / "170. Nouvelle")
+        self.d("vues")
+        texte = p.read_text(encoding="utf-8")
+        self.assertIn("`nouvelle`", texte)
+        self.assertIn("revue repoussée", texte)
+        self.assertEqual(texte.count(suivi.DEBUT_LISTE), 1)
+        # Les actions ne touchent pas la liste : annuler reste possible.
+        self.d("action", "a annuler", "--sujet", "srr-dre")
+        self.assertEqual(self.d("annuler")[0], 0)
+
+    def test_ancien_fichier_sans_reperes(self):
+        p = self.dossier / "3_sujets.md"
+        p.write_text("# État des sujets\n\nancien texte\n", encoding="utf-8")
+        self.d("vues")
+        texte = p.read_text(encoding="utf-8")
+        self.assertLess(texte.index(suivi.DEBUT_LISTE), texte.index("ancien texte"))
+        self.d("vues")
+        self.assertEqual(p.read_text(encoding="utf-8"), texte)
+
     def test_sujet_manuel(self):
         self.assertEqual(self.d("sujet", "srr-dre", "doublon")[0], 2)
         self.assertEqual(self.d("sujet", "budget", "Budget labo")[0], 0)

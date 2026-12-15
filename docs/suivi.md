@@ -34,7 +34,7 @@ Eliza ne voit pas le dossier de suivi : ce n'est pas une affaire (pas de
 <projet>\0.Suivi\
    1_notes\2026-12-15.md    tes notes en vrac, une page par jour
    2_actions.md             qui, quoi, pour quand ; et les décisions
-   3_sujets.md              historique daté des sujets ; sujets sans affaire
+   3_sujets.md              la liste des sujets (refaite seule), puis leur historique daté
    4_matin.md               ce qui tombe aujourd'hui, ce qui est en retard   (refait tout seul)
    5_par-sujet.md           actions et décisions regroupées par sujet        (refait tout seul)
    AGENTS.md                consignes d'Hermès pour ce projet
@@ -66,7 +66,8 @@ le lanceur propose de le créer. À la main :
 les détecte comme Eliza et `/tableau` (dossier avec `sources`, `extracts`, `output`,
 `analysis`), dans les rôles de `projet.json` hors référence. Le code vient du nom du
 dossier : `130. SRR DRE` → `srr-dre`. Une affaire créée plus tard par `/intake`
-apparaît d'elle-même. Liste : `.\suivi sujets`.
+apparaît d'elle-même. La liste est en haut de `3_sujets.md` (refaite par le script,
+code, nom, lien vers le dossier) et dans le terminal : `.\suivi sujets`.
 
 Dans tes notes et dans `--sujet`, désigne le sujet comme il te vient : `## srr-dre`,
 `## SRR DRE` ou `## 130`. Seul un sujet **sans affaire** se déclare :

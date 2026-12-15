@@ -11,7 +11,7 @@ qui travaille dans les dossiers d'affaires avec des sources citées.
 |---|---|---|
 | `1_notes/AAAA-MM-JJ.md` | Notes en vrac, une page par jour | La personne. Toi seulement par `.\suivi note`, quand elle te dicte |
 | `2_actions.md` | Actions (`A-012`) et décisions (`D-004`) | Toi, par `.\suivi action / decision / fait`, après accord |
-| `3_sujets.md` | Historique daté des sujets ; sujets sans affaire | Toi, par `.\suivi point / sujet`, après accord |
+| `3_sujets.md` | En haut, la liste des sujets (refaite par le script) ; dessous, l'historique daté et les sujets sans affaire | Le script pour la liste ; toi, par `.\suivi point / sujet`, après accord |
 | `4_matin.md`, `5_par-sujet.md` | Vues refaites par le script | Personne |
 | `suivi.json`, `.tri.json` | Réglages, blocs déjà triés | Le script |
 

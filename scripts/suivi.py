@@ -702,6 +702,45 @@ def refaire_vues(dossier: Path) -> None:
         p.extend(calmes)
         p.append("")
     _ecrire_si_change(dossier / PAR_SUJET, "\n".join(p))
+    maj_liste_sujets(dossier, sujets)
+
+
+DEBUT_LISTE = "<!-- début de la liste automatique : refaite par le script, ne pas modifier -->"
+FIN_LISTE = "<!-- fin de la liste automatique -->"
+
+
+def bloc_liste_sujets(sujets: list[Sujet]) -> str:
+    """Liste des sujets pour 3_sujets.md. Sans compteurs : le bloc ne change que
+    si une affaire apparait ou disparait, pour ne pas gener `annuler`."""
+    lignes = [DEBUT_LISTE, "", f"**{len(sujets)} sujet(s)** — chaque affaire normalisée par Eliza "
+              "en est un, plus les sujets déclarés sans affaire.", ""]
+    if sujets:
+        lignes += ["| Code | Sujet | Dossier |", "|---|---|---|"]
+        for s in sujets:
+            dossier = f"[{s.affaire}](<../{s.affaire}>)" if s.affaire else "sans affaire"
+            lignes.append(f"| `{s.code}` | {s.titre.replace('|', '/')} | {dossier} |")
+    else:
+        lignes.append("Aucune affaire normalisée trouvée dans le projet.")
+    lignes += ["", FIN_LISTE]
+    return "\n".join(lignes)
+
+
+def maj_liste_sujets(dossier: Path, sujets: list[Sujet]) -> None:
+    p = dossier / SUJETS
+    texte = lire(p)
+    bloc = bloc_liste_sujets(sujets)
+    if DEBUT_LISTE in texte and FIN_LISTE in texte:
+        avant, reste = texte.split(DEBUT_LISTE, 1)
+        apres = reste.split(FIN_LISTE, 1)[1]
+        nouveau = avant + bloc + apres
+    else:
+        # Ancien fichier sans reperes : la liste va juste sous le titre.
+        lignes = texte.split("\n")
+        k = next((i for i, l in enumerate(lignes) if l.startswith("# ")), -1)
+        nouveau = "\n".join(lignes[:k + 1] + ["", bloc] + lignes[k + 1:])
+        if not nouveau.endswith("\n"):
+            nouveau += "\n"
+    _ecrire_si_change(p, nouveau)
 
 
 def _ecrire_si_change(p: Path, texte: str) -> None:

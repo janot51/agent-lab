@@ -5,7 +5,7 @@ Pour qui : tu fais évoluer le suivi de projet (`scripts/suivi.py`,
 le lire d'abord, il fixe le vocabulaire (notes, actions, décisions, sujets, tri).
 
 État au 2026-12-15 : première version, branche `suivi-projet`. Script et lanceur
-testés (`tests/test_suivi.py`, 17 tests). Sujets = affaires détectées automatiquement. Lancement réel d'Hermès **non testé**.
+testés (`tests/test_suivi.py`, 19 tests). Sujets = affaires détectées automatiquement. Lancement réel d'Hermès **non testé**.
 
 ---
 
@@ -136,7 +136,12 @@ optionnels séparés par ` | ` (espace-barre-espace). Le texte ne contient jamai
 
 ### 3_sujets.md
 
-Ne contient que l'historique et les sujets sans affaire (§ 3 bis).
+En haut, entre `DEBUT_LISTE` et `FIN_LISTE` (commentaires HTML), la liste des sujets
+refaite par `maj_liste_sujets` à chaque `refaire_vues` : tableau code / sujet / dossier,
+**sans compteur** pour que le bloc ne change qu'à l'apparition ou la disparition d'une
+affaire (sinon `annuler` tomberait en conflit). Fichier ancien sans repères : bloc
+inséré sous le titre `# `. Le tableau n'a pas de ligne `## ` : il n'est pas relu comme
+sujet. Dessous : l'historique et les sujets sans affaire (§ 3 bis).
 
 ```
 ## srr-dre — SRR DRE

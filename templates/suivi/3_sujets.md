@@ -1,14 +1,17 @@
 # État des sujets
 
-Chaque affaire du projet est un sujet, **sans rien déclarer** : son code vient du
-nom du dossier (« 130. SRR DRE » → `srr-dre`). Liste complète : `.\suivi sujets`.
+Chaque affaire normalisée par Eliza est un sujet, **sans rien déclarer**. Son code
+vient du nom du dossier (« 130. SRR DRE » → `srr-dre`). La liste ci-dessous est
+refaite par le script ; une nouvelle affaire y apparaît d'elle-même.
 
-Ce fichier ne garde que :
-- l'**historique daté** des sujets (la section d'une affaire naît au premier point,
-  avec `.\suivi point srr-dre "texte"`) ;
-- les **sujets sans affaire**, déclarés avec `.\suivi sujet code "nom complet"`.
+<!-- début de la liste automatique : refaite par le script, ne pas modifier -->
+<!-- fin de la liste automatique -->
 
-Exemple de section :
+## Historique des sujets
+
+Sous ce titre, une section par sujet, ajoutée au premier point daté
+(`.\suivi point srr-dre "texte"`). Un sujet sans affaire se déclare avec
+`.\suivi sujet code "nom complet"`. Exemple :
 
     ## srr-dre — SRR DRE
 
