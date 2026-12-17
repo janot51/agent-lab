@@ -94,9 +94,10 @@ def test_reprendre_template_en_attente(lab_single: str, monkeypatch):
 
 
 @pytest.mark.parametrize("lab_single", ("1", "0"))
-def test_reprendre_garde_fou_eliza(monkeypatch, lab_single: str):
+def test_reprendre_ne_force_pas_de_modele(monkeypatch, lab_single: str):
     monkeypatch.setenv("LAB_SINGLE_AGENT", lab_single)
     config, _ = detect_kilo.build_config()
     cmd = config["command"]["reprendre"]
     assert cmd.get("subtask") is not True
-    assert cmd["agent"] == "eliza"
+    assert "agent" not in cmd
+    assert "model" not in cmd

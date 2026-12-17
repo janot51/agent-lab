@@ -2057,7 +2057,8 @@ def test_deliver_template_single_agent_includes_reprise(monkeypatch):
 
 def test_reprendre_command(built: dict):
     cmd = built["command"]["reprendre"]
-    assert cmd["agent"] == "eliza"
+    assert "agent" not in cmd
+    assert "model" not in cmd
     tpl = cmd["template"]
     assert "case_digest" in tpl
     assert 'kind="reprise"' in tpl
