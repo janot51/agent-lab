@@ -73,16 +73,72 @@ def find_project(start: Path) -> Path | None:
     return _find(start)
 
 
+_TOLERANT_EXT = r"pdf|docx|doc|xlsx|xls|pptx|ppt"
+_TOLERANT_PREFIX = r"(?:\.\./|\./|\.\.\\|\.\\)?"
+_TOLERANT_INNER = re.compile(
+    rf"^(?P<path>{_TOLERANT_PREFIX}(?:"
+    rf"extracts[/\\].+\.(?:{_TOLERANT_EXT})\.md"
+    rf"|sources[/\\].+\.(?:{_TOLERANT_EXT})"
+    rf"))#page[:=](?P<page>\d+)$",
+    re.IGNORECASE,
+)
+
+
+def _balanced_bracket(text: str, start: int) -> str | None:
+    """Premier crochet équilibré. Un `]` de `[n]` dans le nom ne le ferme pas."""
+    if start >= len(text) or text[start] != "[":
+        return None
+    depth = 0
+    for index in range(start, len(text)):
+        char = text[index]
+        if char in "\r\n":
+            return None
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+    return None
+
+
+def _strip_rel(path: str) -> str:
+    path = path.replace("\\", "/")
+    if path.startswith("../"):
+        return path[3:]
+    if path.startswith("./"):
+        return path[2:]
+    return path
+
+
+def _parse_tolerant(text: str) -> tuple[str, int] | None:
+    """`./`, `#page=` et `[n]` dans le nom. Même borne que le plugin cite."""
+    start = 0
+    while True:
+        index = text.find("[", start)
+        if index < 0:
+            return None
+        bracket = _balanced_bracket(text, index)
+        if bracket is None:
+            start = index + 1
+            continue
+        match = _TOLERANT_INNER.match(bracket[1:-1])
+        if match:
+            return _strip_rel(match.group("path")), int(match.group("page"))
+        start = index + 1
+
+
 def parse_cite(raw: str) -> tuple[str, int] | tuple[None, None]:
     text = (raw or "").strip()
     for pattern in _CITE_PARSE:
         match = pattern.search(text)
         if match:
             page = int(match.group("page"))
-            path = match.group("path").replace("\\", "/")
-            if path.startswith("../"):
-                path = path[3:]
+            path = _strip_rel(match.group("path"))
             return path, page
+    tolerant = _parse_tolerant(text)
+    if tolerant is not None:
+        return tolerant
     return None, None
 
 

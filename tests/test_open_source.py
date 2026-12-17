@@ -119,6 +119,41 @@ def test_acrobat_argument_list_exact(tmp_path: Path, monkeypatch):
     assert launched == [[str(fake_acrobat), "/n", "/A", "page=2", str(pdf.resolve())]]
 
 
+def test_parse_cite_dot_slash_copy_suffix_and_equals():
+    cite = (
+        "[./extracts/DRE_SRR_data_package1/"
+        "XIFU-RD-42200-00812-CNES_02_00[1].pdf.md#page=41]"
+    )
+    path, page = osrc.parse_cite(cite)
+    assert page == 41
+    assert path == (
+        "extracts/DRE_SRR_data_package1/"
+        "XIFU-RD-42200-00812-CNES_02_00[1].pdf.md"
+    )
+
+
+def test_open_pdf_with_copy_suffix(tmp_path: Path, monkeypatch):
+    case = make_case(tmp_path)
+    rel = "DRE_SRR_data_package1/XIFU-RD-42200-00812-CNES_02_00[1].pdf"
+    pdf = case / "sources" / rel
+    pdf.parent.mkdir(parents=True)
+    write_pdf(pdf)
+    fake_sumatra = tmp_path / "SumatraPDF.exe"
+    fake_sumatra.write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def popen(args):
+        launched.append(list(args))
+
+    monkeypatch.setattr(osrc, "sumatra_exe", lambda: fake_sumatra)
+    cite = f"[./extracts/{rel}.md#page=41]"
+    code, message = osrc.open_citation(case, cite, popen=popen)
+    assert code == 0, message
+    assert launched == [
+        [str(fake_sumatra), "-reuse-instance", "-page", "41", str(pdf.resolve())]
+    ]
+
+
 def test_parse_cite_path_with_spaces():
     cite = (
         "[../extracts/projet/1.Référence/020. DD/"

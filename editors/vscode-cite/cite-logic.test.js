@@ -80,6 +80,44 @@ describe('matchPdfCitationAt', () => {
     assert.ok(hit);
     assert.equal(hit.text, ECSS_UNDERSCORE);
   });
+
+  it('accepte ./ , #page= et [n] dans le nom', () => {
+    const cite =
+      '[./extracts/DRE_SRR_data_package1/XIFU-RD-42200-00812-CNES_02_00[1].pdf.md#page=41]';
+    const hit = logic.matchPdfCitationAt(cite + ' suite');
+    assert.ok(hit);
+    assert.equal(hit.page, 41);
+    assert.equal(hit.text, cite);
+    assert.equal(logic.isPdfCitation(cite), true);
+    assert.equal(logic.isPdfCitation(cite + ' '), false);
+    assert.equal(
+      logic.citeKey(cite),
+      'extracts/dre_srr_data_package1/xifu-rd-42200-00812-cnes_02_00[1].pdf.md',
+    );
+  });
+
+  it('accepte un docx en #page= avec [n]', () => {
+    const cite = '[./extracts/note[2].docx.md#page=3]';
+    const hit = logic.matchPdfCitationAt(cite);
+    assert.ok(hit);
+    assert.equal(hit.page, 3);
+    assert.equal(logic.isOfficeCitation(cite), true);
+  });
+
+  it('ne traverse pas le crochet suivant', () => {
+    const first = '[../extracts/a.pdf.md#page:1]';
+    const second = '[../extracts/b.pdf.md#page:2]';
+    const hit = logic.matchPdfCitationAt(first + second);
+    assert.equal(hit.text, first);
+    assert.equal(hit.page, 1);
+  });
+
+  it('refuse txt.md meme avec #page=', () => {
+    assert.equal(
+      logic.matchPdfCitationAt('[./extracts/note[1].txt.md#page=1]'),
+      null,
+    );
+  });
 });
 
 describe('isPdfCitation', () => {

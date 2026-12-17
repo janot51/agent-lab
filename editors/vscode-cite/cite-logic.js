@@ -2,21 +2,51 @@
 
 /** Aligné sur la branche entre crochets de check_citations.py.
  * PDF : ouverture à la page. Bureautique : ouverture du fichier.
- * Un blanc ou des parenthèses dans le chemin restent dans le crochet. */
+ * Un blanc ou des parenthèses dans le chemin restent dans le crochet.
+ * L'aperçu accepte en plus `./`, `#page=N` et un `[n]` dans le nom
+ * (copie Windows). Le crochet se ferme au premier `]` qui rééquilibre
+ * le `[` ouvrant : une citation ne peut pas en avaler une suivante. */
 const _OPEN_EXT = 'pdf|docx|doc|xlsx|xls|pptx|ppt';
-const PDF_CITE_PATTERNS = [
-  new RegExp(
-    `\\[(?:(?:\\.\\.\\/)|(?:\\.\\.\\\\))?extracts[/\\\\][^\\]\\r\\n]+?\\.(?:${_OPEN_EXT})\\.md#page:(\\d+)\\]`,
-    'i',
-  ),
-  new RegExp(
-    `\\[(?:(?:\\.\\.\\/)|(?:\\.\\.\\\\))?sources[/\\\\][^\\]\\r\\n]+?\\.(?:${_OPEN_EXT})#page:(\\d+)\\]`,
-    'i',
-  ),
-];
+const _REL_PREFIX = '(?:\\.\\./|\\./|\\.\\.\\\\|\\.\\\\)?';
+const EXTRACT_PATH_RE = new RegExp(
+  `^${_REL_PREFIX}extracts[/\\\\].+\\.(?:${_OPEN_EXT})\\.md$`,
+  'i',
+);
+const SOURCE_PATH_RE = new RegExp(
+  `^${_REL_PREFIX}sources[/\\\\].+\\.(?:${_OPEN_EXT})$`,
+  'i',
+);
+const PAGE_SUFFIX_RE = /#page[:=](\d+)$/i;
 
 function normalizePath(p) {
   return String(p || '').replace(/\\/g, '/');
+}
+
+/**
+ * Premier crochet équilibré. Un `]` de `[n]` dans le nom ne le ferme pas.
+ * @param {string} text depuis state.pos (doit commencer par '[')
+ * @returns {string | null}
+ */
+function balancedBracket(text) {
+  if (!text || text.charCodeAt(0) !== 0x5b) {
+    return null;
+  }
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\r' || c === '\n') {
+      return null;
+    }
+    if (c === '[') {
+      depth += 1;
+    } else if (c === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(0, i + 1);
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -24,16 +54,20 @@ function normalizePath(p) {
  * @returns {{ text: string, page: number } | null}
  */
 function matchPdfCitationAt(text) {
-  if (!text || text.charCodeAt(0) !== 0x5b) {
+  const bracket = balancedBracket(text);
+  if (!bracket) {
     return null;
   }
-  for (const re of PDF_CITE_PATTERNS) {
-    const m = re.exec(text);
-    if (m && m.index === 0) {
-      return { text: m[0], page: parseInt(m[1], 10) };
-    }
+  const inner = bracket.slice(1, -1);
+  const pageMatch = PAGE_SUFFIX_RE.exec(inner);
+  if (!pageMatch) {
+    return null;
   }
-  return null;
+  const path = inner.slice(0, pageMatch.index);
+  if (!EXTRACT_PATH_RE.test(path) && !SOURCE_PATH_RE.test(path)) {
+    return null;
+  }
+  return { text: bracket, page: parseInt(pageMatch[1], 10) };
 }
 
 /**
@@ -43,20 +77,13 @@ function isPdfCitation(cite) {
   if (!cite || /[\r\n]/.test(cite)) {
     return false;
   }
-  return PDF_CITE_PATTERNS.some((re) => {
-    const m = re.exec(cite);
-    return m && m.index === 0 && m[0] === cite;
-  });
+  const hit = matchPdfCitationAt(cite);
+  return !!hit && hit.text === cite;
 }
 
 function pageFromCitation(cite) {
-  for (const re of PDF_CITE_PATTERNS) {
-    const m = re.exec(cite);
-    if (m) {
-      return parseInt(m[1], 10);
-    }
-  }
-  return null;
+  const hit = matchPdfCitationAt(cite);
+  return hit ? hit.page : null;
 }
 
 function isOutputMarkdownDoc(docPath) {
@@ -129,7 +156,7 @@ function escapeHtml(text) {
  * @param {number | null} page
  */
 function isOfficeCitation(cite) {
-  return /\.(?:docx|doc|xlsx|xls|pptx|ppt)(?:\.md)?#page:\d+\]$/i.test(cite);
+  return /\.(?:docx|doc|xlsx|xls|pptx|ppt)(?:\.md)?#page[:=]\d+\]$/i.test(cite);
 }
 
 function defaultCitationTitle(cite, page) {
@@ -154,7 +181,11 @@ function renderCitationLink(uriScheme, docPath, cite, page) {
  * @param {string} raw crochet complet
  * @returns {string} clé canonique alignée sur cite_render.doc_key
  */
-function citeKey(raw) {
+/**
+ * @param {string} raw crochet complet ou chemin déjà nu
+ * @returns {string} chemin sans préfixe relatif ni ancre de page
+ */
+function citationBody(raw) {
   let path = String(raw || '');
   if (path.startsWith('[') && path.endsWith(']')) {
     path = path.slice(1, -1);
@@ -162,12 +193,19 @@ function citeKey(raw) {
   path = normalizePath(path);
   if (path.startsWith('../')) {
     path = path.slice(3);
+  } else if (path.startsWith('./')) {
+    path = path.slice(2);
   }
   const lower = path.toLowerCase();
-  const pageIdx = lower.lastIndexOf('#page:');
+  const pageIdx = Math.max(lower.lastIndexOf('#page:'), lower.lastIndexOf('#page='));
   if (pageIdx !== -1) {
     path = path.slice(0, pageIdx);
   }
+  return path;
+}
+
+function citeKey(raw) {
+  const path = citationBody(raw);
   const lowered = path.toLowerCase();
   if (lowered.startsWith('sources/')) {
     return `extracts/${path.slice('sources/'.length)}.md`.toLowerCase();
@@ -204,20 +242,8 @@ function numberCitations(raws) {
  * @returns {string} chemin relatif d'affichage (casse du premier raw)
  */
 function displayPathFromRaw(raw) {
-  let path = String(raw || '');
-  if (path.startsWith('[') && path.endsWith(']')) {
-    path = path.slice(1, -1);
-  }
-  path = normalizePath(path);
-  if (path.startsWith('../')) {
-    path = path.slice(3);
-  }
-  const lower = path.toLowerCase();
-  const pageIdx = lower.lastIndexOf('#page:');
-  if (pageIdx !== -1) {
-    path = path.slice(0, pageIdx);
-  }
-  if (lower.startsWith('sources/')) {
+  const path = citationBody(raw);
+  if (path.toLowerCase().startsWith('sources/')) {
     return `extracts/${path.slice('sources/'.length)}.md`;
   }
   return path;
@@ -520,7 +546,6 @@ function isPathInside(child, parent) {
 }
 
 module.exports = {
-  PDF_CITE_PATTERNS,
   normalizePath,
   matchPdfCitationAt,
   isPdfCitation,
