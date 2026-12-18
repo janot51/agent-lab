@@ -15,6 +15,9 @@ export const PACE_BLOCK_MESSAGE =
 export const PALIER_FILE_BLOCK_MESSAGE =
   "Fichier palier : /reprendre le met a jour, pas l'agent."
 
+export const UNVERIFIABLE_BLOCK_MESSAGE =
+  "Brouillon long : modification non verifiable par la garde. Refais-la plus petite avec edit (texte exact a remplacer)."
+
 /** Titres de niveau 2 uniquement (ligne commençant par `## `, pas `###`). */
 export function countH2(markdown) {
   let n = 0
@@ -117,6 +120,16 @@ export function palierToPersist(relPath, before, after, reprisePresent, palier =
   if (countAddedH2(before, after) !== 1) return null
   if (palier != null) return null
   return countH2(before)
+}
+
+/**
+ * @returns {string|null} message si la projection est indéterminée en régime long
+ */
+export function draftUnverifiableBlocked(relPath, after, reprisePresent) {
+  if (after !== null) return null
+  if (!isDraftGuardTarget(relPath)) return null
+  if (!reprisePresent) return null
+  return UNVERIFIABLE_BLOCK_MESSAGE
 }
 
 function pickString(obj, ...keys) {
@@ -311,6 +324,14 @@ export const COMPACTION_REX_OPEN =
 export const COMPACTION_REX_PREUVES =
   "Termine le résumé par une section « Preuves consultées » listant, recopiées telles quelles, les références au format chemin#page:N déjà utilisées ; n'en ajoute aucune qui n'a pas été réellement consultée."
 
+export const COMPACTION_REX_POST_CHECK =
+  "Une fois la compaction terminée, avant tout outil ou écriture, demande à l'utilisateur s'il veut lister les consignes et décisions retenues avec leur source, ou continuer la tâche en cours. " +
+  "S'il choisit de lister, relis NOTES.md (et la reprise si active) en distinguant fichiers et résumé."
+
+function compactionRexClose() {
+  return `${COMPACTION_REX_PREUVES} ${COMPACTION_REX_POST_CHECK}`
+}
+
 /** ~150 mots max pour le bloc REX seul (hors inventaire des reprises). */
 export const COMPACTION_REX_MAX_CHARS = 900
 
@@ -325,42 +346,70 @@ export function compactionRepriseRelireHint(active) {
   )
 }
 
-export function compactionRexBlock(active) {
-  const block = COMPACTION_REX_OPEN + compactionRepriseRelireHint(active) + COMPACTION_REX_PREUVES
+export function compactionRexGeneralBlock() {
+  const block = `${COMPACTION_REX_OPEN}${compactionRexClose()}`
   if (block.length > COMPACTION_REX_MAX_CHARS) {
     throw new Error("compaction REX block trop long")
   }
   return block
 }
 
+export function compactionRexBlock(active) {
+  const block = `${COMPACTION_REX_OPEN}${compactionRepriseRelireHint(active)}${compactionRexClose()}`
+  if (block.length > COMPACTION_REX_MAX_CHARS) {
+    throw new Error("compaction REX block trop long")
+  }
+  return block
+}
+
+/** Affaire agent-lab : NOTES.md + dossier sources/. */
+export function isCaseDirectory(root) {
+  try {
+    const r = String(root ?? "")
+    if (!fs.existsSync(path.join(r, "NOTES.md"))) return false
+    const src = path.join(r, "sources")
+    return fs.existsSync(src) && fs.statSync(src).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function listActiveReprises(root) {
+  const active = []
+  const repDir = path.join(root, "output", "reprise")
+  if (!fs.existsSync(repDir)) return active
+  for (const name of fs.readdirSync(repDir).filter((n) => n.endsWith(".md"))) {
+    const full = path.join(repDir, name)
+    let text
+    try {
+      text = fs.readFileSync(full, "utf8")
+    } catch {
+      continue
+    }
+    if (!repriseStatutEnCours(text)) continue
+    const c = repriseCases(text)
+    const m = c.attenteOuverts.length
+    const suffix = m ? `, ${m} en attente` : ""
+    active.push({
+      rel: `output/reprise/${name}`,
+      k: c.sections.k,
+      n: c.sections.n,
+      suffix,
+    })
+  }
+  active.sort((a, b) => a.rel.localeCompare(b.rel))
+  return active
+}
+
 /** Contexte ajouté au résumé de compaction Kilo (reprises en cours). */
 export function compactionContext(directory) {
   try {
     const root = String(directory ?? "")
-    const repDir = path.join(root, "output", "reprise")
-    if (!fs.existsSync(repDir)) return []
-    const active = []
-    for (const name of fs.readdirSync(repDir).filter((n) => n.endsWith(".md"))) {
-      const full = path.join(repDir, name)
-      let text
-      try {
-        text = fs.readFileSync(full, "utf8")
-      } catch {
-        continue
-      }
-      if (!repriseStatutEnCours(text)) continue
-      const c = repriseCases(text)
-      const m = c.attenteOuverts.length
-      const suffix = m ? `, ${m} en attente` : ""
-      active.push({
-        rel: `output/reprise/${name}`,
-        k: c.sections.k,
-        n: c.sections.n,
-        suffix,
-      })
+    if (!isCaseDirectory(root)) return []
+    const active = listActiveReprises(root)
+    if (!active.length) {
+      return [compactionRexGeneralBlock()]
     }
-    if (!active.length) return []
-    active.sort((a, b) => a.rel.localeCompare(b.rel))
     const listing = active
       .map((x) => `${x.rel} (${x.k}/${x.n}${x.suffix})`)
       .join(", ")
