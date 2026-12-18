@@ -147,7 +147,8 @@ suivant continue sur la dernière ligne non vide. Coche la case avec la date
 seulement une fois la section posée, mets à jour « Prochaine étape ». S'arrête :
 plus aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau
 message. Un second `## ` dans le même tour est refusé ; `output/reprise/<nom>.palier`
-n'avance qu'au `/reprendre` ; tu n'écris pas ce fichier. Écris la reprise
+avance au `/reprendre` (session neuve) ou à un nouveau message de cette session ;
+tu n'écris pas ce fichier. Écris la reprise
 exactement au modèle du skill `doc-write` : une étiquette par ligne (Livrable :,
 Statut :, …), sans titre ni puce sur les étiquettes.
 

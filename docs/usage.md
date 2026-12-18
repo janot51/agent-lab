@@ -657,8 +657,9 @@ Un nombre présent mais marqué `WIKI`, `MAIL` ou `CONCLUSION` ne fait pas
 
 Plus de trois titres `## ` : l’agent crée `output/reprise/<nom>.md` (une note,
 un fichier), pose **une** section par tour, coche la reprise, puis s’arrête. Un
-second `## ` dans le même tour est refusé jusqu’à `/reprendre` (fichier palier
-`output/reprise/<nom>.palier`). Au plus trois `## ` : un seul tour, sans fichier
+second `## ` dans le même tour est refusé. Dans la même session, un nouveau
+message (« continuer ») avance le palier `output/reprise/<nom>.palier` ; une
+session neuve exige `/reprendre`. Au plus trois `## ` : un seul tour, sans fichier
 de reprise.
 
 Le Markdown reste la source. Le binaire se régénère. Le contrôle des citations

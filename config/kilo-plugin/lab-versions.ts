@@ -22,16 +22,20 @@ import {
 } from "./lab-store.mjs"
 import {
   compactionContext,
+  countAddedH2,
   countPatchH2Delta,
   draftUnverifiableBlocked,
   draftWriteBlocked,
   isPalierFile,
   legacyRepriseNames,
+  palierAdvancesFromUserMessage,
   palierRelFor,
   palierToPersist,
+  paceTurnAfterGap,
   PALIER_FILE_BLOCK_MESSAGE,
   parsePalier,
   projectMarkdownAfterTool,
+  syncPaliersFromReprises,
 } from "./lab-draft-guard.mjs"
 
 const FILE_TOOLS = new Set(["write", "edit", "multiedit"])
@@ -167,7 +171,22 @@ function afterFromPatch(before: string, patchText: unknown): string | null {
   return before + "\n" + Array.from({ length: delta }, (_, i) => `## patch-${i}\n`).join("")
 }
 
-function enforceDraftGuard(tool: string, args: any, t: Target): void {
+function resetPace(sessionID?: string): void {
+  if (!sessionID) return
+  paceBySession.set(sessionID, { added: false, lastToolAt: 0 })
+}
+
+function noteUserTurn(sessionID?: string): void {
+  resetPace(sessionID)
+  if (sessionID) skipPalierAdvance.delete(sessionID)
+}
+
+function enforceDraftGuard(
+  tool: string,
+  args: any,
+  t: Target,
+  sessionID?: string,
+): void {
   if (isPalierFile(t.rel)) throw new Error(PALIER_FILE_BLOCK_MESSAGE)
   const before = existsSync(t.abs) ? readFileSync(t.abs, "utf8") : ""
   let after: string | null = null
@@ -185,10 +204,19 @@ function enforceDraftGuard(tool: string, args: any, t: Target): void {
     return
   }
   const palier = readPalier(t.root, t.rel)
-  const msg = draftWriteBlocked(t.rel, before, after, hasReprise, palier)
+  const now = Date.now()
+  const key = sessionID || t.root
+  const turn = paceTurnAfterGap(paceBySession.get(key), now)
+  paceBySession.set(key, turn)
+  const msg = draftWriteBlocked(t.rel, before, after, hasReprise, palier, {
+    alreadyAddedThisTurn: turn.added,
+  })
   if (msg) throw new Error(msg)
   const persist = palierToPersist(t.rel, before, after, hasReprise, palier)
   if (persist !== null) persistPalier(t.root, t.rel, persist)
+  if (hasReprise && countAddedH2(before, after) === 1) {
+    paceBySession.set(key, { added: true, lastToolAt: now })
+  }
 }
 
 async function snapshot(root: string, label: string): Promise<void> {
@@ -202,12 +230,43 @@ async function snapshot(root: string, label: string): Promise<void> {
   }
 }
 
+const skipPalierAdvance = new Set<string>()
+const paceBySession = new Map<string, { added: boolean; lastToolAt: number }>()
+
 export const LabVersions: Plugin = async ({ directory }) => ({
   "experimental.session.compacting": async (_input, output) => {
     try {
       output.context.push(...compactionContext(directory))
     } catch {
       /* hook expérimental : ne jamais bloquer */
+    }
+  },
+  "experimental.compaction.autocontinue": async (input) => {
+    skipPalierAdvance.add(input.sessionID)
+  },
+  event: async (input) => {
+    try {
+      const ev = input.event as { type?: string; properties?: any }
+      if (ev?.type === "session.idle") {
+        resetPace(ev.properties?.sessionID)
+        return
+      }
+      if (ev?.type === "message.updated") {
+        const info = ev.properties?.info
+        if (info?.role === "user") noteUserTurn(info.sessionID)
+      }
+    } catch {
+      /* ne jamais bloquer */
+    }
+  },
+  "chat.message": async (input) => {
+    try {
+      const autoContinue = skipPalierAdvance.delete(input.sessionID)
+      if (!palierAdvancesFromUserMessage({ autoContinue })) return
+      noteUserTurn(input.sessionID)
+      syncPaliersFromReprises(directory)
+    } catch {
+      /* ne jamais bloquer le message */
     }
   },
   "tool.execute.before": async (input, output) => {
@@ -226,7 +285,7 @@ export const LabVersions: Plugin = async ({ directory }) => ({
             "Si une reecriture complete est voulue, c'est l'utilisateur qui supprime le fichier.",
         )
       }
-      enforceDraftGuard(tool, output.args, t)
+      enforceDraftGuard(tool, output.args, t, input.sessionID)
     }
   },
 })

@@ -22,8 +22,13 @@ import {
   UNVERIFIABLE_BLOCK_MESSAGE,
   isPalierFile,
   legacyRepriseNames,
+  palierAdvancesFromUserMessage,
   palierRelFor,
   palierToPersist,
+  paceTurnAfterGap,
+  PACE_TURN_GAP_MS,
+  syncPaliersFromReprises,
+  livrableRelFromReprise,
   parsePalier,
   PACE_BLOCK_MESSAGE,
   repriseRelFor,
@@ -98,19 +103,43 @@ describe("draftWriteBlocked", () => {
     )
   })
 
-  it("regime long : un ## puis un second refuse par le palier", () => {
+  it("regime long : un second ## du meme tour est refuse", () => {
     const before = "## a\n\n## b\n\n## c\n\n## d\n"
     const after = before + "\n## e\n"
     assert.equal(
-      draftWriteBlocked("output/note.md", before, after, true, 3),
+      draftWriteBlocked("output/note.md", before, after, true, 3, {
+        alreadyAddedThisTurn: true,
+      }),
       PACE_BLOCK_MESSAGE,
     )
   })
 
-  it("regime long : /reprendre avance le palier, un ## de plus passe", () => {
+  it("regime long : un ## d'un nouveau tour passe meme palier perime", () => {
     const before = "## a\n\n## b\n\n## c\n\n## d\n"
     const after = before + "\n## e\n"
-    assert.equal(draftWriteBlocked("output/note.md", before, after, true, 4), null)
+    assert.equal(draftWriteBlocked("output/note.md", before, after, true, 3), null)
+  })
+})
+
+describe("palierAdvancesFromUserMessage", () => {
+  it("refuse seulement l'auto-continue", () => {
+    assert.equal(palierAdvancesFromUserMessage({}), true)
+    assert.equal(palierAdvancesFromUserMessage({ autoContinue: true }), false)
+    assert.equal(palierAdvancesFromUserMessage({ autoContinue: false }), true)
+  })
+})
+
+describe("paceTurnAfterGap", () => {
+  it("nouveau tour apres le delai, pas avant", () => {
+    const first = paceTurnAfterGap(null, 1000)
+    assert.equal(first.added, false)
+    const mid = paceTurnAfterGap({ added: true, lastToolAt: 1000 }, 1000 + 100)
+    assert.equal(mid.added, true)
+    const next = paceTurnAfterGap(
+      { added: true, lastToolAt: 1000 },
+      1000 + PACE_TURN_GAP_MS,
+    )
+    assert.equal(next.added, false)
   })
 })
 
@@ -133,6 +162,38 @@ describe("palier", () => {
     assert.equal(countPatchH2Delta("+## a\n+texte\n"), 1)
     assert.equal(countPatchH2Delta("+## a\n+## b\n"), 2)
     assert.equal(countPatchH2Delta("-## a\n+## a\n"), 0)
+  })
+
+  it("livrableRelFromReprise lit l'etiquette", () => {
+    assert.equal(
+      livrableRelFromReprise("Livrable : output/note_srr.md\n", "x.md"),
+      "output/note_srr.md",
+    )
+    assert.equal(livrableRelFromReprise("Statut : en cours\n", "w.md"), "output/w.md")
+  })
+
+  it("syncPaliersFromReprises aligne le palier sur les ## poses", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-palier-sync-"))
+    const out = path.join(dir, "output")
+    const rep = path.join(out, "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(
+      path.join(out, "note.md"),
+      "## a\n\n## b\n\n## c\n\n## d\n",
+    )
+    fs.writeFileSync(
+      path.join(rep, "note.md"),
+      "Livrable : output/note.md\nStatut : en cours\n- [x] a\n- [ ] e\n",
+    )
+    fs.writeFileSync(path.join(rep, "note.palier"), "3\n")
+    const written = syncPaliersFromReprises(dir)
+    assert.deepEqual(written, [{ rel: "output/note.md", n: 4 }])
+    assert.equal(fs.readFileSync(path.join(rep, "note.palier"), "utf8").trim(), "4")
+    const after = "## a\n\n## b\n\n## c\n\n## d\n\n## e\n"
+    assert.equal(
+      draftWriteBlocked("output/note.md", "## a\n\n## b\n\n## c\n\n## d\n", after, true, 4),
+      null,
+    )
   })
 
   it("persiste le palier au premier ## , pas ensuite", () => {

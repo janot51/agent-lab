@@ -5,7 +5,9 @@ Rôle : lister les brouillons en cours, proposer un choix sans décider, vérifi
 la cohérence cases / livrable. ``--noter`` écrit dans ``output/reprise/<nom>.md``
 (jamais le livrable). ``--select`` sur un ``CHOIX : unique`` écrit le palier
 ``output/reprise/<nom>.palier`` (nombre de ``## `` du livrable) : le plugin
-n'autorise ensuite qu'un seul ``## `` de plus, jusqu'au prochain ``/reprendre``.
+n'autorise ensuite qu'un seul ``## `` de plus. Le palier avance aussi à un
+message utilisateur de la même session (plugin) ; une session neuve exige
+``/reprendre``.
 
 Commandes (racine d'affaire, dossier ``output/`` requis) :
 

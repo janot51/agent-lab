@@ -80,7 +80,8 @@ suivant continue sur la dernière ligne non vide. Coche la case avec la date
 seulement une fois la section posée, mets à jour « Prochaine étape ». S'arrête :
 plus aucun outil dans ce tour ; le suivant est `/reprendre` ou un nouveau
 message. Un second `## ` dans le même tour est refusé ; `output/reprise/<nom>.palier`
-n'avance qu'au `/reprendre` ; tu n'écris pas ce fichier.
+avance au `/reprendre` (session neuve) ou à un nouveau message de cette session ;
+tu n'écris pas ce fichier.
 
 NOTES.md et reprise ne se recopient pas. NOTES.md garde ce qui vaut pour toute
 l'affaire : faits avec ancre `[../extracts/….md#page:N]`, valeurs à confirmer,

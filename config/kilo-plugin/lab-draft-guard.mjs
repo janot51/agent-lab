@@ -10,7 +10,7 @@ export const DRAFT_BLOCK_MESSAGE =
   "Brouillon long : cree output/reprise/<nom>.md (une case par section), pose une seule section (## ), coche dans la reprise, puis arrete-toi."
 
 export const PACE_BLOCK_MESSAGE =
-  "Brouillon long : une seule section ## par tour. Lance /reprendre pour la suivante."
+  "Brouillon long : une seule section ## par tour. Dans cette session, un nouveau message suffit ; session neuve : /reprendre."
 
 export const PALIER_FILE_BLOCK_MESSAGE =
   "Fichier palier : /reprendre le met a jour, pas l'agent."
@@ -93,9 +93,10 @@ export function legacyRepriseNames(text) {
 
 /**
  * @param {number|null} [palier]
+ * @param {{ alreadyAddedThisTurn?: boolean }} [opts]
  * @returns {string|null} message d'erreur si l'écriture doit être refusée
  */
-export function draftWriteBlocked(relPath, before, after, reprisePresent, palier = null) {
+export function draftWriteBlocked(relPath, before, after, reprisePresent, palier = null, opts = {}) {
   if (!isDraftGuardTarget(relPath)) return null
   const afterCount = countH2(after)
   const added = countAddedH2(before, after)
@@ -105,16 +106,86 @@ export function draftWriteBlocked(relPath, before, after, reprisePresent, palier
   }
   if (added > 1) return DRAFT_BLOCK_MESSAGE
   if (added <= 0) return null
-  const cap = palier == null ? countH2(before) : palier
-  if (afterCount > cap + 1) return PACE_BLOCK_MESSAGE
+  if (opts.alreadyAddedThisTurn) return PACE_BLOCK_MESSAGE
   return null
+}
+
+/** Un message utilisateur (pas l'auto-continue de compaction) avance le palier. */
+export function palierAdvancesFromUserMessage({ autoContinue = false } = {}) {
+  return !autoContinue
+}
+
+/** Écart mini entre deux vagues d'outils : au-delà, c'est un nouveau tour utilisateur. */
+export const PACE_TURN_GAP_MS = 4000
+
+export function paceTurnAfterGap(state, now, gapMs = PACE_TURN_GAP_MS) {
+  if (!state || now - state.lastToolAt >= gapMs) {
+    return { added: false, lastToolAt: now }
+  }
+  return { added: state.added, lastToolAt: now }
 }
 
 /**
  * Valeur à écrire dans le sidecar palier après un ajout autorisé, ou null.
  * Premier `## ` du régime long : fige le compteur avant écriture.
- * Les tours suivants : seul reprise.py (--select unique) avance le palier.
+ * Suite : /reprendre (session neuve) ou un message de la même session
+ * (syncPaliersFromReprises). L'agent n'écrit pas le fichier.
  */
+
+export function livrableRelFromReprise(text, repriseFileName = "") {
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const norm = normalizeLabelLine(line)
+    const m = norm.match(/^Livrable\s*:\s*(.+)$/i)
+    if (m) {
+      const v = cleanFieldValue(m[1]).replace(/\\/g, "/")
+      if (v.endsWith(".md") && (v.startsWith("output/") || v.startsWith("output\\"))) {
+        return v.replace(/\\/g, "/")
+      }
+    }
+  }
+  const base = String(repriseFileName ?? "").replace(/\\/g, "/").split("/").pop() ?? ""
+  if (base.endsWith(".md")) return `output/${base}`
+  return null
+}
+
+/** Aligne chaque palier d'une reprise en cours sur le nombre de ## du livrable. */
+export function syncPaliersFromReprises(directory) {
+  try {
+    const root = String(directory ?? "")
+    const repDir = path.join(root, "output", "reprise")
+    if (!fs.existsSync(repDir)) return []
+    const written = []
+    for (const name of fs.readdirSync(repDir).filter((n) => n.endsWith(".md"))) {
+      const full = path.join(repDir, name)
+      let text
+      try {
+        text = fs.readFileSync(full, "utf8")
+      } catch {
+        continue
+      }
+      if (!repriseStatutEnCours(text)) continue
+      const rel = livrableRelFromReprise(text, name)
+      if (!rel) continue
+      const livAbs = path.join(root, rel)
+      let n = 0
+      if (fs.existsSync(livAbs)) {
+        try {
+          n = countH2(fs.readFileSync(livAbs, "utf8"))
+        } catch {
+          n = 0
+        }
+      }
+      const palierAbs = path.join(root, palierRelFor(rel))
+      fs.mkdirSync(path.dirname(palierAbs), { recursive: true })
+      fs.writeFileSync(palierAbs, `${n}\n`, "utf8")
+      written.push({ rel, n })
+    }
+    return written
+  } catch {
+    return []
+  }
+}
+
 export function palierToPersist(relPath, before, after, reprisePresent, palier = null) {
   if (!isDraftGuardTarget(relPath) || !reprisePresent) return null
   if (countAddedH2(before, after) !== 1) return null
