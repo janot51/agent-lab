@@ -6,6 +6,7 @@ import path from "node:path"
 import {
   COMPACTION_REX_MAX_CHARS,
   COMPACTION_REX_OPEN,
+  COMPACTION_REX_POST_CHECK,
   COMPACTION_REX_PREUVES,
   compactionContext,
   compactionRexBlock,
@@ -177,6 +178,17 @@ function mkAffaire(dir, extra = () => {}) {
   extra()
 }
 
+function assertRexBlockLimits(block, label) {
+  assert.ok(block.length <= COMPACTION_REX_MAX_CHARS, `${label} chars=${block.length}`)
+  const words = block.split(/\s+/).filter(Boolean).length
+  assert.ok(words <= 150, `${label} mots=${words}`)
+}
+
+function assertPostCheckPresent(text) {
+  assert.ok(text.includes(COMPACTION_REX_POST_CHECK))
+  assert.ok(text.includes("continuer la tâche en cours"))
+}
+
 describe("draftUnverifiableBlocked", () => {
   it("edit introuvable + reprise => refus", () => {
     const after = projectMarkdownAfterTool(
@@ -228,6 +240,43 @@ describe("apply_patch — projection", () => {
   })
 })
 
+describe("COMPACTION_REX_POST_CHECK", () => {
+  it("present et sous les limites — general, 1 reprise, plusieurs reprises", () => {
+    const general = compactionRexGeneralBlock()
+    assertPostCheckPresent(general)
+    assertRexBlockLimits(general, "general")
+
+    const one = compactionRexBlock([{ rel: "output/reprise/a.md" }])
+    assertPostCheckPresent(one)
+    assertRexBlockLimits(one, "une reprise")
+
+    const many = compactionRexBlock([
+      { rel: "output/reprise/a.md" },
+      { rel: "output/reprise/b.md" },
+    ])
+    assertPostCheckPresent(many)
+    assertRexBlockLimits(many, "plusieurs reprises")
+  })
+
+  it("compactionContext — avec et sans reprise active", () => {
+    const noRep = fs.mkdtempSync(path.join(os.tmpdir(), "lab-post-norep-"))
+    mkAffaire(noRep)
+    const outGeneral = compactionContext(noRep)
+    assert.equal(outGeneral.length, 1)
+    assertPostCheckPresent(outGeneral[0])
+
+    const withRep = fs.mkdtempSync(path.join(os.tmpdir(), "lab-post-rep-"))
+    mkAffaire(withRep)
+    const rep = path.join(withRep, "output", "reprise")
+    fs.mkdirSync(rep, { recursive: true })
+    fs.writeFileSync(path.join(rep, "z.md"), "Statut : en cours\n- [ ] s\n")
+    const outActive = compactionContext(withRep)
+    assert.equal(outActive.length, 1)
+    assertPostCheckPresent(outActive[0])
+    assert.ok(outActive[0].includes("Reprises en cours"))
+  })
+})
+
 describe("compactionContext", () => {
   it("liste toutes les reprises en cours dans une seule chaîne", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-reprise-"))
@@ -264,10 +313,10 @@ describe("compactionContext", () => {
     const out = compactionContext(dir)
     assert.equal(out.length, 1)
     assert.ok(out[0].includes(COMPACTION_REX_PREUVES))
+    assertPostCheckPresent(out[0])
     assert.ok(!out[0].includes("Reprises en cours"))
     assert.ok(!out[0].includes("output/reprise/<livrable>.md"))
-    const words = out[0].split(/\s+/).filter(Boolean).length
-    assert.ok(words <= 150, `mots=${words}`)
+    assertRexBlockLimits(compactionRexGeneralBlock(), "contexte sans reprise")
   })
 
   it("ignore un fichier illisible sans reprise active", () => {
@@ -355,10 +404,8 @@ Suite.
     assert.ok(msg.includes("output/reprise/solo.md"))
     assert.ok(msg.includes("avant d'écrire quoi que ce soit dans le livrable"))
     assert.ok(msg.includes(COMPACTION_REX_PREUVES))
-    const rexOnly = compactionRexBlock([{ rel: "output/reprise/solo.md" }])
-    assert.ok(rexOnly.length <= COMPACTION_REX_MAX_CHARS)
-    const words = compactionRexGeneralBlock().split(/\s+/).filter(Boolean).length
-    assert.ok(words <= 150, `mots generaux=${words}`)
+    assertPostCheckPresent(msg)
+    assertRexBlockLimits(compactionRexBlock([{ rel: "output/reprise/solo.md" }]), "solo")
   })
 
   it("chemin reprise multiple : gabarit <livrable>", () => {

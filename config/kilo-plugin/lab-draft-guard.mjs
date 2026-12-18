@@ -324,6 +324,13 @@ export const COMPACTION_REX_OPEN =
 export const COMPACTION_REX_PREUVES =
   "Termine le résumé par une section « Preuves consultées » listant, recopiées telles quelles, les références au format chemin#page:N déjà utilisées ; n'en ajoute aucune qui n'a pas été réellement consultée."
 
+export const COMPACTION_REX_POST_CHECK =
+  "Une fois la compaction terminée, demande à l'utilisateur s'il veut lister les consignes et décisions retenues avec leur source, ou continuer la tâche en cours."
+
+function compactionRexClose() {
+  return `${COMPACTION_REX_PREUVES} ${COMPACTION_REX_POST_CHECK}`
+}
+
 /** ~150 mots max pour le bloc REX seul (hors inventaire des reprises). */
 export const COMPACTION_REX_MAX_CHARS = 900
 
@@ -339,7 +346,7 @@ export function compactionRepriseRelireHint(active) {
 }
 
 export function compactionRexGeneralBlock() {
-  const block = COMPACTION_REX_OPEN + COMPACTION_REX_PREUVES
+  const block = `${COMPACTION_REX_OPEN}${compactionRexClose()}`
   if (block.length > COMPACTION_REX_MAX_CHARS) {
     throw new Error("compaction REX block trop long")
   }
@@ -347,8 +354,7 @@ export function compactionRexGeneralBlock() {
 }
 
 export function compactionRexBlock(active) {
-  const block =
-    COMPACTION_REX_OPEN + compactionRepriseRelireHint(active) + COMPACTION_REX_PREUVES
+  const block = `${COMPACTION_REX_OPEN}${compactionRepriseRelireHint(active)}${compactionRexClose()}`
   if (block.length > COMPACTION_REX_MAX_CHARS) {
     throw new Error("compaction REX block trop long")
   }
