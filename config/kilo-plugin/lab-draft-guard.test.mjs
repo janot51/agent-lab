@@ -186,7 +186,10 @@ function assertRexBlockLimits(block, label) {
 
 function assertPostCheckPresent(text) {
   assert.ok(text.includes(COMPACTION_REX_POST_CHECK))
+  assert.ok(text.includes("avant tout outil ou écriture"))
   assert.ok(text.includes("continuer la tâche en cours"))
+  assert.ok(text.includes("relis NOTES.md"))
+  assert.ok(text.includes("distinguant fichiers et résumé"))
 }
 
 describe("draftUnverifiableBlocked", () => {

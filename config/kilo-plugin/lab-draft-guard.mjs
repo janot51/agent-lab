@@ -325,7 +325,8 @@ export const COMPACTION_REX_PREUVES =
   "Termine le résumé par une section « Preuves consultées » listant, recopiées telles quelles, les références au format chemin#page:N déjà utilisées ; n'en ajoute aucune qui n'a pas été réellement consultée."
 
 export const COMPACTION_REX_POST_CHECK =
-  "Une fois la compaction terminée, demande à l'utilisateur s'il veut lister les consignes et décisions retenues avec leur source, ou continuer la tâche en cours."
+  "Une fois la compaction terminée, avant tout outil ou écriture, demande à l'utilisateur s'il veut lister les consignes et décisions retenues avec leur source, ou continuer la tâche en cours. " +
+  "S'il choisit de lister, relis NOTES.md (et la reprise si active) en distinguant fichiers et résumé."
 
 function compactionRexClose() {
   return `${COMPACTION_REX_PREUVES} ${COMPACTION_REX_POST_CHECK}`

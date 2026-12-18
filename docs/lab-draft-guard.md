@@ -31,7 +31,7 @@ La garde imagine le fichier tel qu'il serait après la modification, puis compte
 Au même moment, et indépendamment de la garde, le plugin enregistre l'état de l'affaire dans `.agentlab` avant l'écriture, et refuse qu'un fichier existant soit réécrit en entier (l'agent doit le modifier par retouches).
 
 **2. Quand Kilo compacte la conversation.**
-Quand la conversation devient trop longue, Kilo la remplace par un résumé. Ce résumé peut déformer l'état du travail : un point « à confirmer » devient une conclusion, un résultat acquis est oublié. Dans une **affaire** (`NOTES.md` et dossier `sources/`), la garde injecte toujours un court bloc CompAct (points ouverts recopiés tels quels, résultats acquis, section finale « Preuves consultées », puis la consigne de **demander** si tu veux lister les consignes et décisions retenues avec leur source ou continuer la tâche en cours). S'il y a des **reprises en cours**, le même rappel ajoute aussi la liste avec l'avancement, la consigne de relire `NOTES.md` et `output/reprise/<nom>.md` avant d'écrire dans le livrable, et la règle qu'un point « En attente » ne se traite que sur ton choix.
+Quand la conversation devient trop longue, Kilo la remplace par un résumé. Ce résumé peut déformer l'état du travail : un point « à confirmer » devient une conclusion, un résultat acquis est oublié. Dans une **affaire** (`NOTES.md` et dossier `sources/`), la garde injecte toujours un court bloc CompAct (points ouverts recopiés tels quels, résultats acquis, section finale « Preuves consultées », puis la consigne de **demander avant tout outil ou écriture** si tu veux lister les consignes et décisions retenues avec leur source ou continuer la tâche ; en mode liste, l'agent doit relire `NOTES.md` et la reprise si elle est active, en séparant ce qui est sur disque de ce qui ne vit que dans le résumé). S'il y a des **reprises en cours**, le même rappel ajoute aussi la liste avec l'avancement, la consigne de relire `NOTES.md` et `output/reprise/<nom>.md` avant d'écrire dans le livrable, et la règle qu'un point « En attente » ne se traite que sur ton choix.
 
 ### Ses limites
 
@@ -97,7 +97,7 @@ Si la projection vaut `null` : sur une cible `isDraftGuardTarget` **avec** repri
 
 `isCaseDirectory(directory)` exige `NOTES.md` et un dossier `sources/`. Hors affaire : `[]`.
 
-Dans une affaire, `compactionContext(directory)` renvoie toujours au moins `compactionRexGeneralBlock()` : `COMPACTION_REX_OPEN`, `COMPACTION_REX_PREUVES` et `COMPACTION_REX_POST_CHECK` (question utilisateur lister consignes/décisions avec source ou continuer). S'il existe des reprises en cours sous `output/reprise/*.md`, une chaîne unique ajoute la liste triée, les consignes de relecture et `compactionRexBlock(active)` (même fermeture + `compactionRepriseRelireHint`). Toute erreur renvoie `[]` sans lever d'exception.
+Dans une affaire, `compactionContext(directory)` renvoie toujours au moins `compactionRexGeneralBlock()` : `COMPACTION_REX_OPEN`, `COMPACTION_REX_PREUVES` et `COMPACTION_REX_POST_CHECK` (question avant tout outil ou écriture ; si liste : `NOTES.md` + reprise active, fichiers vs résumé). S'il existe des reprises en cours sous `output/reprise/*.md`, une chaîne unique ajoute la liste triée, les consignes de relecture et `compactionRexBlock(active)` (même fermeture + `compactionRepriseRelireHint`). Aucun verrou `tool.execute.before` supplémentaire : consigne injectée seulement. Toute erreur renvoie `[]` sans lever d'exception.
 
 ### État actuel (PR #29, brouillon)
 
